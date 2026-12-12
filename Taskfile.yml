@@ -1,0 +1,94 @@
+version: "3"
+
+vars:
+  BINARY_WIN: demi.exe
+  BINARY_UNIX: demi
+
+tasks:
+  default:
+    desc: 利用可能なタスク一覧を表示
+    cmds:
+      - task --list
+
+  hooks:install:
+    desc: Lefthook Git pre-commit フックをインストール
+    cmds:
+      - lefthook install
+
+  fmt:
+    desc: Go (gofmt) と Frontend (oxfmt) を一括フォーマット
+    cmds:
+      - gofmt -s -w .
+      - cmd: npm run fmt
+        dir: frontend
+
+  lint:
+    desc: Go (go vet) と Frontend (oxfmt / oxlint / svelte-check) を検証
+    cmds:
+      - go vet ./...
+      - cmd: npm run fmt:check
+        dir: frontend
+      - cmd: npm run lint
+        dir: frontend
+      - cmd: npm run check
+        dir: frontend
+
+  test:
+    desc: Go と Frontend (Vitest) の全単体テストを実行
+    cmds:
+      - go test -v ./...
+      - cmd: npm test
+        dir: frontend
+
+  test:e2e:
+    desc: Playwright E2E ブラウザテストを実行
+    dir: frontend
+    cmds:
+      - npm run test:e2e
+
+  self-check:
+    desc: specs/ のMarkdown仕様を取り込み @relation 構造整合性を自己検証
+    cmds:
+      - go run ./cmd/demi -db tmp/selfcheck.db -bootstrap specs -self-check -repo-root .
+
+  specs:export:
+    desc: SQLite内の仕様を specs/{req,spec,adr}/*.md へ書き戻す
+    cmds:
+      - go run ./cmd/demi -export specs
+
+  check:
+    desc: 全品質ゲートを一括実行 (lint + test + self-check)
+    deps: [lint, test, self-check]
+
+  build:web:
+    desc: Svelte 5 フロントエンドを cmd/demi/web/dist へビルド
+    dir: frontend
+    cmds:
+      - npm run build
+
+  build:
+    desc: フロントエンド込みでカレントOS向け単一バイナリをビルド
+    deps: [build:web]
+    cmds:
+      - go build -trimpath -ldflags="-s -w" -o {{if eq OS "windows"}}{{.BINARY_WIN}}{{else}}{{.BINARY_UNIX}}{{end}} ./cmd/demi
+
+  build:windows:
+    desc: Windows amd64 単一バイナリ (demi.exe) をクロスビルド
+    deps: [build:web]
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -trimpath -ldflags="-s -w" -o {{.BINARY_WIN}} ./cmd/demi
+
+  dev:api:
+    desc: Goバックエンドをホットリロード起動 (air)
+    cmds:
+      - air
+
+  dev:web:
+    desc: Svelte 5開発サーバーを起動 (/api プロキシ付き)
+    dir: frontend
+    cmds:
+      - npm run dev

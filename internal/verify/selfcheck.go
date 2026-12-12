@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -14,53 +15,98 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// SpecCatalog はセルフホスト仕様YAML（specs/demiurge-specs.yaml）の構造
-type SpecCatalog struct {
-	Items []struct {
-		Key       string `yaml:"key"`
-		ItemType  string `yaml:"item_type"`
-		Title     string `yaml:"title"`
-		Component string `yaml:"component"`
-		Priority  int    `yaml:"priority"`
-		Status    string `yaml:"status"`
-		BodyMD    string `yaml:"body_md"`
-	} `yaml:"items"`
-	Links []struct {
-		Source   string `yaml:"source"`
-		Target   string `yaml:"target"`
-		LinkType string `yaml:"link_type"`
-	} `yaml:"links"`
+// SpecFrontmatter は1ファイル1仕様のMarkdown先頭に記述するYAML Frontmatter
+type SpecFrontmatter struct {
+	Key       string `yaml:"key"`
+	ItemType  string `yaml:"item_type"`
+	Title     string `yaml:"title"`
+	Component string `yaml:"component"`
+	Priority  int    `yaml:"priority"`
+	Status    string `yaml:"status"`
+	Links     []struct {
+		Target string `yaml:"target"`
+		Type   string `yaml:"type"`
+	} `yaml:"links,omitempty"`
 }
 
-// BootstrapFromYAML は仕様カタログYAMLをSQLiteへ冪等に取り込み、採番シーケンスも整合させる
-func BootstrapFromYAML(ctx context.Context, store *db.Store, yamlPath string) (int, error) {
-	raw, err := os.ReadFile(yamlPath)
-	if err != nil {
-		return 0, fmt.Errorf("read catalog %s: %w", yamlPath, err)
+type parsedDoc struct {
+	fm   SpecFrontmatter
+	body string
+	file string
+}
+
+// ParseMarkdownSpec は YAML Frontmatter + Markdown本文を分離パースする
+func ParseMarkdownSpec(raw []byte) (SpecFrontmatter, string, error) {
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		return SpecFrontmatter{}, "", fmt.Errorf("missing YAML frontmatter delimiter '---'")
 	}
-	var cat SpecCatalog
-	if err := yaml.Unmarshal(raw, &cat); err != nil {
-		return 0, fmt.Errorf("parse catalog %s: %w", yamlPath, err)
+	rest := text[4:]
+	endIdx := strings.Index(rest, "\n---\n")
+	var fmRaw, body string
+	if endIdx != -1 {
+		fmRaw = rest[:endIdx]
+		body = strings.TrimSpace(rest[endIdx+5:])
+	} else if strings.HasSuffix(rest, "\n---") {
+		fmRaw = strings.TrimSuffix(rest, "\n---")
+		body = ""
+	} else {
+		return SpecFrontmatter{}, "", fmt.Errorf("unterminated YAML frontmatter")
+	}
+
+	var fm SpecFrontmatter
+	if err := yaml.Unmarshal([]byte(fmRaw), &fm); err != nil {
+		return SpecFrontmatter{}, "", fmt.Errorf("parse frontmatter: %w", err)
+	}
+	if fm.Key == "" || fm.ItemType == "" || fm.Title == "" {
+		return SpecFrontmatter{}, "", fmt.Errorf("frontmatter requires key, item_type, and title")
+	}
+	return fm, body, nil
+}
+
+// BootstrapFromDir は specs/ 配下の Markdown(Frontmatter) ファイルを再帰走査してSQLiteへ冪等に取り込む
+func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (int, error) {
+	var docs []parsedDoc
+	err := filepath.WalkDir(specsDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fm, body, err := ParseMarkdownSpec(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		docs = append(docs, parsedDoc{fm: fm, body: body, file: path})
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 
 	imported := 0
 	maxSeq := make(map[string]int)
-	for _, it := range cat.Items {
-		if _, err := store.GetItemByKey(ctx, it.Key); err == nil {
-			// 既存キーは最新の内容で同期更新
-			_, err = store.UpdateItem(ctx, it.Key, it.Title, it.BodyMD, it.Status, it.Component, it.Priority, "bootstrap", "sync from "+filepath.Base(yamlPath))
+	for _, doc := range docs {
+		fm := doc.fm
+		if _, err := store.GetItemByKey(ctx, fm.Key); err == nil {
+			_, err = store.UpdateItem(ctx, fm.Key, fm.Title, doc.body, fm.Status, fm.Component, fm.Priority, "bootstrap", "sync from "+filepath.Base(doc.file))
 			if err != nil {
 				return imported, err
 			}
 		} else {
 			_, err = store.CreateItem(ctx, db.Item{
-				Key:       it.Key,
-				ItemType:  it.ItemType,
-				Title:     it.Title,
-				BodyMD:    it.BodyMD,
-				Status:    it.Status,
-				Component: it.Component,
-				Priority:  it.Priority,
+				Key:       fm.Key,
+				ItemType:  fm.ItemType,
+				Title:     fm.Title,
+				BodyMD:    doc.body,
+				Status:    fm.Status,
+				Component: fm.Component,
+				Priority:  fm.Priority,
 				CreatedBy: "bootstrap",
 			})
 			if err != nil {
@@ -68,12 +114,11 @@ func BootstrapFromYAML(ctx context.Context, store *db.Store, yamlPath string) (i
 			}
 			imported++
 		}
-		if num := parseKeyNumber(it.Key); num > maxSeq[it.ItemType] {
-			maxSeq[it.ItemType] = num
+		if num := parseKeyNumber(fm.Key); num > maxSeq[fm.ItemType] {
+			maxSeq[fm.ItemType] = num
 		}
 	}
 
-	// 新規AI Grill採番が既存ブートストラップキーと衝突しないよう key_sequences を進める
 	for itemType, maxNum := range maxSeq {
 		_, _ = store.DB.ExecContext(ctx,
 			`UPDATE key_sequences SET next_val = MAX(next_val, ?) WHERE item_type = ?`,
@@ -81,16 +126,77 @@ func BootstrapFromYAML(ctx context.Context, store *db.Store, yamlPath string) (i
 		)
 	}
 
-	for _, l := range cat.Links {
-		src, err1 := store.GetItemByKey(ctx, l.Source)
-		dst, err2 := store.GetItemByKey(ctx, l.Target)
-		if err1 == nil && err2 == nil {
-			if err := store.CreateLink(ctx, src.ID, dst.ID, l.LinkType, "bootstrap"); err != nil {
+	// 全アイテム登録後にリンクを解決
+	for _, doc := range docs {
+		src, err := store.GetItemByKey(ctx, doc.fm.Key)
+		if err != nil {
+			continue
+		}
+		for _, l := range doc.fm.Links {
+			dst, err := store.GetItemByKey(ctx, l.Target)
+			if err != nil {
+				return imported, fmt.Errorf("%s: link target %s not found", doc.fm.Key, l.Target)
+			}
+			lt := l.Type
+			if lt == "" {
+				lt = "derives_from"
+			}
+			if err := store.CreateLink(ctx, src.ID, dst.ID, lt, "bootstrap"); err != nil {
 				return imported, err
 			}
 		}
 	}
 	return imported, nil
+}
+
+// ExportToDir はSQLite内の全アイテムを specs/{item_type}/{KEY}.md へFrontmatter付きMarkdownとして書き出す
+func ExportToDir(ctx context.Context, store *db.Store, specsDir string) (int, error) {
+	items, err := store.ListItems(ctx, "", "", "")
+	if err != nil {
+		return 0, err
+	}
+	exported := 0
+	for _, it := range items {
+		subDir := filepath.Join(specsDir, it.ItemType)
+		if err := os.MkdirAll(subDir, 0o755); err != nil {
+			return exported, err
+		}
+		fm := SpecFrontmatter{
+			Key:       it.Key,
+			ItemType:  it.ItemType,
+			Title:     it.Title,
+			Component: it.Component,
+			Priority:  it.Priority,
+			Status:    it.Status,
+		}
+		links, _ := store.ListLinksForItem(ctx, it.ID)
+		for _, l := range links {
+			if l.SourceID == it.ID {
+				fm.Links = append(fm.Links, struct {
+					Target string `yaml:"target"`
+					Type   string `yaml:"type"`
+				}{Target: l.TargetKey, Type: l.LinkType})
+			}
+		}
+		var buf bytes.Buffer
+		buf.WriteString("---\n")
+		enc := yaml.NewEncoder(&buf)
+		enc.SetIndent(2)
+		if err := enc.Encode(fm); err != nil {
+			return exported, err
+		}
+		_ = enc.Close()
+		buf.WriteString("---\n\n")
+		buf.WriteString(strings.TrimSpace(it.BodyMD))
+		buf.WriteString("\n")
+
+		outFile := filepath.Join(subDir, it.Key+".md")
+		if err := os.WriteFile(outFile, buf.Bytes(), 0o644); err != nil {
+			return exported, err
+		}
+		exported++
+	}
+	return exported, nil
 }
 
 // SelfCheckSpecResult はローカルリポジトリ自己検証における1仕様分の結果
@@ -122,7 +228,7 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == "dist" {
+			if name == ".git" || name == "node_modules" || name == "dist" || name == "tmp" {
 				return filepath.SkipDir
 			}
 			return nil

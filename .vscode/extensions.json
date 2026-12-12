@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "golang.go",
+    "svelte.svelte-vscode",
+    "oxc.oxc-vscode",
+    "editorconfig.editorconfig",
+    "task.vscode-task",
+    "redhat.vscode-yaml"
+  ]
+}

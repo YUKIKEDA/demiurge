@@ -21,14 +21,14 @@ var (
 
 // StructuralResult は第1段階（構造検証）の結果
 type StructuralResult struct {
-	Status       string   `json:"status"` // ok, warning, fail
-	Summary      string   `json:"summary"`
-	ImplFiles    []string `json:"impl_files"`
-	TestFiles    []string `json:"test_files"`
-	BodyKeys     []string `json:"body_keys"`
-	OrphanKeys   []string `json:"orphan_keys"`
-	MissingTest  bool     `json:"missing_test"`
-	MissingImpl  bool     `json:"missing_impl"`
+	Status      string   `json:"status"` // ok, warning, fail
+	Summary     string   `json:"summary"`
+	ImplFiles   []string `json:"impl_files"`
+	TestFiles   []string `json:"test_files"`
+	BodyKeys    []string `json:"body_keys"`
+	OrphanKeys  []string `json:"orphan_keys"`
+	MissingTest bool     `json:"missing_test"`
+	MissingImpl bool     `json:"missing_impl"`
 }
 
 // BehavioralResult は第2段階（振る舞い検証: CI結果）の結果

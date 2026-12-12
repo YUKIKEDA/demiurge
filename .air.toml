@@ -1,0 +1,13 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/demi ./cmd/demi"
+  bin = "./tmp/demi"
+  args_bin = ["-config", "demi.yaml"]
+  include_ext = ["go", "sql", "yaml"]
+  exclude_dir = ["tmp", "frontend", "cmd/demi/web/dist", ".git"]
+  delay = 300
+
+[misc]
+  clean_on_exit = true

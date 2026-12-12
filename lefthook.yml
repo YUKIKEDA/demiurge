@@ -1,0 +1,25 @@
+pre-commit:
+  parallel: true
+  commands:
+    go-fmt:
+      glob: "*.go"
+      run: gofmt -s -w {staged_files}
+      stage_fixed: true
+    go-vet:
+      glob: "*.go"
+      run: go vet ./...
+    fe-fmt:
+      root: "frontend/"
+      glob: "src/**/*.{ts,js,css,json}"
+      run: npm run fmt:check
+    fe-lint:
+      root: "frontend/"
+      glob: "src/**/*.{ts,js,svelte}"
+      run: npm run lint
+    fe-check:
+      root: "frontend/"
+      glob: "src/**/*.{ts,svelte}"
+      run: npm run check
+    self-check:
+      glob: "{specs/**/*.md,internal/**/*.go,cmd/**/*.go}"
+      run: go run ./cmd/demi -db tmp/hook-selfcheck.db -bootstrap specs -self-check -repo-root .

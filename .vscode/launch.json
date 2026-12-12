@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Demiurge Server",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/demi",
+      "args": ["-config", "${workspaceFolder}/demi.yaml"]
+    },
+    {
+      "name": "Run Demiurge Self-Check",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/demi",
+      "args": [
+        "-db",
+        "${workspaceFolder}/tmp/selfcheck.db",
+        "-bootstrap",
+        "${workspaceFolder}/specs/demiurge-specs.yaml",
+        "-self-check",
+        "-repo-root",
+        "${workspaceFolder}"
+      ]
+    }
+  ]
+}

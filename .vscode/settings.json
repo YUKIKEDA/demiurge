@@ -1,0 +1,16 @@
+{
+  "editor.formatOnSave": true,
+  "go.lintTool": "golangci-lint",
+  "go.lintFlags": ["--fast"],
+  "go.useLanguageServer": true,
+  "[typescript][javascript][css][json]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
+  },
+  "[svelte]": {
+    "editor.defaultFormatter": "svelte.svelte-vscode"
+  },
+  "files.exclude": {
+    "cmd/demi/web/dist": true,
+    "frontend/node_modules": true
+  }
+}

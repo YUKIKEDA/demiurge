@@ -7,7 +7,7 @@ on:
 
 jobs:
   frontend:
-    name: Frontend (Svelte 5 / oxlint / oxfmt / Vite)
+    name: Frontend (Svelte 5 / oxlint / oxfmt / svelte-check / Vitest)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,8 +28,11 @@ jobs:
       - name: Lint (oxlint)
         run: npm run lint
 
-      - name: Type check (tsc)
+      - name: Type check (svelte-check)
         run: npm run check
+
+      - name: Unit tests (Vitest)
+        run: npm test
 
       - name: Build static bundle for go:embed
         run: npm run build
@@ -41,14 +44,13 @@ jobs:
           path: cmd/demi/web/dist
 
   backend:
-    name: Backend (Go Test & Windows Single Binary)
+    name: Backend (golangci-lint / Go Test / Self-Check / Windows Build)
     needs: frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download built frontend dist
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: web-dist
           path: cmd/demi/web/dist
@@ -58,14 +60,19 @@ jobs:
           go-version: "1.26.x"
           check-latest: true
 
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+
       - name: Go vet
         run: go vet ./...
 
       - name: Go test
         run: go test -v ./...
 
-      - name: Demiurge self-check (Dogfooding @relation structural verification)
-        run: go run ./cmd/demi -db /tmp/ci-selfcheck.db -bootstrap specs/demiurge-specs.yaml -self-check -repo-root .
+      - name: Demiurge self-check (Dogfooding specs/ @relation verification)
+        run: go run ./cmd/demi -db /tmp/ci-selfcheck.db -bootstrap specs -self-check -repo-root .
 
       - name: Build Linux binary
         run: CGO_ENABLED=0 go build -trimpath -o demi ./cmd/demi
@@ -77,8 +84,48 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -trimpath -ldflags="-s -w" -o demi.exe ./cmd/demi
 
-      - name: Upload demi.exe artifact
+      - name: Upload Linux binary for E2E
+        uses: actions/upload-artifact@v4
+        with:
+          name: demi-linux-amd64
+          path: demi
+
+      - name: Upload Windows binary
         uses: actions/upload-artifact@v4
         with:
           name: demi-windows-amd64
           path: demi.exe
+
+  e2e:
+    name: E2E (Playwright Chromium against live demi binary)
+    needs: backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: demi-linux-amd64
+          path: .
+
+      - name: Make demi executable
+        run: chmod +x ./demi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install frontend & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Start demi server & run Playwright E2E
+        run: |
+          ./demi -addr 127.0.0.1:18080 -db /tmp/e2e.db -poll 3600 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          sleep 1
+          cd frontend
+          DEMI_BASE_URL=http://127.0.0.1:18080 npm run test:e2e

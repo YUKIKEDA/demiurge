@@ -32,7 +32,8 @@ func main() {
 	addrFlag := flag.String("addr", "", "HTTP listen address (overrides config)")
 	dbFlag := flag.String("db", "", "SQLite database file path (overrides config)")
 	pollFlag := flag.Int("poll", 0, "GitHub polling interval in seconds (overrides config)")
-	bootstrapPath := flag.String("bootstrap", "", "Bootstrap REQ/SPEC/ADR catalog YAML into DB")
+	bootstrapPath := flag.String("bootstrap", "", "Bootstrap specs/ directory (Markdown + YAML Frontmatter) into DB")
+	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation self-verification against local repo and exit")
 	repoRoot := flag.String("repo-root", ".", "Repository root directory for -self-check")
 	flag.Parse()
@@ -58,7 +59,7 @@ func main() {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
-	if *bootstrapPath != "" || *selfCheck {
+	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
 		st, err := db.Open(cfg.DBPath)
 		if err != nil {
 			log.Fatalf("failed to open db: %v", err)
@@ -66,11 +67,21 @@ func main() {
 		defer st.Close()
 		ctx := context.Background()
 		if *bootstrapPath != "" {
-			n, err := verify.BootstrapFromYAML(ctx, st, *bootstrapPath)
+			n, err := verify.BootstrapFromDir(ctx, st, *bootstrapPath)
 			if err != nil {
 				log.Fatalf("bootstrap failed: %v", err)
 			}
 			fmt.Printf("[bootstrap] synced %s (newly created: %d)\n", *bootstrapPath, n)
+		}
+		if *exportDir != "" {
+			n, err := verify.ExportToDir(ctx, st, *exportDir)
+			if err != nil {
+				log.Fatalf("export failed: %v", err)
+			}
+			fmt.Printf("[export] wrote %d markdown specs to %s\n", n, *exportDir)
+			if !*selfCheck {
+				return
+			}
 		}
 		if *selfCheck {
 			rep, err := verify.CheckLocalRepo(ctx, st, *repoRoot)
