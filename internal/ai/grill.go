@@ -288,6 +288,7 @@ type ApproveResult struct {
 	TempToKey    map[string]string `json:"temp_to_key"`
 }
 
+// @relation(SPEC-004)
 // ApproveDraft はSQLiteトランザクション内でGo側が正式キー（REQ-001, SPEC-001等）を採番して一括保存する
 func (g *GrillEngine) ApproveDraft(ctx context.Context, sessionID, approvedBy string, override *DraftOutput) (ApproveResult, error) {
 	sess, err := g.Store.GetGrillSession(ctx, sessionID)

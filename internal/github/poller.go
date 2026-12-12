@@ -167,6 +167,7 @@ func (p *Poller) pollRepo(ctx context.Context, r db.GitHubRepo) error {
 	return nil
 }
 
+// @relation(SPEC-005)
 // pollPendingCI は head_sha 不変でも ci_status が pending/unknown のオープンPRを再確認する
 func (p *Poller) pollPendingCI(ctx context.Context, r db.GitHubRepo) error {
 	rows, err := p.Store.DB.QueryContext(ctx, `

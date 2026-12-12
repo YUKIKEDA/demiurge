@@ -17,6 +17,7 @@ func openTestStore(t *testing.T) *Store {
 	return st
 }
 
+// @relation(SPEC-001)
 func TestFTS5JapaneseAndHyphenSanitization(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
@@ -73,6 +74,7 @@ func TestFTS5JapaneseAndHyphenSanitization(t *testing.T) {
 	}
 }
 
+// @relation(SPEC-002)
 func TestDAGCyclePreventionAndTraceDown(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

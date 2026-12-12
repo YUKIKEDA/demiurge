@@ -1,0 +1,152 @@
+# Demiurge 自身の要件・EARS仕様・ADRカタログ（セルフホスト＆CI自己検証用）
+# 取り込み: demi -bootstrap specs/demiurge-specs.yaml
+# 自己検証: demi -bootstrap specs/demiurge-specs.yaml -self-check
+
+items:
+  - key: REQ-001
+    item_type: req
+    title: 日本語対応の高速全文検索と安全なDAGトレーサビリティ
+    component: db
+    priority: 1
+    status: approved
+    body_md: |
+      ## 背景・目的
+      日本語の議事録・仕様書から類似仕様を漏れなく検索でき、要件・仕様・ADR間の依存関係が循環せず安全にトレースできることを保証する。
+
+  - key: SPEC-001
+    item_type: spec
+    title: FTS5(trigram)による日本語・記号込み検索と空配列返却
+    component: db
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Event-driven):** ハイフン等の記号を含むキー（例: `SPEC-001`）で検索したとき、システムはFTS5構文エラーを起こさず該当アイテムを返却すること。
+      - **AC-2 (Event-driven):** 日本語の部分文字列で検索したとき、システムは `trigram` トークナイザ（2文字以下は `LIKE` フォールバック）により該当アイテムを抽出すること。
+      - **AC-3 (Event-driven):** 検索結果が0件のとき、システムは `null` ではなく空のJSON配列 `[]` を返却すること。
+
+  - key: SPEC-002
+    item_type: spec
+    title: DAG循環リンクの禁止と安全な再帰トレース
+    component: db
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Unwanted behavior):** 自己参照または循環を発生させる `derives_from` リンク作成が要求されたとき、システムは `ErrCycleDetected` を返してリンク作成を拒否すること。
+      - **AC-2 (Event-driven):** 親キーに対して `TraceDown` が呼ばれたとき、システムは深さ上限（20）と訪問済みガード付きで配下ノードを返却すること。
+
+  - key: REQ-002
+    item_type: req
+    title: AI Grill による対話的仕様策定と安全な正式キー採番
+    component: ai
+    priority: 1
+    status: approved
+    body_md: |
+      ## 背景・目的
+      AI出力のフォーマット崩れを防ぎつつ、人間が承認したタイミングで重複のない正式キーを確定採番する。
+
+  - key: SPEC-003
+    item_type: spec
+    title: JSON構造化出力の強制とパース失敗時の自動リトライ
+    component: ai
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Unwanted behavior):** AI応答のJSONパースに失敗したとき、システムはエラー内容をプロンプトへフィードバックして最大2回まで自動リトライすること。
+      - **AC-2 (Event-driven):** AI応答がMarkdownコードフェンス（```json）で囲まれているとき、システムはJSON本体を抽出して正常にデコードすること。
+
+  - key: SPEC-004
+    item_type: spec
+    title: 一時IDドラフトの承認時トランザクション採番
+    component: ai
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Event-driven):** 一時ID（`T1`, `T2`等）付きドラフトが承認されたとき、システムは単一SQLiteトランザクション内で `REQ-001`・`SPEC-001` 等の正式キーを連番採番し、リンクを解決して保存すること。
+
+  - key: REQ-003
+    item_type: req
+    title: アウトバウンド限定GitHub同期と3段階整合性検証
+    component: verify
+    priority: 1
+    status: approved
+    body_md: |
+      ## 背景・目的
+      Webhookが使えない閉域・社内環境でもPRとCIの状態を正確に追跡し、仕様と実装の乖離を3段階で自動検知する。
+
+  - key: SPEC-005
+    item_type: spec
+    title: ETag Polling と pending CI 状態遷移時の再検証発火
+    component: verify
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Event-driven):** GitHub APIが `304 Not Modified` を返したとき、システムはレート制限を消費せずPR一覧取得をスキップすること。
+      - **AC-2 (State-driven):** オープンPRの `ci_status` が `pending` または `unknown` の状態では、システムは `head_sha` が不変でもCIステータスを再確認し、`success` または `failure` へ遷移した時点で検証フックを再発火すること。
+
+  - key: SPEC-006
+    item_type: spec
+    title: 3段階整合性検証パイプライン（構造・CI即時NG・意味的検証）
+    component: verify
+    priority: 1
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Event-driven):** PR本文の `Implements: SPEC-xxx` と差分ファイル内の `@relation(SPEC-xxx)` を走査し、実装側とテスト側の紐付け有無を構造検証結果として記録すること。
+      - **AC-2 (Unwanted behavior):** Stage 2 のCIステータスが `failure` のとき、システムはAI意味的検証をスキップして即座に `inconsistent` 判定を保存すること。
+      - **AC-3 (Event-driven):** Stage 2 がパスしたとき、システムはCopilot SDKによりACごとの根拠引用と仕様未記載変更の逆方向チェックを実施すること。
+
+  - key: REQ-004
+    item_type: req
+    title: Windows単一バイナリ運用と設定・サービス管理
+    component: ops
+    priority: 2
+    status: approved
+    body_md: |
+      ## 背景・目的
+      コンテナ不要でWindowsサーバーや開発機へ単一 `.exe` を配置するだけで運用でき、設定と機密情報を安全に分離できるようにする。
+
+  - key: SPEC-007
+    item_type: spec
+    title: demi.yaml / .env / 環境変数の優先順位付き設定読み込み
+    component: ops
+    priority: 2
+    status: approved
+    body_md: |
+      ## 受け入れ条件 (EARS記法)
+      - **AC-1 (Event-driven):** 設定読み込み時、システムは CLIフラグ ＞ 環境変数 ＞ `.env` ＞ `demi.yaml` ＞ デフォルト の優先順位で設定値をマージすること。
+      - **AC-2 (Event-driven):** `.env` に記載されたキーがプロセス環境変数に既に存在するとき、システムは既存の環境変数を上書きしないこと。
+
+  - key: ADR-001
+    item_type: adr
+    title: CGO不要SQLiteとgo:embedによるWindows単一バイナリ構成
+    component: ops
+    priority: 2
+    status: approved
+    body_md: |
+      ## 決定事項
+      `modernc.org/sqlite` と `//go:embed all:web/dist` を採用し、コンテナや外部DBなしで単一の `demi.exe` として配布する。
+
+  - key: ADR-002
+    item_type: adr
+    title: Svelte 5 + TypeScript + Vite (oxlint/oxfmt) による埋め込みUI
+    component: web-ui
+    priority: 2
+    status: approved
+    body_md: |
+      ## 決定事項
+      Reactを避け、コンパイル出力が最小でスコープ付きCSS・`$state`/`$derived` により保守性が高い Svelte 5 + TypeScript + Vite を採用し、`oxlint`/`oxfmt` で高速な品質チェックを行う。
+
+links:
+  - { source: SPEC-001, target: REQ-001, link_type: derives_from }
+  - { source: SPEC-002, target: REQ-001, link_type: derives_from }
+  - { source: SPEC-003, target: REQ-002, link_type: derives_from }
+  - { source: SPEC-004, target: REQ-002, link_type: derives_from }
+  - { source: SPEC-005, target: REQ-003, link_type: derives_from }
+  - { source: SPEC-006, target: REQ-003, link_type: derives_from }
+  - { source: SPEC-007, target: REQ-004, link_type: derives_from }
+  - { source: SPEC-007, target: ADR-001, link_type: decided_by }

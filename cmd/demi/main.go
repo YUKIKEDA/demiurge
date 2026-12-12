@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"flag"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -31,6 +32,9 @@ func main() {
 	addrFlag := flag.String("addr", "", "HTTP listen address (overrides config)")
 	dbFlag := flag.String("db", "", "SQLite database file path (overrides config)")
 	pollFlag := flag.Int("poll", 0, "GitHub polling interval in seconds (overrides config)")
+	bootstrapPath := flag.String("bootstrap", "", "Bootstrap REQ/SPEC/ADR catalog YAML into DB")
+	selfCheck := flag.Bool("self-check", false, "Run structural @relation self-verification against local repo and exit")
+	repoRoot := flag.String("repo-root", ".", "Repository root directory for -self-check")
 	flag.Parse()
 
 	if *svcCmd != "" {
@@ -52,6 +56,43 @@ func main() {
 	}
 	if *pollFlag > 0 {
 		cfg.PollIntervalSec = *pollFlag
+	}
+
+	if *bootstrapPath != "" || *selfCheck {
+		st, err := db.Open(cfg.DBPath)
+		if err != nil {
+			log.Fatalf("failed to open db: %v", err)
+		}
+		defer st.Close()
+		ctx := context.Background()
+		if *bootstrapPath != "" {
+			n, err := verify.BootstrapFromYAML(ctx, st, *bootstrapPath)
+			if err != nil {
+				log.Fatalf("bootstrap failed: %v", err)
+			}
+			fmt.Printf("[bootstrap] synced %s (newly created: %d)\n", *bootstrapPath, n)
+		}
+		if *selfCheck {
+			rep, err := verify.CheckLocalRepo(ctx, st, *repoRoot)
+			if err != nil {
+				log.Fatalf("self-check failed: %v", err)
+			}
+			for _, sp := range rep.Specs {
+				mark := "PASS"
+				if !sp.Passed {
+					mark = "FAIL"
+				}
+				fmt.Printf("[%s] %s (%s) — %s\n", mark, sp.SpecKey, sp.Title, sp.Reason)
+			}
+			if len(rep.OrphanKeys) > 0 {
+				fmt.Printf("[FAIL] orphan @relation tags: %v\n", rep.OrphanKeys)
+			}
+			if !rep.AllPassed {
+				os.Exit(1)
+			}
+			fmt.Printf("Self-check passed: %d/%d specs verified.\n", len(rep.Specs), len(rep.Specs))
+			return
+		}
 	}
 
 	runServer := func(ctx context.Context) error {

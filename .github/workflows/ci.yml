@@ -64,6 +64,9 @@ jobs:
       - name: Go test
         run: go test -v ./...
 
+      - name: Demiurge self-check (Dogfooding @relation structural verification)
+        run: go run ./cmd/demi -db /tmp/ci-selfcheck.db -bootstrap specs/demiurge-specs.yaml -self-check -repo-root .
+
       - name: Build Linux binary
         run: CGO_ENABLED=0 go build -trimpath -o demi ./cmd/demi
 

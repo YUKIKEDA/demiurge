@@ -21,6 +21,7 @@ func (f *flakyClient) Complete(_ context.Context, _, _ string) (string, error) {
 	return "```json\n{\"ok\":true,\"value\":42}\n```", nil
 }
 
+// @relation(SPEC-003)
 func TestCompleteJSONRetry(t *testing.T) {
 	type sample struct {
 		OK    bool `json:"ok"`
@@ -36,6 +37,7 @@ func TestCompleteJSONRetry(t *testing.T) {
 	}
 }
 
+// @relation(SPEC-004)
 func TestGrillEndToEndApprovalNumbering(t *testing.T) {
 	st, err := db.Open(filepath.Join(t.TempDir(), "grill.db"))
 	if err != nil {

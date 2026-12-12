@@ -423,6 +423,7 @@ func (s *Store) ListItems(ctx context.Context, itemType, status, component strin
 	return results, rows.Err()
 }
 
+// @relation(SPEC-002)
 // CreateLinkTx はDAG循環をチェックした上でアイテム間リンクを作成する
 func (s *Store) CreateLinkTx(ctx context.Context, tx *sql.Tx, sourceID, targetID, linkType, createdBy string) error {
 	if sourceID == targetID {
@@ -517,6 +518,7 @@ func sanitizeFTSQuery(raw string) (ftsQuery string, useLike bool) {
 	return strings.Join(tokens, " OR "), false
 }
 
+// @relation(SPEC-001)
 // SearchSimilar はFTS5(trigram)で既存仕様の類似候補を抽出する（ハイフン等の記号も安全に処理）
 func (s *Store) SearchSimilar(ctx context.Context, query string, limit int) ([]Item, error) {
 	if limit <= 0 {

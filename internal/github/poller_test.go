@@ -31,6 +31,7 @@ func (s *stubAPI) CreatePullRequest(context.Context, string, string, string, str
 	return PRInfo{}, nil
 }
 
+// @relation(SPEC-005)
 func TestPollerPendingCITransitionTriggersVerify(t *testing.T) {
 	st, err := db.Open(filepath.Join(t.TempDir(), "poller.db"))
 	if err != nil {

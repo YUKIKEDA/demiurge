@@ -69,6 +69,7 @@ func (p *Pipeline) HandlePRUpdated(ctx context.Context, repoID int64, prNumber i
 	}
 }
 
+// @relation(SPEC-006)
 // VerifyPR は指定PRに対して ①構造 → ②振る舞い → ③意味 の3段階整合性検証を実行し保存する
 func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]db.ConsistencyCheck, error) {
 	pr, err := p.Store.GetPullRequestByRepoAndNumber(ctx, repoID, prNumber)

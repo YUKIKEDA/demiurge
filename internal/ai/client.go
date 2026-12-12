@@ -19,6 +19,7 @@ type Client interface {
 	Name() string
 }
 
+// @relation(SPEC-003)
 // CompleteJSON はAIにJSON構造化出力を強制し、パース失敗時はエラー内容を返して最大maxRetries回リトライする
 func CompleteJSON[T any](ctx context.Context, client Client, systemPrompt, userPrompt string, maxRetries int) (T, error) {
 	var zero T

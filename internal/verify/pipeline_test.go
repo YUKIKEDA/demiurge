@@ -32,6 +32,7 @@ func (f *fakeGH) CreatePullRequest(context.Context, string, string, string, stri
 	return github.PRInfo{}, nil
 }
 
+// @relation(SPEC-006)
 func TestThreeStagePipeline(t *testing.T) {
 	st, err := db.Open(filepath.Join(t.TempDir(), "verify.db"))
 	if err != nil {

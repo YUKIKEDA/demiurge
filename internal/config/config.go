@@ -89,6 +89,7 @@ func LoadDotEnv(path string) error {
 	return sc.Err()
 }
 
+// @relation(SPEC-007)
 // Load は .env → YAML設定ファイル → 環境変数の順に読み込み、マージしたConfigを返す
 func Load(yamlPath, envPath string) (Config, error) {
 	if envPath != "" {

@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// @relation(SPEC-007)
 func TestLoadYAMLAndEnvPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	yamlFile := filepath.Join(dir, "demi.yaml")
