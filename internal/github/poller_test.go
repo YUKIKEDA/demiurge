@@ -37,7 +37,7 @@ func TestPollerPendingCITransitionTriggersVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

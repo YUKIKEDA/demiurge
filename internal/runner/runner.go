@@ -64,26 +64,26 @@ func (r *HybridRunner) BuildPrompt(ctx context.Context, specKey string) (db.Item
 	}
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("# 実装タスク: [%s] %s\n\n", spec.Key, spec.Title))
+	fmt.Fprintf(&b, "# 実装タスク: [%s] %s\n\n", spec.Key, spec.Title)
 	b.WriteString("## 対象仕様 (EARS 受け入れ条件)\n")
 	b.WriteString(spec.BodyMD + "\n\n")
 
 	if len(parentReqs) > 0 {
 		b.WriteString("## 上位要件 (REQ)\n")
 		for _, req := range parentReqs {
-			b.WriteString(fmt.Sprintf("### [%s] %s\n%s\n\n", req.Key, req.Title, req.BodyMD))
+			fmt.Fprintf(&b, "### [%s] %s\n%s\n\n", req.Key, req.Title, req.BodyMD)
 		}
 	}
 	if len(relatedADRs) > 0 {
 		b.WriteString("## 関連する設計判断 (ADR)\n")
 		for _, adr := range relatedADRs {
-			b.WriteString(fmt.Sprintf("### [%s] %s\n%s\n\n", adr.Key, adr.Title, adr.BodyMD))
+			fmt.Fprintf(&b, "### [%s] %s\n%s\n\n", adr.Key, adr.Title, adr.BodyMD)
 		}
 	}
 
 	b.WriteString("## Demiurge 実装・トレーサビリティ規約\n")
-	b.WriteString(fmt.Sprintf("- 実装ファイルおよびテストファイルに `@relation(%s)` コメントを必ず付与してください。\n", spec.Key))
-	b.WriteString(fmt.Sprintf("- PR本文に `Implements: %s` を記載してください。\n", spec.Key))
+	fmt.Fprintf(&b, "- 実装ファイルおよびテストファイルに `@relation(%s)` コメントを必ず付与してください。\n", spec.Key)
+	fmt.Fprintf(&b, "- PR本文に `Implements: %s` を記載してください。\n", spec.Key)
 	b.WriteString("- 各受け入れ条件 (AC-1, AC-2...) に対応する単体テストを作成し、ビルドとテストが通ることを確認してください。\n")
 
 	return spec, b.String(), nil
@@ -143,7 +143,7 @@ func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, e
 func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo) (db.ImplJob, error) {
 	title := fmt.Sprintf("[%s] %s", spec.Key, spec.Title)
 	var logBuf strings.Builder
-	logBuf.WriteString(fmt.Sprintf("[github-delegate] 対象仕様: %s\n", spec.Key))
+	fmt.Fprintf(&logBuf, "[github-delegate] 対象仕様: %s\n", spec.Key)
 
 	if repo == nil || r.GH == nil {
 		logBuf.WriteString("[dry-run] GitHubリポジトリまたはGITHUB_TOKENが未設定のため、起票用プロンプトを生成しました。\n\n")
@@ -160,14 +160,14 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 	}
 	issue, err := r.GH.CreateIssue(ctx, repo.Owner, repo.Repo, title, prompt, []string{"demiurge", "ai-spec"}, assignees)
 	if err != nil {
-		logBuf.WriteString(fmt.Sprintf("[error] Issue起票失敗: %v\n", err))
+		fmt.Fprintf(&logBuf, "[error] Issue起票失敗: %v\n", err)
 		job.Status = "failed"
 		job.LogText = logBuf.String()
 		_ = r.Store.UpdateImplJob(ctx, job)
 		return job, err
 	}
 
-	logBuf.WriteString(fmt.Sprintf("[ok] Issue #%d を起票し %v へアサインしました: %s\n", issue.Number, assignees, issue.HTMLURL))
+	fmt.Fprintf(&logBuf, "[ok] Issue #%d を起票し %v へアサインしました: %s\n", issue.Number, assignees, issue.HTMLURL)
 	job.Status = "succeeded"
 	job.IssueURL = issue.HTMLURL
 	job.LogText = logBuf.String()
@@ -181,7 +181,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	job.BranchName = branch
 
 	var logBuf strings.Builder
-	logBuf.WriteString(fmt.Sprintf("[local-worktree] ブランチ: %s\n", branch))
+	fmt.Fprintf(&logBuf, "[local-worktree] ブランチ: %s\n", branch)
 
 	if repo == nil || repo.LocalPath == "" {
 		logBuf.WriteString("[dry-run] リポジトリの local_path が未設定のため、worktree実行計画と実装プロンプトを出力しました。\n\n")
@@ -195,7 +195,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	wtDir := filepath.Join(os.TempDir(), "demi-wt-"+strings.ReplaceAll(branch, "/", "-"))
 	addCmd := exec.CommandContext(ctx, "git", "-C", repo.LocalPath, "worktree", "add", "-b", branch, wtDir)
 	if out, err := addCmd.CombinedOutput(); err != nil {
-		logBuf.WriteString(fmt.Sprintf("[error] git worktree add 失敗: %v\n%s\n", err, string(out)))
+		fmt.Fprintf(&logBuf, "[error] git worktree add 失敗: %v\n%s\n", err, string(out))
 		job.Status = "failed"
 		job.LogText = logBuf.String()
 		_ = r.Store.UpdateImplJob(ctx, job)
@@ -204,33 +204,34 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	defer func() {
 		_ = exec.Command("git", "-C", repo.LocalPath, "worktree", "remove", "--force", wtDir).Run()
 	}()
-	logBuf.WriteString(fmt.Sprintf("[ok] Git worktree 作成: %s\n", wtDir))
+	fmt.Fprintf(&logBuf, "[ok] Git worktree 作成: %s\n", wtDir)
 
 	promptFile := filepath.Join(wtDir, ".demiurge-prompt.md")
 	_ = os.WriteFile(promptFile, []byte(prompt), 0o600)
 
-	if r.Agent != nil {
+	switch {
+	case r.Agent != nil:
 		out, err := r.Agent.RunAgentInWorkdir(ctx, wtDir, prompt)
-		logBuf.WriteString(fmt.Sprintf("[copilot-sdk-agent] %s\n", out))
+		fmt.Fprintf(&logBuf, "[copilot-sdk-agent] %s\n", out)
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
 			_ = r.Store.UpdateImplJob(ctx, job)
 			return job, err
 		}
-	} else if r.LocalAgentCmd != "" {
+	case r.LocalAgentCmd != "":
 		parts := strings.Fields(r.LocalAgentCmd)
 		agentCmd := exec.CommandContext(ctx, parts[0], append(parts[1:], promptFile)...)
 		agentCmd.Dir = wtDir
 		out, err := agentCmd.CombinedOutput()
-		logBuf.WriteString(fmt.Sprintf("[agent] %s\n", string(out)))
+		fmt.Fprintf(&logBuf, "[agent] %s\n", string(out))
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
 			_ = r.Store.UpdateImplJob(ctx, job)
 			return job, err
 		}
-	} else {
+	default:
 		logBuf.WriteString("[info] Copilot SDK / COPILOT_AGENT_CMD 未設定のため、エージェント自動編集はスキップされました。\n")
 	}
 
@@ -239,7 +240,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		testCmd := exec.CommandContext(ctx, parts[0], parts[1:]...)
 		testCmd.Dir = wtDir
 		out, err := testCmd.CombinedOutput()
-		logBuf.WriteString(fmt.Sprintf("[test] %s\n", string(out)))
+		fmt.Fprintf(&logBuf, "[test] %s\n", string(out))
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
@@ -256,22 +257,22 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		_ = exec.CommandContext(ctx, "git", "-C", wtDir, "add", "-A").Run()
 		commitMsg := fmt.Sprintf("feat(%s): %s\n\nImplements: %s", spec.Component, spec.Title, spec.Key)
 		if out, err := exec.CommandContext(ctx, "git", "-C", wtDir, "commit", "-m", commitMsg).CombinedOutput(); err != nil {
-			logBuf.WriteString(fmt.Sprintf("[error] git commit 失敗: %v\n%s\n", err, string(out)))
+			fmt.Fprintf(&logBuf, "[error] git commit 失敗: %v\n%s\n", err, string(out))
 			job.Status = "failed"
 			job.LogText = logBuf.String()
 			_ = r.Store.UpdateImplJob(ctx, job)
 			return job, err
 		}
 		if out, err := exec.CommandContext(ctx, "git", "-C", wtDir, "push", "-u", "origin", branch).CombinedOutput(); err != nil {
-			logBuf.WriteString(fmt.Sprintf("[warn] git push 失敗: %v\n%s\n", err, string(out)))
+			fmt.Fprintf(&logBuf, "[warn] git push 失敗: %v\n%s\n", err, string(out))
 		} else if r.GH != nil {
 			prBody := fmt.Sprintf("Implements: %s\n\n%s", spec.Key, spec.BodyMD)
 			pr, err := r.GH.CreatePullRequest(ctx, repo.Owner, repo.Repo, fmt.Sprintf("[%s] %s", spec.Key, spec.Title), prBody, branch, repo.DefaultBranch)
 			if err == nil {
 				job.PRURL = pr.HTMLURL
-				logBuf.WriteString(fmt.Sprintf("[ok] PR #%d 作成完了: %s\n", pr.Number, pr.HTMLURL))
+				fmt.Fprintf(&logBuf, "[ok] PR #%d 作成完了: %s\n", pr.Number, pr.HTMLURL)
 			} else {
-				logBuf.WriteString(fmt.Sprintf("[warn] PR作成失敗: %v\n", err))
+				fmt.Fprintf(&logBuf, "[warn] PR作成失敗: %v\n", err)
 			}
 		}
 	} else {

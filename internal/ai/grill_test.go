@@ -43,7 +43,7 @@ func TestGrillEndToEndApprovalNumbering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	eng := NewGrillEngine(st, &MockClient{})
 	ctx := context.Background()

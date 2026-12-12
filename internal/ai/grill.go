@@ -118,7 +118,7 @@ func (g *GrillEngine) StartTriage(ctx context.Context, rawInput, startedBy strin
 
 	var simCtx strings.Builder
 	for _, it := range similar {
-		simCtx.WriteString(fmt.Sprintf("- [%s] (%s/%s) %s\n", it.Key, it.ItemType, it.Status, it.Title))
+		fmt.Fprintf(&simCtx, "- [%s] (%s/%s) %s\n", it.Key, it.ItemType, it.Status, it.Title)
 	}
 
 	sysPrompt := `You are Demiurge AI ALM Triage assistant. [PHASE:TRIAGE]
@@ -181,7 +181,7 @@ func (g *GrillEngine) AnswerGrill(ctx context.Context, sessionID, answer, author
 	}
 
 	if strings.TrimSpace(answer) != "" {
-		if err := g.Store.AddGrillMessage(ctx, sess.ID, "user", author, answer); err != nil {
+		if err = g.Store.AddGrillMessage(ctx, sess.ID, "user", author, answer); err != nil {
 			return GrillAnswerResponse{}, err
 		}
 	}
@@ -197,7 +197,7 @@ func (g *GrillEngine) AnswerGrill(ctx context.Context, sessionID, answer, author
 	}
 	var history strings.Builder
 	for _, m := range msgs {
-		history.WriteString(fmt.Sprintf("[%s/%s]: %s\n", m.Role, m.Author, m.Content))
+		fmt.Fprintf(&history, "[%s/%s]: %s\n", m.Role, m.Author, m.Content)
 	}
 
 	sysPrompt := `You are Demiurge AI Grill facilitator. [PHASE:GRILL]
@@ -253,7 +253,7 @@ func (g *GrillEngine) GenerateDraft(ctx context.Context, sessionID string) (Draf
 	}
 	var history strings.Builder
 	for _, m := range msgs {
-		history.WriteString(fmt.Sprintf("[%s/%s]: %s\n", m.Role, m.Author, m.Content))
+		fmt.Fprintf(&history, "[%s/%s]: %s\n", m.Role, m.Author, m.Content)
 	}
 
 	sysPrompt := `You are Demiurge Specification Drafter. [PHASE:DRAFT]
@@ -303,7 +303,7 @@ func (g *GrillEngine) ApproveDraft(ctx context.Context, sessionID, approvedBy st
 	if override != nil && len(override.Items) > 0 {
 		draft = *override
 	} else {
-		if err := json.Unmarshal([]byte(sess.ProposedSplitJSON), &draft); err != nil {
+		if err = json.Unmarshal([]byte(sess.ProposedSplitJSON), &draft); err != nil {
 			return ApproveResult{}, fmt.Errorf("parse proposed draft: %w", err)
 		}
 	}
@@ -315,7 +315,7 @@ func (g *GrillEngine) ApproveDraft(ctx context.Context, sessionID, approvedBy st
 	if err != nil {
 		return ApproveResult{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	tempToID := make(map[string]string, len(draft.Items))
 	tempToKey := make(map[string]string, len(draft.Items))

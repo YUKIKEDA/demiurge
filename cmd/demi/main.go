@@ -60,48 +60,14 @@ func main() {
 	}
 
 	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		st, err := db.Open(cfg.DBPath)
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *repoRoot)
 		if err != nil {
-			log.Fatalf("failed to open db: %v", err)
+			log.Fatalf("%v", err)
 		}
-		defer st.Close()
-		ctx := context.Background()
-		if *bootstrapPath != "" {
-			n, err := verify.BootstrapFromDir(ctx, st, *bootstrapPath)
-			if err != nil {
-				log.Fatalf("bootstrap failed: %v", err)
-			}
-			fmt.Printf("[bootstrap] synced %s (newly created: %d)\n", *bootstrapPath, n)
+		if code != 0 {
+			os.Exit(code)
 		}
-		if *exportDir != "" {
-			n, err := verify.ExportToDir(ctx, st, *exportDir)
-			if err != nil {
-				log.Fatalf("export failed: %v", err)
-			}
-			fmt.Printf("[export] wrote %d markdown specs to %s\n", n, *exportDir)
-			if !*selfCheck {
-				return
-			}
-		}
-		if *selfCheck {
-			rep, err := verify.CheckLocalRepo(ctx, st, *repoRoot)
-			if err != nil {
-				log.Fatalf("self-check failed: %v", err)
-			}
-			for _, sp := range rep.Specs {
-				mark := "PASS"
-				if !sp.Passed {
-					mark = "FAIL"
-				}
-				fmt.Printf("[%s] %s (%s) — %s\n", mark, sp.SpecKey, sp.Title, sp.Reason)
-			}
-			if len(rep.OrphanKeys) > 0 {
-				fmt.Printf("[FAIL] orphan @relation tags: %v\n", rep.OrphanKeys)
-			}
-			if !rep.AllPassed {
-				os.Exit(1)
-			}
-			fmt.Printf("Self-check passed: %d/%d specs verified.\n", len(rep.Specs), len(rep.Specs))
+		if *exportDir != "" || *selfCheck {
 			return
 		}
 	}
@@ -118,9 +84,10 @@ func main() {
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	if err := runServer(ctx); err != nil {
-		log.Fatalf("server error: %v", err)
+	runErr := runServer(ctx)
+	cancel()
+	if runErr != nil {
+		log.Fatalf("server error: %v", runErr)
 	}
 }
 
@@ -129,7 +96,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// demi.yaml に定義されたリポジトリを起動時に同期登録
 	for _, r := range cfg.GitHub.Repos {
@@ -143,7 +110,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	ghClient := github.NewRESTClient(cfg.GitHub.Token)
 	aiClient := buildAIClient(cfg)
 	if closer, ok := aiClient.(io.Closer); ok {
-		defer closer.Close()
+		defer func() { _ = closer.Close() }()
 	}
 
 	verifier := verify.NewPipeline(store, ghClient, aiClient)
@@ -247,4 +214,52 @@ func buildAIClient(cfg config.Config) ai.Client {
 		}
 		return ai.NewDefaultClient()
 	}
+}
+
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoot string) (int, error) {
+	st, err := db.Open(dbPath)
+	if err != nil {
+		return 1, fmt.Errorf("failed to open db: %w", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	if bootstrapPath != "" {
+		n, err := verify.BootstrapFromDir(ctx, st, bootstrapPath)
+		if err != nil {
+			return 1, fmt.Errorf("bootstrap failed: %w", err)
+		}
+		fmt.Printf("[bootstrap] synced %s (newly created: %d)\n", bootstrapPath, n)
+	}
+	if exportDir != "" {
+		n, err := verify.ExportToDir(ctx, st, exportDir)
+		if err != nil {
+			return 1, fmt.Errorf("export failed: %w", err)
+		}
+		fmt.Printf("[export] wrote %d markdown specs to %s\n", n, exportDir)
+		if !selfCheck {
+			return 0, nil
+		}
+	}
+	if selfCheck {
+		rep, err := verify.CheckLocalRepo(ctx, st, repoRoot)
+		if err != nil {
+			return 1, fmt.Errorf("self-check failed: %w", err)
+		}
+		for _, sp := range rep.Specs {
+			mark := "PASS"
+			if !sp.Passed {
+				mark = "FAIL"
+			}
+			fmt.Printf("[%s] %s (%s) — %s\n", mark, sp.SpecKey, sp.Title, sp.Reason)
+		}
+		if len(rep.OrphanKeys) > 0 {
+			fmt.Printf("[FAIL] orphan @relation tags: %v\n", rep.OrphanKeys)
+		}
+		if !rep.AllPassed {
+			return 1, nil
+		}
+		fmt.Printf("Self-check passed: %d/%d specs verified.\n", len(rep.Specs), len(rep.Specs))
+	}
+	return 0, nil
 }

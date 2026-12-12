@@ -187,10 +187,11 @@ func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]
 		summary := ""
 
 		// Stage 2: CI失敗時は即NG（意味的検証のAI呼び出しをスキップしてコスト削減）
-		if behavioral.Status == "failure" {
+		switch {
+		case behavioral.Status == "failure":
 			verdict = "inconsistent"
 			summary = "CI失敗のため不整合判定: " + behavioral.Summary
-		} else if p.AI != nil {
+		case p.AI != nil:
 			// Stage 3: 意味的検証 (Copilot SDK による根拠付きAC照合＆仕様未記載変更の逆方向チェック)
 			sem, err := p.runSemanticCheck(ctx, item, pr, diffText)
 			if err != nil {
@@ -201,7 +202,7 @@ func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]
 				verdict = sem.Verdict
 				summary = sem.Summary
 			}
-		} else {
+		default:
 			summary = structRes.Summary
 		}
 
@@ -244,7 +245,7 @@ func (p *Pipeline) runSemanticCheck(ctx context.Context, item db.Item, pr db.Pul
 	for _, l := range links {
 		if l.SourceID == item.ID && (l.LinkType == "derives_from" || l.LinkType == "decided_by") {
 			if target, err := p.Store.GetItemByID(ctx, l.TargetID); err == nil {
-				relatedCtx.WriteString(fmt.Sprintf("\n### [%s] (%s) %s\n%s\n", target.Key, target.ItemType, target.Title, target.BodyMD))
+				fmt.Fprintf(&relatedCtx, "\n### [%s] (%s) %s\n%s\n", target.Key, target.ItemType, target.Title, target.BodyMD)
 			}
 		}
 	}

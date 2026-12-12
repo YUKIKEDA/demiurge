@@ -177,7 +177,7 @@ func (p *Poller) pollPendingCI(ctx context.Context, r db.GitHubRepo) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	type pendingPR struct {
 		id       int64

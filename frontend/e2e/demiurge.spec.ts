@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.describe('Demiurge E2E', () => {
   test('seeds sample data, navigates all 4 tabs, and opens verification drawer', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText('Demiurge')).toBeVisible();
+    await expect(page.getByText('Demiurge').first()).toBeVisible();
     await expect(page.getByText(/API: ok/)).toBeVisible();
 
     // サンプルデータ投入
@@ -12,13 +12,13 @@ test.describe('Demiurge E2E', () => {
 
     // Tab 2: 要件・仕様 & 実装 + DAG表示確認
     await page.getByRole('button', { name: /要件・仕様/ }).click();
-    await expect(page.getByText('SPEC-001')).toBeVisible();
+    await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await page.getByText('SPEC-001').first().click();
     await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
 
     // Tab 3: トレーサビリティマトリクス & 検証結果ドロワー
     await page.getByRole('button', { name: /トレーサビリティ/ }).click();
-    await expect(page.getByText('SPEC-001')).toBeVisible();
+    await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await page.locator('tbody tr').first().click();
     await expect(page.getByText(/整合性検証詳細/)).toBeVisible();
     await page.getByRole('button', { name: '閉じる' }).click();

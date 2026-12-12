@@ -133,7 +133,7 @@ func (c *RESTClient) ListPullRequests(ctx context.Context, owner, repo, etag str
 	if err != nil {
 		return nil, "", false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotModified {
 		return nil, etag, true, nil
@@ -177,7 +177,7 @@ func (c *RESTClient) GetPRFiles(ctx context.Context, owner, repo string, prNumbe
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("github get PR files: %s", resp.Status)
 	}
@@ -204,7 +204,7 @@ func (c *RESTClient) GetCommitCIStatus(ctx context.Context, owner, repo, sha str
 	if err != nil {
 		return result, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var hasFailure, hasPending, hasSuccess bool
 	if resp.StatusCode == http.StatusOK {
@@ -216,7 +216,7 @@ func (c *RESTClient) GetCommitCIStatus(ctx context.Context, owner, repo, sha str
 				DetailsURL string `json:"details_url"`
 			} `json:"check_runs"`
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&crPayload); err == nil {
+		if decErr := json.NewDecoder(resp.Body).Decode(&crPayload); decErr == nil {
 			for _, cr := range crPayload.CheckRuns {
 				result.Checks = append(result.Checks, CheckDetail{
 					Name:       cr.Name,
@@ -245,7 +245,7 @@ func (c *RESTClient) GetCommitCIStatus(ctx context.Context, owner, repo, sha str
 	sReq, err := c.newReq(ctx, http.MethodGet, stPath, nil)
 	if err == nil {
 		if sResp, err := c.httpClient().Do(sReq); err == nil {
-			defer sResp.Body.Close()
+			defer func() { _ = sResp.Body.Close() }()
 			if sResp.StatusCode == http.StatusOK {
 				var stPayload struct {
 					State    string `json:"state"`
@@ -316,7 +316,7 @@ func (c *RESTClient) CreateIssue(ctx context.Context, owner, repo, title, body s
 	if err != nil {
 		return IssueResult{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return IssueResult{}, fmt.Errorf("github create issue %s: %s", resp.Status, strings.TrimSpace(string(b)))
@@ -345,7 +345,7 @@ func (c *RESTClient) CreatePullRequest(ctx context.Context, owner, repo, title, 
 	if err != nil {
 		return PRInfo{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return PRInfo{}, fmt.Errorf("github create PR %s: %s", resp.Status, strings.TrimSpace(string(b)))

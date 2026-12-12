@@ -13,7 +13,7 @@ func TestMarkdownSpecsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	ctx := context.Background()
 
 	// 実リポジトリの specs/ ディレクトリを取り込んで検証
@@ -40,7 +40,7 @@ func TestMarkdownSpecsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st2.Close()
+	defer func() { _ = st2.Close() }()
 	n2, err := BootstrapFromDir(ctx, st2, exportDir)
 	if err != nil || n2 != n {
 		t.Fatalf("re-bootstrap failed: n2=%d err=%v", n2, err)

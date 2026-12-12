@@ -38,7 +38,7 @@ func TestThreeStagePipeline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	ctx := context.Background()
 
 	spec, _ := st.CreateItem(ctx, db.Item{

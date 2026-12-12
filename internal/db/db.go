@@ -166,7 +166,7 @@ func Open(path string) (*Store, error) {
 	conn.SetMaxOpenConns(1)
 
 	if _, err := conn.Exec(schemaSQL); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
 	return &Store{DB: conn}, nil
@@ -213,7 +213,7 @@ func (s *Store) CreateItem(ctx context.Context, it Item) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	created, err := s.CreateItemTx(ctx, tx, it)
 	if err != nil {
@@ -287,7 +287,7 @@ func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, statu
 	if err != nil {
 		return Item{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var cur Item
 	err = scanItem(tx.QueryRowContext(ctx, `
@@ -410,7 +410,7 @@ func (s *Store) ListItems(ctx context.Context, itemType, status, component strin
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	results := make([]Item, 0)
 	for rows.Next() {
@@ -465,7 +465,7 @@ func (s *Store) CreateLink(ctx context.Context, sourceID, targetID, linkType, cr
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err := s.CreateLinkTx(ctx, tx, sourceID, targetID, linkType, createdBy); err != nil {
 		return err
 	}
@@ -484,7 +484,7 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	links := make([]ItemLink, 0)
 	for rows.Next() {
@@ -552,7 +552,7 @@ func (s *Store) SearchSimilar(ctx context.Context, query string, limit int) ([]I
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var it Item
@@ -587,7 +587,7 @@ func (s *Store) TraceDown(ctx context.Context, rootKey string) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	results := make([]Item, 0)
 	for rows.Next() {
@@ -661,7 +661,7 @@ func (s *Store) ListGrillSessions(ctx context.Context, limit int) ([]GrillSessio
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]GrillSession, 0)
 	for rows.Next() {
 		var gs GrillSession
@@ -687,7 +687,7 @@ func (s *Store) ListGrillMessages(ctx context.Context, sessionID string) ([]Gril
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]GrillMessage, 0)
 	for rows.Next() {
 		var m GrillMessage
@@ -725,7 +725,7 @@ func (s *Store) ListGitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]GitHubRepo, 0)
 	for rows.Next() {
 		var gr GitHubRepo
@@ -787,7 +787,7 @@ func (s *Store) ListConsistencyChecksForItem(ctx context.Context, itemID string)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]ConsistencyCheck, 0)
 	for rows.Next() {
 		var c ConsistencyCheck
@@ -944,7 +944,7 @@ func (s *Store) ListImplJobs(ctx context.Context, limit int) ([]ImplJob, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]ImplJob, 0)
 	for rows.Next() {
 		var j ImplJob

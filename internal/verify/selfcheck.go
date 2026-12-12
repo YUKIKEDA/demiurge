@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"demiurge/internal/db"
 	"go.yaml.in/yaml/v3"
+
+	"demiurge/internal/db"
 )
 
 // SpecFrontmatter は1ファイル1仕様のMarkdown先頭に記述するYAML Frontmatter
@@ -44,13 +45,14 @@ func ParseMarkdownSpec(raw []byte) (SpecFrontmatter, string, error) {
 	rest := text[4:]
 	endIdx := strings.Index(rest, "\n---\n")
 	var fmRaw, body string
-	if endIdx != -1 {
+	switch {
+	case endIdx != -1:
 		fmRaw = rest[:endIdx]
 		body = strings.TrimSpace(rest[endIdx+5:])
-	} else if strings.HasSuffix(rest, "\n---") {
+	case strings.HasSuffix(rest, "\n---"):
 		fmRaw = strings.TrimSuffix(rest, "\n---")
 		body = ""
-	} else {
+	default:
 		return SpecFrontmatter{}, "", fmt.Errorf("unterminated YAML frontmatter")
 	}
 
