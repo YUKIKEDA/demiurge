@@ -1,0 +1,518 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"demiurge/internal/ai"
+	"demiurge/internal/db"
+	"demiurge/internal/github"
+	"demiurge/internal/runner"
+	"demiurge/internal/verify"
+)
+
+type Server struct {
+	Store    *db.Store
+	AI       ai.Client
+	Grill    *ai.GrillEngine
+	Poller   *github.Poller
+	Verifier *verify.Pipeline
+	Runner   *runner.HybridRunner
+	GHToken  string
+}
+
+func (s *Server) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+
+	// Items & Links CRUD + FTS5 Search + Recursive Trace
+	mux.HandleFunc("GET /api/items", s.handleListItems)
+	mux.HandleFunc("POST /api/items", s.handleCreateItem)
+	mux.HandleFunc("GET /api/items/search", s.handleSearchItems)
+	mux.HandleFunc("GET /api/items/{key}", s.handleGetItem)
+	mux.HandleFunc("PUT /api/items/{key}", s.handleUpdateItem)
+	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
+	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
+	mux.HandleFunc("POST /api/links", s.handleCreateLink)
+
+	// Task 1: AI Grill 3-Phase API
+	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
+	mux.HandleFunc("POST /api/grill/triage", s.handleGrillTriage)
+	mux.HandleFunc("GET /api/grill/sessions/{id}", s.handleGetGrillSession)
+	mux.HandleFunc("POST /api/grill/sessions/{id}/answer", s.handleGrillAnswer)
+	mux.HandleFunc("POST /api/grill/sessions/{id}/draft", s.handleGrillDraft)
+	mux.HandleFunc("POST /api/grill/sessions/{id}/approve", s.handleGrillApprove)
+
+	// Task 2: Traceability Matrix, Verification & GitHub Polling
+	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
+	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
+	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
+	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
+	mux.HandleFunc("POST /api/github/sync", s.handleSyncGitHub)
+
+	// Task 3: Hybrid Implementation Runner
+	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
+	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
+	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
+
+	// Demo seed helper
+	mux.HandleFunc("POST /api/demo/seed", s.handleDemoSeed)
+}
+
+func currentUser(r *http.Request) string {
+	if u := strings.TrimSpace(r.Header.Get("X-Demi-User")); u != "" {
+		return u
+	}
+	return "dev-user"
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":            "ok",
+		"ai_provider":       s.AI.Name(),
+		"github_configured": s.GHToken != "",
+	})
+}
+
+func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	items, err := s.Store.ListItems(r.Context(), q.Get("type"), q.Get("status"), q.Get("component"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ItemType  string `json:"item_type"`
+		Title     string `json:"title"`
+		BodyMD    string `json:"body_md"`
+		Status    string `json:"status"`
+		Component string `json:"component"`
+		Priority  int    `json:"priority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.ItemType == "" || req.Title == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("item_type and title are required"))
+		return
+	}
+	created, err := s.Store.CreateItem(r.Context(), db.Item{
+		ItemType:  req.ItemType,
+		Title:     req.Title,
+		BodyMD:    req.BodyMD,
+		Status:    req.Status,
+		Component: req.Component,
+		Priority:  req.Priority,
+		CreatedBy: currentUser(r),
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	it, err := s.Store.GetItemByKey(r.Context(), key)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	links, _ := s.Store.ListLinksForItem(r.Context(), it.ID)
+	checks, _ := s.Store.ListConsistencyChecksForItem(r.Context(), it.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"item":   it,
+		"links":  links,
+		"checks": checks,
+	})
+}
+
+func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	var req struct {
+		Title      string `json:"title"`
+		BodyMD     string `json:"body_md"`
+		Status     string `json:"status"`
+		Component  string `json:"component"`
+		Priority   int    `json:"priority"`
+		ChangeNote string `json:"change_note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.Store.UpdateItem(r.Context(), key, req.Title, req.BodyMD, req.Status, req.Component, req.Priority, currentUser(r), req.ChangeNote)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	if err := s.Store.DeleteItem(r.Context(), key); errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	} else if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": key})
+}
+
+func (s *Server) handleSearchItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	items, err := s.Store.SearchSimilar(r.Context(), q, 15)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleTraceItem(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	items, err := s.Store.TraceDown(r.Context(), key)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleCreateLink(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SourceKey string `json:"source_key"`
+		TargetKey string `json:"target_key"`
+		LinkType  string `json:"link_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	src, err := s.Store.GetItemByKey(r.Context(), req.SourceKey)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errors.New("source_key not found"))
+		return
+	}
+	dst, err := s.Store.GetItemByKey(r.Context(), req.TargetKey)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errors.New("target_key not found"))
+		return
+	}
+	if req.LinkType == "" {
+		req.LinkType = "derives_from"
+	}
+	if err := s.Store.CreateLink(r.Context(), src.ID, dst.ID, req.LinkType, currentUser(r)); err != nil {
+		if errors.Is(err, db.ErrCycleDetected) {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"status": "linked"})
+}
+
+func (s *Server) handleListGrillSessions(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Store.ListGrillSessions(r.Context(), 20)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleGrillTriage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RawInput string `json:"raw_input"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.Grill.StartTriage(r.Context(), req.RawInput, currentUser(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *Server) handleGetGrillSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	sess, err := s.Store.GetGrillSession(r.Context(), id)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	msgs, _ := s.Store.ListGrillMessages(r.Context(), id)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session":  sess,
+		"messages": msgs,
+	})
+}
+
+func (s *Server) handleGrillAnswer(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Answer      string `json:"answer"`
+		ForceFinish bool   `json:"force_finish"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.Grill.AnswerGrill(r.Context(), id, req.Answer, currentUser(r), req.ForceFinish)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGrillDraft(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, err := s.Grill.GenerateDraft(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGrillApprove(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var override ai.DraftOutput
+	_ = json.NewDecoder(r.Body).Decode(&override)
+	var opt *ai.DraftOutput
+	if len(override.Items) > 0 {
+		opt = &override
+	}
+	res, err := s.Grill.ApproveDraft(r.Context(), id, currentUser(r), opt)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.GetTraceMatrix(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+func (s *Server) handleComponentStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.Store.GetComponentStats(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
+	repos, err := s.Store.ListGitHubRepos(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, repos)
+}
+
+func (s *Server) handleUpsertRepo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Owner         string `json:"owner"`
+		Repo          string `json:"repo"`
+		DefaultBranch string `json:"default_branch"`
+		LocalPath     string `json:"local_path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Owner == "" || req.Repo == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("owner and repo are required"))
+		return
+	}
+	gr, err := s.Store.UpsertGitHubRepo(r.Context(), req.Owner, req.Repo, req.DefaultBranch, req.LocalPath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, gr)
+}
+
+func (s *Server) handleSyncGitHub(w http.ResponseWriter, _ *http.Request) {
+	go s.Poller.PollAll(context.Background())
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started"})
+}
+
+func (s *Server) handleListImplJobs(w http.ResponseWriter, r *http.Request) {
+	jobs, err := s.Store.ListImplJobs(r.Context(), 30)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, jobs)
+}
+
+func (s *Server) handlePreviewPrompt(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	spec, prompt, err := s.Runner.BuildPrompt(r.Context(), key)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"spec": spec, "prompt": prompt})
+}
+
+func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
+	var req runner.RunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	req.StartedBy = currentUser(r)
+	job, err := s.Runner.Start(r.Context(), req)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+// handleDemoSeed は動作確認用にサンプルのREQ/SPEC/ADR/PR/3段階検証結果を投入する
+func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := currentUser(r)
+
+	req1, err := s.Store.CreateItem(ctx, db.Item{
+		ItemType: "req", Title: "設定ファイル読み込みの耐障害性向上", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
+		BodyMD: "起動時の設定ファイル読み込み失敗・タイムアウトに対して明確なリトライ制御とエラー終了を定義する。",
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	spec1, err := s.Store.CreateItem(ctx, db.Item{
+		ItemType: "spec", Title: "設定ファイル読み込みとリトライ制御", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
+		BodyMD: "## 受け入れ条件 (EARS記法)\n- **AC-1:** 起動時にローカルの config.json が存在するとき、システムは設定値を適用すること。\n- **AC-2:** 読み込みがタイムアウトしたとき、システムは最大3回リトライし、すべて失敗した場合は終了コード1で終了すること。",
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	adr1, _ := s.Store.CreateItem(ctx, db.Item{
+		ItemType: "adr", Title: "設定読み込み失敗時の終了コード方針", Component: "config", Priority: 3, Status: "approved", CreatedBy: user,
+		BodyMD: "サイレントフォールバックを避け、終了コード1で即時停止する。",
+	})
+	_ = s.Store.CreateLink(ctx, spec1.ID, req1.ID, "derives_from", user)
+	_ = s.Store.CreateLink(ctx, spec1.ID, adr1.ID, "decided_by", user)
+
+	req2, _ := s.Store.CreateItem(ctx, db.Item{
+		ItemType: "req", Title: "管理者設定APIのアクセス制御", Component: "auth", Priority: 1, Status: "approved", CreatedBy: user,
+		BodyMD: "設定変更エンドポイントを管理者ロールのみに制限する。",
+	})
+	spec2, _ := s.Store.CreateItem(ctx, db.Item{
+		ItemType: "spec", Title: "管理者ロールによる変更APIガード", Component: "auth", Priority: 1, Status: "approved", CreatedBy: user,
+		BodyMD: "## 受け入れ条件 (EARS記法)\n- **AC-1:** 管理者ロール以外のユーザーが設定変更を要求した状態では、システムはHTTP 403を返却すること。",
+	})
+	_ = s.Store.CreateLink(ctx, spec2.ID, req2.ID, "derives_from", user)
+
+	// サンプルPRと3段階整合性検証結果を投入
+	repo, _ := s.Store.UpsertGitHubRepo(ctx, "example-org", "demiurge-demo", "main", "")
+	now := time.Now().UTC()
+	res1, _ := s.Store.DB.ExecContext(ctx, `
+		INSERT OR IGNORE INTO github_pull_requests (repo_id, pr_number, title, body, html_url, state, head_sha, ci_status, updated_at_gh)
+		VALUES (?, 101, 'feat(config): retry loader', ?, 'https://github.com/example-org/demiurge-demo/pull/101', 'open', 'a1b2c3d4e5f6', 'success', ?)`,
+		repo.ID, "Implements: "+spec1.Key, now)
+	pr1ID, _ := res1.LastInsertId()
+	if pr1ID > 0 {
+		_ = s.Store.LinkItemPR(ctx, spec1.ID, pr1ID, "pr_body")
+		det1, _ := json.Marshal(verify.VerificationDetails{
+			Structural: verify.StructuralResult{Status: "ok", Summary: "実装 1件 + テスト 1件 に @relation(" + spec1.Key + ") 確認済", ImplFiles: []string{"internal/config/loader.go"}, TestFiles: []string{"internal/config/loader_test.go"}},
+			Behavioral: verify.BehavioralResult{Status: "success", Summary: "全CIパス (2件)", Checks: []github.CheckDetail{{Name: "go test", Status: "completed", Conclusion: "success"}, {Name: "vet", Status: "completed", Conclusion: "success"}}},
+			Semantic: &ai.SemanticVerifyOutput{
+				Verdict: "inconsistent",
+				Summary: "AC-2の終了コード仕様（1）と実装（os.Exit(2)）に不整合があります。",
+				ACChecks: []ai.SemanticACCheck{
+					{ACID: "AC-1", Status: "pass", File: "internal/config/loader.go", Line: 24, TestFunc: "TestLoadConfig_Success", Reason: "config.json読み込みと適用を確認"},
+					{ACID: "AC-2", Status: "fail", File: "internal/config/loader.go", Line: 57, TestFunc: "TestLoadConfig_Timeout", Reason: "仕様では終了コード1だが実装が os.Exit(2) になっている"},
+				},
+				UndocumentedChanges: []string{"環境変数 DEBUG_SKIP_TIMEOUT が仕様未記載のまま追加されている"},
+			},
+		})
+		_, _ = s.Store.SaveConsistencyCheck(ctx, db.ConsistencyCheck{
+			ItemID: spec1.ID, PRID: pr1ID, CheckedSHA: "a1b2c3d4e5f6", Verdict: "inconsistent",
+			Summary: "AC-2の終了コード仕様（1）と実装（os.Exit(2)）に不整合があります。", DetailsJSON: string(det1),
+		})
+	}
+
+	res2, _ := s.Store.DB.ExecContext(ctx, `
+		INSERT OR IGNORE INTO github_pull_requests (repo_id, pr_number, title, body, html_url, state, head_sha, ci_status, updated_at_gh)
+		VALUES (?, 102, 'feat(auth): admin guard', ?, 'https://github.com/example-org/demiurge-demo/pull/102', 'merged', 'f6e5d4c3b2a1', 'success', ?)`,
+		repo.ID, "Implements: "+spec2.Key, now)
+	pr2ID, _ := res2.LastInsertId()
+	if pr2ID > 0 {
+		_ = s.Store.LinkItemPR(ctx, spec2.ID, pr2ID, "pr_body")
+		det2, _ := json.Marshal(verify.VerificationDetails{
+			Structural: verify.StructuralResult{Status: "ok", Summary: "実装 1件 + テスト 1件 に @relation(" + spec2.Key + ") 確認済", ImplFiles: []string{"internal/auth/guard.go"}, TestFiles: []string{"internal/auth/guard_test.go"}},
+			Behavioral: verify.BehavioralResult{Status: "success", Summary: "全CIパス (2件)", Checks: []github.CheckDetail{{Name: "go test", Status: "completed", Conclusion: "success"}}},
+			Semantic: &ai.SemanticVerifyOutput{
+				Verdict: "consistent",
+				Summary: "全ACが実装・テストと整合しています。",
+				ACChecks: []ai.SemanticACCheck{
+					{ACID: "AC-1", Status: "pass", File: "internal/auth/guard.go", Line: 18, TestFunc: "TestAdminGuard_Forbidden", Reason: "非管理者リクエストに403を返却"},
+				},
+				UndocumentedChanges: []string{},
+			},
+		})
+		_, _ = s.Store.SaveConsistencyCheck(ctx, db.ConsistencyCheck{
+			ItemID: spec2.ID, PRID: pr2ID, CheckedSHA: "f6e5d4c3b2a1", Verdict: "consistent",
+			Summary: "全ACが実装・テストと整合しています。", DetailsJSON: string(det2),
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key, spec2.Key}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}

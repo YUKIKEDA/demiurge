@@ -1,0 +1,342 @@
+<script lang="ts">
+  import { apiFetch, type ImplJob, type Item, type ItemLink } from '../lib/api';
+  import { renderMarkdown } from '../lib/markdown';
+  import DagGraph from './DagGraph.svelte';
+
+  interface Props {
+    initialComponent?: string;
+    onNotify: (msg: string) => void;
+    onOpenLog: (title: string, log: string) => void;
+  }
+
+  let { initialComponent = '', onNotify, onOpenLog }: Props = $props();
+
+  let items = $state<Item[]>([]);
+  let jobs = $state<ImplJob[]>([]);
+  let searchQuery = $state('');
+  let filterType = $state('');
+  let filterStatus = $state('');
+  let filterComponent = $state("");
+
+  let selectedItem = $state<Item | null>(null);
+  let selectedLinks = $state<ItemLink[]>([]);
+  let editMode = $state(false);
+  let editTitle = $state('');
+  let editBody = $state('');
+  let editStatus = $state('');
+  let editComponent = $state('');
+  let promptPreview = $state('');
+
+  let showNewForm = $state(false);
+  let newType = $state<'req' | 'spec' | 'adr' | 'task'>('spec');
+  let newComponent = $state('');
+  let newStatus = $state('approved');
+  let newTitle = $state('');
+  let newBody = $state('');
+
+  $effect(() => {
+    filterComponent = initialComponent;
+    loadItems();
+    loadJobs();
+  });
+
+  export async function loadItems() {
+    try {
+      if (searchQuery.trim()) {
+        items = await apiFetch<Item[]>(`/api/items/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      } else {
+        const p = new URLSearchParams();
+        if (filterType) p.set('type', filterType);
+        if (filterStatus) p.set('status', filterStatus);
+        if (filterComponent.trim()) p.set('component', filterComponent.trim());
+        items = await apiFetch<Item[]>(`/api/items?${p.toString()}`);
+      }
+    } catch (e) {
+      onNotify('一覧取得エラー: ' + (e as Error).message);
+    }
+  }
+
+  export async function loadJobs() {
+    try {
+      jobs = await apiFetch<ImplJob[]>('/api/runner/jobs');
+    } catch { /* noop */ }
+  }
+
+  async function selectItem(key: string) {
+    try {
+      const res = await apiFetch<{ item: Item; links: ItemLink[] }>(`/api/items/${encodeURIComponent(key)}`);
+      selectedItem = res.item;
+      selectedLinks = res.links || [];
+      editMode = false;
+      promptPreview = '';
+      editTitle = res.item.title;
+      editBody = res.item.body_md;
+      editStatus = res.item.status;
+      editComponent = res.item.component;
+    } catch (e) {
+      onNotify('詳細取得エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function saveEdit() {
+    if (!selectedItem) return;
+    try {
+      const updated = await apiFetch<Item>(`/api/items/${encodeURIComponent(selectedItem.key)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: editTitle,
+          body_md: editBody,
+          status: editStatus,
+          component: editComponent,
+          change_note: 'UIから更新',
+        }),
+      });
+      selectedItem = updated;
+      editMode = false;
+      onNotify(`${updated.key} を更新しました`);
+      loadItems();
+    } catch (e) {
+      onNotify('更新エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function deleteSelected() {
+    if (!selectedItem || !confirm(`${selectedItem.key} を削除しますか？`)) return;
+    try {
+      await apiFetch(`/api/items/${encodeURIComponent(selectedItem.key)}`, { method: 'DELETE' });
+      onNotify(`${selectedItem.key} を削除しました`);
+      selectedItem = null;
+      loadItems();
+    } catch (e) {
+      onNotify('削除エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function createNewItem() {
+    if (!newTitle.trim()) return onNotify('タイトルを入力してください');
+    try {
+      const created = await apiFetch<Item>('/api/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          item_type: newType,
+          component: newComponent.trim(),
+          status: newStatus,
+          title: newTitle.trim(),
+          body_md: newBody,
+        }),
+      });
+      showNewForm = false;
+      newTitle = '';
+      newBody = '';
+      onNotify(`${created.key} を作成しました`);
+      await loadItems();
+      await selectItem(created.key);
+    } catch (e) {
+      onNotify('作成エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function runImpl(mode: 'local' | 'github') {
+    if (!selectedItem) return;
+    try {
+      const job = await apiFetch<ImplJob>('/api/runner/start', {
+        method: 'POST',
+        body: JSON.stringify({ spec_key: selectedItem.key, mode }),
+      });
+      onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      loadJobs();
+      loadItems();
+    } catch (e) {
+      onNotify('実装ジョブエラー: ' + (e as Error).message);
+    }
+  }
+
+  async function loadPromptPreview() {
+    if (!selectedItem) return;
+    try {
+      const res = await apiFetch<{ prompt: string }>(`/api/runner/prompt/${encodeURIComponent(selectedItem.key)}`);
+      promptPreview = res.prompt;
+    } catch (e) {
+      onNotify('プロンプト取得失敗: ' + (e as Error).message);
+    }
+  }
+</script>
+
+<div class="header">
+  <h2>要件・仕様 &amp; ハイブリッド実装</h2>
+  <button class="btn" onclick={() => (showNewForm = !showNewForm)}>+ 新規アイテム</button>
+</div>
+
+<div class="card filter-bar">
+  <input type="text" bind:value={searchQuery} placeholder="FTS5検索 (例: リトライ / SPEC-001)" onkeydown={(e) => e.key === 'Enter' && loadItems()} />
+  <select bind:value={filterType} onchange={loadItems}>
+    <option value="">全種別</option>
+    <option value="req">req (要件)</option>
+    <option value="spec">spec (外部仕様)</option>
+    <option value="adr">adr (意思決定)</option>
+    <option value="task">task</option>
+  </select>
+  <select bind:value={filterStatus} onchange={loadItems}>
+    <option value="">全ステータス</option>
+    <option value="draft">draft</option>
+    <option value="approved">approved</option>
+    <option value="in_progress">in_progress</option>
+    <option value="done">done</option>
+  </select>
+  <input type="text" bind:value={filterComponent} placeholder="コンポーネント" onkeydown={(e) => e.key === 'Enter' && loadItems()} />
+  <button class="btn secondary" onclick={loadItems}>検索</button>
+</div>
+
+{#if showNewForm}
+  <div class="card">
+    <h3 class="mt-0">新規アイテム作成</h3>
+    <div class="grid-3">
+      <select bind:value={newType}>
+        <option value="req">req</option>
+        <option value="spec">spec</option>
+        <option value="adr">adr</option>
+        <option value="task">task</option>
+      </select>
+      <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: config)" />
+      <select bind:value={newStatus}>
+        <option value="draft">draft</option>
+        <option value="approved">approved</option>
+      </select>
+    </div>
+    <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
+    <textarea class="mt-8" bind:value={newBody} placeholder="Markdown本文（specはEARS記法のAC-1, AC-2...を推奨）"></textarea>
+    <div class="row-actions">
+      <button class="btn" onclick={createNewItem}>保存（自動採番）</button>
+      <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
+    </div>
+  </div>
+{/if}
+
+<div class="split-layout">
+  <div class="card list-pane">
+    <h3 class="mt-0">アイテム一覧 ({items.length})</h3>
+    {#if items.length === 0}
+      <p class="muted">アイテムがありません。「Intake &amp; AI Grill」または「サンプルデータ投入」から作成できます。</p>
+    {:else}
+      {#each items as it}
+        <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
+          <div class="item-row-top">
+            <span class="item-key">{it.key}</span>
+            <span><span class="badge info">{it.item_type}</span> <span class="badge neutral">{it.status}</span></span>
+          </div>
+          <div class="item-title">{it.title}</div>
+          <div class="muted" style="font-size:12px;">{it.component || '(未分類)'}</div>
+        </button>
+      {/each}
+    {/if}
+  </div>
+
+  <div class="card">
+    {#if !selectedItem}
+      <p class="muted">左の一覧からアイテムを選択してください。</p>
+    {:else}
+      <div class="item-row-top">
+        <h3 class="mt-0 mb-0"><span class="item-key">{selectedItem.key}</span> {selectedItem.title}</h3>
+        <div class="row-actions" style="margin-top:0;">
+          <button class="btn secondary small" onclick={() => (editMode = !editMode)}>
+            {editMode ? 'プレビューへ戻る' : 'Markdown編集'}
+          </button>
+          <button class="btn danger small" onclick={deleteSelected}>削除</button>
+        </div>
+      </div>
+      <p class="muted" style="font-size:12px;">
+        種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'} / 作成: {selectedItem.created_by}
+      </p>
+
+      <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+
+      {#if editMode}
+        <div class="grid-3">
+          <input type="text" bind:value={editTitle} placeholder="タイトル" />
+          <input type="text" bind:value={editComponent} placeholder="コンポーネント" />
+          <select bind:value={editStatus}>
+            <option value="draft">draft</option>
+            <option value="approved">approved</option>
+            <option value="in_progress">in_progress</option>
+            <option value="done">done</option>
+            <option value="deprecated">deprecated</option>
+          </select>
+        </div>
+        <div class="md-split mt-8">
+          <textarea bind:value={editBody} style="min-height:220px;"></textarea>
+          <div class="md-rendered">{@html renderMarkdown(editBody)}</div>
+        </div>
+        <div class="row-actions">
+          <button class="btn" onclick={saveEdit}>変更を保存（リビジョン記録）</button>
+        </div>
+      {:else}
+        <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
+      {/if}
+
+      {#if selectedItem.item_type === 'spec'}
+        <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
+          <button class="btn" onclick={() => runImpl('local')}>ローカル実行型で実装 (Worktree + Copilot SDK)</button>
+          <button class="btn secondary" onclick={() => runImpl('github')}>GitHub委譲型で実装 (Issue)</button>
+          <button class="btn ghost" onclick={loadPromptPreview}>実装プロンプト確認</button>
+        </div>
+      {/if}
+
+      {#if promptPreview}
+        <h4 class="mt-8">生成された実装プロンプト</h4>
+        <pre class="log-view">{promptPreview}</pre>
+      {/if}
+    {/if}
+  </div>
+</div>
+
+<div class="card">
+  <h3 class="mt-0">ハイブリッド実装ジョブ履歴</h3>
+  <table>
+    <thead>
+      <tr><th>仕様</th><th>方式</th><th>ステータス</th><th>ブランチ / リンク</th><th>実行者</th><th>詳細</th></tr>
+    </thead>
+    <tbody>
+      {#if jobs.length === 0}
+        <tr><td colspan="6" class="muted">まだ実行履歴はありません。</td></tr>
+      {:else}
+        {#each jobs as j}
+          <tr>
+            <td><code>{j.item_key}</code></td>
+            <td>{j.mode}</td>
+            <td><span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span></td>
+            <td>
+              {#if j.pr_url}<a href={j.pr_url} target="_blank">PR</a>
+              {:else if j.issue_url}<a href={j.issue_url} target="_blank">Issue</a>
+              {:else}{j.branch_name || '-'}{/if}
+            </td>
+            <td>{j.started_by}</td>
+            <td><button class="btn secondary small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>ログ</button></td>
+          </tr>
+        {/each}
+      {/if}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .filter-bar { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 8px; align-items: center; }
+  .split-layout { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
+  .list-pane { max-height: 580px; overflow-y: auto; }
+  .item-row {
+    width: 100%;
+    text-align: left;
+    color: var(--text);
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    background: var(--panel-2);
+    display: block;
+  }
+  .item-row:hover, .item-row.selected { border-color: var(--amber); }
+  .item-row-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .item-key { font-family: ui-monospace, Consolas, monospace; font-weight: 700; color: var(--amber); font-size: 13px; }
+  .item-title { font-size: 14px; font-weight: 600; }
+  .md-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+</style>

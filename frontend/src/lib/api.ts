@@ -1,0 +1,192 @@
+export interface HealthInfo {
+  status: string;
+  ai_provider: string;
+  github_configured: boolean;
+}
+
+export interface Item {
+  id: string;
+  key: string;
+  item_type: 'need' | 'req' | 'spec' | 'adr' | 'task';
+  title: string;
+  body_md: string;
+  status: string;
+  component: string;
+  priority: number;
+  created_by: string;
+  approved_by?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ItemLink {
+  id: number;
+  source_id: string;
+  source_key: string;
+  target_id: string;
+  target_key: string;
+  link_type: string;
+  created_by: string;
+}
+
+export interface GrillQuestion {
+  id: string;
+  category: string;
+  question: string;
+  options: string[];
+  recommended: string;
+}
+
+export interface ConflictHint {
+  existing_key: string;
+  reason: string;
+}
+
+export interface TriageResponse {
+  session: { id: string; phase: string; turn_count: number };
+  triage: {
+    suggested_type: string;
+    component: string;
+    summary: string;
+    conflicts: ConflictHint[];
+    questions: GrillQuestion[];
+  };
+  similar_items: Item[];
+}
+
+export interface DraftItem {
+  temp_id: string;
+  item_type: 'req' | 'spec' | 'adr' | 'task';
+  title: string;
+  component: string;
+  priority: number;
+  body_md: string;
+}
+
+export interface DraftLink {
+  from_temp_id: string;
+  to_ref: string;
+  link_type: string;
+}
+
+export interface DraftOutput {
+  items: DraftItem[];
+  links: DraftLink[];
+}
+
+export interface SemanticACCheck {
+  ac_id: string;
+  status: 'pass' | 'fail' | 'missing';
+  file: string;
+  line: number;
+  test_func: string;
+  reason: string;
+}
+
+export interface VerificationDetails {
+  structural?: {
+    status: string;
+    summary: string;
+    impl_files: string[];
+    test_files: string[];
+    orphan_keys?: string[];
+  };
+  behavioral?: {
+    status: string;
+    summary: string;
+    checks: { name: string; status: string; conclusion: string }[];
+  };
+  semantic?: {
+    verdict: string;
+    summary: string;
+    ac_checks: SemanticACCheck[];
+    undocumented_changes: string[];
+  };
+}
+
+export interface ConsistencyCheck {
+  id: number;
+  item_id: string;
+  item_key?: string;
+  pr_id: number;
+  pr_number?: number;
+  pr_url?: string;
+  checked_sha: string;
+  verdict: 'consistent' | 'warning' | 'inconsistent';
+  summary: string;
+  details_json: string;
+  checked_at: string;
+}
+
+export interface TraceMatrixRow {
+  req_key: string;
+  req_title: string;
+  spec_id: string;
+  spec_key: string;
+  spec_title: string;
+  component: string;
+  status: string;
+  pr_id?: number;
+  pr_number?: number;
+  pr_url?: string;
+  ci_status?: string;
+  latest_check?: ConsistencyCheck;
+}
+
+export interface ComponentStat {
+  component: string;
+  total_items: number;
+  req_count: number;
+  spec_count: number;
+  consistent: number;
+  warning: number;
+  inconsistent: number;
+  unverified: number;
+}
+
+export interface GitHubRepo {
+  id: number;
+  owner: string;
+  repo: string;
+  default_branch: string;
+  local_path: string;
+}
+
+export interface ImplJob {
+  id: string;
+  item_id: string;
+  item_key: string;
+  mode: 'local' | 'github';
+  status: string;
+  branch_name: string;
+  pr_url: string;
+  issue_url: string;
+  log_text: string;
+  started_by: string;
+  created_at: string;
+}
+
+let currentOperator = localStorage.getItem('demi_user') || 'dev-user';
+
+export function getOperator(): string {
+  return currentOperator;
+}
+
+export function setOperator(name: string): void {
+  currentOperator = name.trim() || 'dev-user';
+  localStorage.setItem('demi_user', currentOperator);
+}
+
+export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Demi-User': currentOperator,
+    ...(opts.headers as Record<string, string> | undefined),
+  };
+  const res = await fetch(path, { ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}

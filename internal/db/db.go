@@ -1,0 +1,967 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+var ErrCycleDetected = errors.New("cycle detected in DAG item_links")
+var ErrNotFound = errors.New("record not found")
+
+type Store struct {
+	DB *sql.DB
+}
+
+type Item struct {
+	ID           string     `json:"id"`
+	Key          string     `json:"key"`
+	ItemType     string     `json:"item_type"`
+	Title        string     `json:"title"`
+	BodyMD       string     `json:"body_md"`
+	Status       string     `json:"status"`
+	Component    string     `json:"component"`
+	Priority     int        `json:"priority"`
+	CreatedBy    string     `json:"created_by"`
+	ApprovedBy   *string    `json:"approved_by,omitempty"`
+	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
+	SourceRef    *string    `json:"source_ref,omitempty"`
+	MetadataJSON string     `json:"metadata_json"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+type ItemLink struct {
+	ID        int64     `json:"id"`
+	SourceID  string    `json:"source_id"`
+	SourceKey string    `json:"source_key,omitempty"`
+	TargetID  string    `json:"target_id"`
+	TargetKey string    `json:"target_key,omitempty"`
+	LinkType  string    `json:"link_type"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type GrillSession struct {
+	ID                string    `json:"id"`
+	RootItemID        *string   `json:"root_item_id,omitempty"`
+	RawInput          string    `json:"raw_input"`
+	Phase             string    `json:"phase"`
+	TurnCount         int       `json:"turn_count"`
+	OpenQuestionsJSON string    `json:"open_questions_json"`
+	ProposedSplitJSON string    `json:"proposed_split_json"`
+	StartedBy         string    `json:"started_by"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type GrillMessage struct {
+	ID        int64     `json:"id"`
+	SessionID string    `json:"session_id"`
+	Role      string    `json:"role"`
+	Author    string    `json:"author"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type GitHubRepo struct {
+	ID            int64      `json:"id"`
+	Owner         string     `json:"owner"`
+	Repo          string     `json:"repo"`
+	DefaultBranch string     `json:"default_branch"`
+	LocalPath     string     `json:"local_path"`
+	LastETag      string     `json:"last_etag"`
+	LastPolledAt  *time.Time `json:"last_polled_at,omitempty"`
+}
+
+type PullRequest struct {
+	ID          int64     `json:"id"`
+	RepoID      int64     `json:"repo_id"`
+	Owner       string    `json:"owner,omitempty"`
+	Repo        string    `json:"repo,omitempty"`
+	PRNumber    int       `json:"pr_number"`
+	Title       string    `json:"title"`
+	Body        string    `json:"body"`
+	HTMLURL     string    `json:"html_url"`
+	State       string    `json:"state"`
+	HeadSHA     string    `json:"head_sha"`
+	CIStatus    string    `json:"ci_status"`
+	UpdatedAtGH time.Time `json:"updated_at_gh"`
+	SyncedAt    time.Time `json:"synced_at"`
+}
+
+type ConsistencyCheck struct {
+	ID          int64     `json:"id"`
+	ItemID      string    `json:"item_id"`
+	ItemKey     string    `json:"item_key,omitempty"`
+	PRID        int64     `json:"pr_id"`
+	PRNumber    int       `json:"pr_number,omitempty"`
+	PRURL       string    `json:"pr_url,omitempty"`
+	CheckedSHA  string    `json:"checked_sha"`
+	Verdict     string    `json:"verdict"`
+	Summary     string    `json:"summary"`
+	DetailsJSON string    `json:"details_json"`
+	CheckedAt   time.Time `json:"checked_at"`
+}
+
+type TraceMatrixRow struct {
+	ReqKey      string            `json:"req_key"`
+	ReqTitle    string            `json:"req_title"`
+	SpecID      string            `json:"spec_id"`
+	SpecKey     string            `json:"spec_key"`
+	SpecTitle   string            `json:"spec_title"`
+	Component   string            `json:"component"`
+	Status      string            `json:"status"`
+	PRID        int64             `json:"pr_id,omitempty"`
+	PRNumber    int               `json:"pr_number,omitempty"`
+	PRURL       string            `json:"pr_url,omitempty"`
+	CIStatus    string            `json:"ci_status,omitempty"`
+	LatestCheck *ConsistencyCheck `json:"latest_check,omitempty"`
+}
+
+type ComponentStat struct {
+	Component    string `json:"component"`
+	TotalItems   int    `json:"total_items"`
+	ReqCount     int    `json:"req_count"`
+	SpecCount    int    `json:"spec_count"`
+	Consistent   int    `json:"consistent"`
+	Warning      int    `json:"warning"`
+	Inconsistent int    `json:"inconsistent"`
+	Unverified   int    `json:"unverified"`
+}
+
+type ImplJob struct {
+	ID         string    `json:"id"`
+	ItemID     string    `json:"item_id"`
+	ItemKey    string    `json:"item_key,omitempty"`
+	Mode       string    `json:"mode"`
+	Status     string    `json:"status"`
+	BranchName string    `json:"branch_name"`
+	PRURL      string    `json:"pr_url"`
+	IssueURL   string    `json:"issue_url"`
+	LogText    string    `json:"log_text"`
+	StartedBy  string    `json:"started_by"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// Open はSQLiteを開き、WAL・外部キー制約・スキーマを初期化する
+func Open(path string) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", path)
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(1)
+
+	if _, err := conn.Exec(schemaSQL); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("init schema: %w", err)
+	}
+	return &Store{DB: conn}, nil
+}
+
+func (s *Store) Close() error {
+	return s.DB.Close()
+}
+
+// KeyPrefix はアイテム種別に対応する正式キーのプレフィックスを返す
+func KeyPrefix(itemType string) string {
+	switch itemType {
+	case "need":
+		return "NEED"
+	case "req":
+		return "REQ"
+	case "spec":
+		return "SPEC"
+	case "adr":
+		return "ADR"
+	case "task":
+		return "TASK"
+	default:
+		return "ITEM"
+	}
+}
+
+// NextKeyTx はトランザクション内で正式キー（例: SPEC-001）を安全に連番採番する
+func (s *Store) NextKeyTx(ctx context.Context, tx *sql.Tx, itemType string) (string, error) {
+	var nextVal int
+	err := tx.QueryRowContext(ctx, `SELECT next_val FROM key_sequences WHERE item_type = ?`, itemType).Scan(&nextVal)
+	if err != nil {
+		return "", fmt.Errorf("fetch sequence for %s: %w", itemType, err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE key_sequences SET next_val = next_val + 1 WHERE item_type = ?`, itemType); err != nil {
+		return "", fmt.Errorf("increment sequence for %s: %w", itemType, err)
+	}
+	return fmt.Sprintf("%s-%03d", KeyPrefix(itemType), nextVal), nil
+}
+
+// CreateItem は単一アイテムを作成し、初期リビジョンを保存する
+func (s *Store) CreateItem(ctx context.Context, it Item) (Item, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Item{}, err
+	}
+	defer tx.Rollback()
+
+	created, err := s.CreateItemTx(ctx, tx, it)
+	if err != nil {
+		return Item{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Item{}, err
+	}
+	return created, nil
+}
+
+// CreateItemTx は既存トランザクション内でアイテムを作成する（Keyが空なら自動採番）
+func (s *Store) CreateItemTx(ctx context.Context, tx *sql.Tx, it Item) (Item, error) {
+	if it.ID == "" {
+		it.ID = uuid.NewString()
+	}
+	if it.Key == "" {
+		key, err := s.NextKeyTx(ctx, tx, it.ItemType)
+		if err != nil {
+			return Item{}, err
+		}
+		it.Key = key
+	}
+	if it.Status == "" {
+		it.Status = "draft"
+	}
+	if it.Priority == 0 {
+		it.Priority = 3
+	}
+	if it.CreatedBy == "" {
+		it.CreatedBy = "system"
+	}
+	if it.MetadataJSON == "" {
+		it.MetadataJSON = "{}"
+	}
+	now := time.Now().UTC()
+	it.CreatedAt = now
+	it.UpdatedAt = now
+	if it.Status == "approved" && it.ApprovedAt == nil {
+		it.ApprovedAt = &now
+		if it.ApprovedBy == nil {
+			by := it.CreatedBy
+			it.ApprovedBy = &by
+		}
+	}
+
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO items (id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		it.ID, it.Key, it.ItemType, it.Title, it.BodyMD, it.Status, it.Component, it.Priority,
+		it.CreatedBy, it.ApprovedBy, it.ApprovedAt, it.SourceRef, it.MetadataJSON, it.CreatedAt, it.UpdatedAt,
+	)
+	if err != nil {
+		return Item{}, fmt.Errorf("insert item %s: %w", it.Key, err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO item_revisions (item_id, version, title, body_md, status, changed_by, change_note, created_at)
+		VALUES (?, 1, ?, ?, ?, ?, 'initial', ?)`,
+		it.ID, it.Title, it.BodyMD, it.Status, it.CreatedBy, now,
+	)
+	if err != nil {
+		return Item{}, fmt.Errorf("insert initial revision: %w", err)
+	}
+	return it, nil
+}
+
+// UpdateItem はアイテムを更新し、リビジョン履歴を追記する
+func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, status, component string, priority int, changedBy, changeNote string) (Item, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Item{}, err
+	}
+	defer tx.Rollback()
+
+	var cur Item
+	err = scanItem(tx.QueryRowContext(ctx, `
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM items WHERE key = ?`, key), &cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, err
+	}
+
+	if title != "" {
+		cur.Title = title
+	}
+	if bodyMD != "" {
+		cur.BodyMD = bodyMD
+	}
+	if status != "" {
+		cur.Status = status
+	}
+	if component != "" {
+		cur.Component = component
+	}
+	if priority > 0 {
+		cur.Priority = priority
+	}
+	if changedBy == "" {
+		changedBy = "system"
+	}
+	now := time.Now().UTC()
+	cur.UpdatedAt = now
+	if cur.Status == "approved" && cur.ApprovedAt == nil {
+		cur.ApprovedAt = &now
+		cur.ApprovedBy = &changedBy
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		UPDATE items SET title=?, body_md=?, status=?, component=?, priority=?, approved_by=?, approved_at=?, updated_at=?
+		WHERE id = ?`,
+		cur.Title, cur.BodyMD, cur.Status, cur.Component, cur.Priority, cur.ApprovedBy, cur.ApprovedAt, cur.UpdatedAt, cur.ID,
+	)
+	if err != nil {
+		return Item{}, err
+	}
+
+	var maxVer int
+	_ = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM item_revisions WHERE item_id = ?`, cur.ID).Scan(&maxVer)
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO item_revisions (item_id, version, title, body_md, status, changed_by, change_note, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		cur.ID, maxVer+1, cur.Title, cur.BodyMD, cur.Status, changedBy, changeNote, now,
+	)
+	if err != nil {
+		return Item{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Item{}, err
+	}
+	return cur, nil
+}
+
+func (s *Store) DeleteItem(ctx context.Context, key string) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) GetItemByKey(ctx context.Context, key string) (Item, error) {
+	var it Item
+	err := scanItem(s.DB.QueryRowContext(ctx, `
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM items WHERE key = ?`, key), &it)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, ErrNotFound
+	}
+	return it, err
+}
+
+func (s *Store) GetItemByID(ctx context.Context, id string) (Item, error) {
+	var it Item
+	err := scanItem(s.DB.QueryRowContext(ctx, `
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM items WHERE id = ?`, id), &it)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, ErrNotFound
+	}
+	return it, err
+}
+
+func (s *Store) ListItems(ctx context.Context, itemType, status, component string) ([]Item, error) {
+	var conds []string
+	var args []any
+	if itemType != "" {
+		conds = append(conds, "item_type = ?")
+		args = append(args, itemType)
+	}
+	if status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, status)
+	}
+	if component != "" {
+		conds = append(conds, "component = ?")
+		args = append(args, component)
+	}
+
+	q := `SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at FROM items`
+	if len(conds) > 0 {
+		q += " WHERE " + strings.Join(conds, " AND ")
+	}
+	q += " ORDER BY updated_at DESC, key ASC"
+
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]Item, 0)
+	for rows.Next() {
+		var it Item
+		if err := scanItem(rows, &it); err != nil {
+			return nil, err
+		}
+		results = append(results, it)
+	}
+	return results, rows.Err()
+}
+
+// CreateLinkTx はDAG循環をチェックした上でアイテム間リンクを作成する
+func (s *Store) CreateLinkTx(ctx context.Context, tx *sql.Tx, sourceID, targetID, linkType, createdBy string) error {
+	if sourceID == targetID {
+		return ErrCycleDetected
+	}
+	if createdBy == "" {
+		createdBy = "system"
+	}
+	// derives_from はDAG制約を厳密にチェック（target から source へ既に到達可能なら循環になる）
+	if linkType == "derives_from" {
+		const checkQ = `
+			WITH RECURSIVE reach(id, depth) AS (
+				SELECT ?, 0
+				UNION ALL
+				SELECT l.target_id, r.depth + 1
+				FROM item_links l
+				JOIN reach r ON l.source_id = r.id
+				WHERE l.link_type = 'derives_from' AND r.depth < 20
+			)
+			SELECT 1 FROM reach WHERE id = ? LIMIT 1`
+		var dummy int
+		err := tx.QueryRowContext(ctx, checkQ, targetID, sourceID).Scan(&dummy)
+		if err == nil {
+			return ErrCycleDetected
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+
+	_, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO item_links (source_id, target_id, link_type, created_by)
+		VALUES (?, ?, ?, ?)`, sourceID, targetID, linkType, createdBy)
+	return err
+}
+
+func (s *Store) CreateLink(ctx context.Context, sourceID, targetID, linkType, createdBy string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.CreateLinkTx(ctx, tx, sourceID, targetID, linkType, createdBy); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink, error) {
+	const q = `
+		SELECT l.id, l.source_id, si.key, l.target_id, ti.key, l.link_type, l.created_by, l.created_at
+		FROM item_links l
+		JOIN items si ON si.id = l.source_id
+		JOIN items ti ON ti.id = l.target_id
+		WHERE l.source_id = ? OR l.target_id = ?
+		ORDER BY l.id ASC`
+	rows, err := s.DB.QueryContext(ctx, q, itemID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	links := make([]ItemLink, 0)
+	for rows.Next() {
+		var l ItemLink
+		if err := rows.Scan(&l.ID, &l.SourceID, &l.SourceKey, &l.TargetID, &l.TargetKey, &l.LinkType, &l.CreatedBy, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
+}
+
+// sanitizeFTSQuery はユーザー入力を安全なFTS5 trigramクエリに変換する
+func sanitizeFTSQuery(raw string) (ftsQuery string, useLike bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	fields := strings.Fields(trimmed)
+	var tokens []string
+	for _, f := range fields {
+		cleaned := strings.ReplaceAll(f, `"`, "")
+		if utf8.RuneCountInString(cleaned) >= 3 {
+			tokens = append(tokens, `"`+cleaned+`"`)
+		}
+	}
+	if len(tokens) == 0 {
+		// trigramトークナイザは3文字未満にマッチしないためLIKE検索へフォールバック
+		return trimmed, true
+	}
+	return strings.Join(tokens, " OR "), false
+}
+
+// SearchSimilar はFTS5(trigram)で既存仕様の類似候補を抽出する（ハイフン等の記号も安全に処理）
+func (s *Store) SearchSimilar(ctx context.Context, query string, limit int) ([]Item, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	results := make([]Item, 0)
+	qStr, useLike := sanitizeFTSQuery(query)
+	if qStr == "" {
+		return results, nil
+	}
+
+	var rows *sql.Rows
+	var err error
+	if useLike {
+		pattern := "%" + qStr + "%"
+		rows, err = s.DB.QueryContext(ctx, `
+			SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+			FROM items
+			WHERE key LIKE ? OR title LIKE ? OR body_md LIKE ?
+			ORDER BY updated_at DESC
+			LIMIT ?`, pattern, pattern, pattern, limit)
+	} else {
+		rows, err = s.DB.QueryContext(ctx, `
+			SELECT i.id, i.key, i.item_type, i.title, i.body_md, i.status, i.component, i.priority, i.created_by, i.approved_by, i.approved_at, i.source_ref, i.metadata_json, i.created_at, i.updated_at
+			FROM items_fts f
+			JOIN items i ON i.rowid = f.rowid
+			WHERE items_fts MATCH ?
+			ORDER BY rank
+			LIMIT ?`, qStr, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var it Item
+		if err := scanItem(rows, &it); err != nil {
+			return nil, err
+		}
+		results = append(results, it)
+	}
+	return results, rows.Err()
+}
+
+// TraceDown は指定したキー配下の全ノードを再帰CTEで取得する（循環・深さ上限を防御）
+func (s *Store) TraceDown(ctx context.Context, rootKey string) ([]Item, error) {
+	const q = `
+		WITH RECURSIVE trace(id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at, depth, path) AS (
+			SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at, 0, ',' || id || ','
+			FROM items WHERE key = ?
+			UNION ALL
+			SELECT c.id, c.key, c.item_type, c.title, c.body_md, c.status, c.component, c.priority, c.created_by, c.approved_by, c.approved_at, c.source_ref, c.metadata_json, c.created_at, c.updated_at, t.depth + 1, t.path || c.id || ','
+			FROM items c
+			JOIN item_links l ON l.source_id = c.id
+			JOIN trace t ON l.target_id = t.id
+			WHERE l.link_type = 'derives_from'
+			  AND t.depth < 20
+			  AND instr(t.path, ',' || c.id || ',') = 0
+		)
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM trace
+		ORDER BY depth, key`
+
+	rows, err := s.DB.QueryContext(ctx, q, rootKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]Item, 0)
+	for rows.Next() {
+		var it Item
+		if err := scanItem(rows, &it); err != nil {
+			return nil, err
+		}
+		results = append(results, it)
+	}
+	return results, rows.Err()
+}
+
+// Grill セッション関連
+func (s *Store) CreateGrillSession(ctx context.Context, gs GrillSession) (GrillSession, error) {
+	if gs.ID == "" {
+		gs.ID = uuid.NewString()
+	}
+	if gs.Phase == "" {
+		gs.Phase = "triage"
+	}
+	if gs.OpenQuestionsJSON == "" {
+		gs.OpenQuestionsJSON = "[]"
+	}
+	if gs.ProposedSplitJSON == "" {
+		gs.ProposedSplitJSON = "[]"
+	}
+	if gs.StartedBy == "" {
+		gs.StartedBy = "system"
+	}
+	now := time.Now().UTC()
+	gs.CreatedAt = now
+	gs.UpdatedAt = now
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO grill_sessions (id, root_item_id, raw_input, phase, turn_count, open_questions_json, proposed_split_json, started_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		gs.ID, gs.RootItemID, gs.RawInput, gs.Phase, gs.TurnCount, gs.OpenQuestionsJSON, gs.ProposedSplitJSON, gs.StartedBy, gs.CreatedAt, gs.UpdatedAt,
+	)
+	return gs, err
+}
+
+func (s *Store) GetGrillSession(ctx context.Context, id string) (GrillSession, error) {
+	var gs GrillSession
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, root_item_id, raw_input, phase, turn_count, open_questions_json, proposed_split_json, started_by, created_at, updated_at
+		FROM grill_sessions WHERE id = ?`, id).Scan(
+		&gs.ID, &gs.RootItemID, &gs.RawInput, &gs.Phase, &gs.TurnCount, &gs.OpenQuestionsJSON, &gs.ProposedSplitJSON, &gs.StartedBy, &gs.CreatedAt, &gs.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return GrillSession{}, ErrNotFound
+	}
+	return gs, err
+}
+
+func (s *Store) UpdateGrillSession(ctx context.Context, gs GrillSession) error {
+	gs.UpdatedAt = time.Now().UTC()
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE grill_sessions SET phase=?, turn_count=?, open_questions_json=?, proposed_split_json=?, updated_at=?
+		WHERE id = ?`,
+		gs.Phase, gs.TurnCount, gs.OpenQuestionsJSON, gs.ProposedSplitJSON, gs.UpdatedAt, gs.ID,
+	)
+	return err
+}
+
+func (s *Store) ListGrillSessions(ctx context.Context, limit int) ([]GrillSession, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, root_item_id, raw_input, phase, turn_count, open_questions_json, proposed_split_json, started_by, created_at, updated_at
+		FROM grill_sessions ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]GrillSession, 0)
+	for rows.Next() {
+		var gs GrillSession
+		if err := rows.Scan(&gs.ID, &gs.RootItemID, &gs.RawInput, &gs.Phase, &gs.TurnCount, &gs.OpenQuestionsJSON, &gs.ProposedSplitJSON, &gs.StartedBy, &gs.CreatedAt, &gs.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, gs)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AddGrillMessage(ctx context.Context, sessionID, role, author, content string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO grill_messages (session_id, role, author, content)
+		VALUES (?, ?, ?, ?)`, sessionID, role, author, content)
+	return err
+}
+
+func (s *Store) ListGrillMessages(ctx context.Context, sessionID string) ([]GrillMessage, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, session_id, role, author, content, created_at
+		FROM grill_messages WHERE session_id = ? ORDER BY id ASC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]GrillMessage, 0)
+	for rows.Next() {
+		var m GrillMessage
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Author, &m.Content, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// GitHub リポジトリ・PR・整合性検証関連
+func (s *Store) UpsertGitHubRepo(ctx context.Context, owner, repo, defaultBranch, localPath string) (GitHubRepo, error) {
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO github_repos (owner, repo, default_branch, local_path)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(owner, repo) DO UPDATE SET
+			default_branch = excluded.default_branch,
+			local_path = CASE WHEN excluded.local_path != '' THEN excluded.local_path ELSE github_repos.local_path END`,
+		owner, repo, defaultBranch, localPath)
+	if err != nil {
+		return GitHubRepo{}, err
+	}
+	var gr GitHubRepo
+	err = s.DB.QueryRowContext(ctx, `SELECT id, owner, repo, default_branch, local_path, last_etag, last_polled_at FROM github_repos WHERE owner=? AND repo=?`, owner, repo).
+		Scan(&gr.ID, &gr.Owner, &gr.Repo, &gr.DefaultBranch, &gr.LocalPath, &gr.LastETag, &gr.LastPolledAt)
+	return gr, err
+}
+
+func (s *Store) ListGitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, owner, repo, default_branch, local_path, last_etag, last_polled_at FROM github_repos ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]GitHubRepo, 0)
+	for rows.Next() {
+		var gr GitHubRepo
+		if err := rows.Scan(&gr.ID, &gr.Owner, &gr.Repo, &gr.DefaultBranch, &gr.LocalPath, &gr.LastETag, &gr.LastPolledAt); err != nil {
+			return nil, err
+		}
+		out = append(out, gr)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetPullRequestByRepoAndNumber(ctx context.Context, repoID int64, prNumber int) (PullRequest, error) {
+	var pr PullRequest
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT p.id, p.repo_id, r.owner, r.repo, p.pr_number, p.title, p.body, p.html_url, p.state, p.head_sha, p.ci_status, p.updated_at_gh, p.synced_at
+		FROM github_pull_requests p
+		JOIN github_repos r ON r.id = p.repo_id
+		WHERE p.repo_id = ? AND p.pr_number = ?`, repoID, prNumber).Scan(
+		&pr.ID, &pr.RepoID, &pr.Owner, &pr.Repo, &pr.PRNumber, &pr.Title, &pr.Body, &pr.HTMLURL, &pr.State, &pr.HeadSHA, &pr.CIStatus, &pr.UpdatedAtGH, &pr.SyncedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PullRequest{}, ErrNotFound
+	}
+	return pr, err
+}
+
+func (s *Store) LinkItemPR(ctx context.Context, itemID string, prID int64, source string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT OR IGNORE INTO item_pr_links (item_id, pr_id, relation_source)
+		VALUES (?, ?, ?)`, itemID, prID, source)
+	return err
+}
+
+func (s *Store) SaveConsistencyCheck(ctx context.Context, cc ConsistencyCheck) (ConsistencyCheck, error) {
+	if cc.DetailsJSON == "" {
+		cc.DetailsJSON = "{}"
+	}
+	cc.CheckedAt = time.Now().UTC()
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO consistency_checks (item_id, pr_id, checked_sha, verdict, summary, details_json, checked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		cc.ItemID, cc.PRID, cc.CheckedSHA, cc.Verdict, cc.Summary, cc.DetailsJSON, cc.CheckedAt,
+	)
+	if err != nil {
+		return ConsistencyCheck{}, err
+	}
+	cc.ID, _ = res.LastInsertId()
+	return cc, nil
+}
+
+func (s *Store) ListConsistencyChecksForItem(ctx context.Context, itemID string) ([]ConsistencyCheck, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT c.id, c.item_id, i.key, c.pr_id, p.pr_number, p.html_url, c.checked_sha, c.verdict, c.summary, c.details_json, c.checked_at
+		FROM consistency_checks c
+		JOIN items i ON i.id = c.item_id
+		JOIN github_pull_requests p ON p.id = c.pr_id
+		WHERE c.item_id = ?
+		ORDER BY c.checked_at DESC, c.id DESC`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ConsistencyCheck, 0)
+	for rows.Next() {
+		var c ConsistencyCheck
+		if err := rows.Scan(&c.ID, &c.ItemID, &c.ItemKey, &c.PRID, &c.PRNumber, &c.PRURL, &c.CheckedSHA, &c.Verdict, &c.Summary, &c.DetailsJSON, &c.CheckedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// GetTraceMatrix は spec 一覧に上位 req・紐づく最新PR・最新整合性検証結果を結合して返す
+func (s *Store) GetTraceMatrix(ctx context.Context) ([]TraceMatrixRow, error) {
+	specs, err := s.ListItems(ctx, "spec", "", "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TraceMatrixRow, 0, len(specs))
+	for _, sp := range specs {
+		row := TraceMatrixRow{
+			SpecID:    sp.ID,
+			SpecKey:   sp.Key,
+			SpecTitle: sp.Title,
+			Component: sp.Component,
+			Status:    sp.Status,
+		}
+		// 親 req を1件取得
+		_ = s.DB.QueryRowContext(ctx, `
+			SELECT r.key, r.title
+			FROM item_links l
+			JOIN items r ON r.id = l.target_id
+			WHERE l.source_id = ? AND l.link_type = 'derives_from' AND r.item_type = 'req'
+			LIMIT 1`, sp.ID).Scan(&row.ReqKey, &row.ReqTitle)
+
+		// 最新の検証結果を取得
+		checks, _ := s.ListConsistencyChecksForItem(ctx, sp.ID)
+		if len(checks) > 0 {
+			c := checks[0]
+			row.LatestCheck = &c
+			row.PRID = c.PRID
+			row.PRNumber = c.PRNumber
+			row.PRURL = c.PRURL
+			_ = s.DB.QueryRowContext(ctx, `SELECT ci_status FROM github_pull_requests WHERE id = ?`, c.PRID).Scan(&row.CIStatus)
+		} else {
+			// 未検証だがPRリンクがある場合
+			_ = s.DB.QueryRowContext(ctx, `
+				SELECT p.id, p.pr_number, p.html_url, p.ci_status
+				FROM item_pr_links l
+				JOIN github_pull_requests p ON p.id = l.pr_id
+				WHERE l.item_id = ?
+				ORDER BY p.updated_at_gh DESC LIMIT 1`, sp.ID).Scan(&row.PRID, &row.PRNumber, &row.PRURL, &row.CIStatus)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// GetComponentStats はコンポーネント別の件数と整合性ステータスを集計する（ツリーマップ用）
+func (s *Store) GetComponentStats(ctx context.Context) ([]ComponentStat, error) {
+	items, err := s.ListItems(ctx, "", "", "")
+	if err != nil {
+		return nil, err
+	}
+	matrix, err := s.GetTraceMatrix(ctx)
+	if err != nil {
+		return nil, err
+	}
+	specVerdict := make(map[string]string, len(matrix))
+	for _, m := range matrix {
+		if m.LatestCheck != nil {
+			specVerdict[m.SpecID] = m.LatestCheck.Verdict
+		}
+	}
+
+	byComp := make(map[string]*ComponentStat)
+	for _, it := range items {
+		comp := it.Component
+		if comp == "" {
+			comp = "(未分類)"
+		}
+		st, ok := byComp[comp]
+		if !ok {
+			st = &ComponentStat{Component: comp}
+			byComp[comp] = st
+		}
+		st.TotalItems++
+		switch it.ItemType {
+		case "req":
+			st.ReqCount++
+		case "spec":
+			st.SpecCount++
+			switch specVerdict[it.ID] {
+			case "consistent":
+				st.Consistent++
+			case "warning":
+				st.Warning++
+			case "inconsistent":
+				st.Inconsistent++
+			default:
+				st.Unverified++
+			}
+		}
+	}
+
+	out := make([]ComponentStat, 0, len(byComp))
+	for _, st := range byComp {
+		out = append(out, *st)
+	}
+	return out, nil
+}
+
+// ImplJobs CRUD
+func (s *Store) CreateImplJob(ctx context.Context, job ImplJob) (ImplJob, error) {
+	if job.ID == "" {
+		job.ID = uuid.NewString()
+	}
+	if job.Status == "" {
+		job.Status = "queued"
+	}
+	if job.StartedBy == "" {
+		job.StartedBy = "system"
+	}
+	now := time.Now().UTC()
+	job.CreatedAt = now
+	job.UpdatedAt = now
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO impl_jobs (id, item_id, mode, status, branch_name, pr_url, issue_url, log_text, started_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		job.ID, job.ItemID, job.Mode, job.Status, job.BranchName, job.PRURL, job.IssueURL, job.LogText, job.StartedBy, job.CreatedAt, job.UpdatedAt,
+	)
+	return job, err
+}
+
+func (s *Store) UpdateImplJob(ctx context.Context, job ImplJob) error {
+	job.UpdatedAt = time.Now().UTC()
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE impl_jobs SET status=?, branch_name=?, pr_url=?, issue_url=?, log_text=?, updated_at=?
+		WHERE id = ?`,
+		job.Status, job.BranchName, job.PRURL, job.IssueURL, job.LogText, job.UpdatedAt, job.ID,
+	)
+	return err
+}
+
+func (s *Store) ListImplJobs(ctx context.Context, limit int) ([]ImplJob, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT j.id, j.item_id, i.key, j.mode, j.status, j.branch_name, j.pr_url, j.issue_url, j.log_text, j.started_by, j.created_at, j.updated_at
+		FROM impl_jobs j
+		JOIN items i ON i.id = j.item_id
+		ORDER BY j.created_at DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ImplJob, 0)
+	for rows.Next() {
+		var j ImplJob
+		if err := rows.Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanItem(r rowScanner, it *Item) error {
+	return r.Scan(
+		&it.ID, &it.Key, &it.ItemType, &it.Title, &it.BodyMD, &it.Status, &it.Component,
+		&it.Priority, &it.CreatedBy, &it.ApprovedBy, &it.ApprovedAt, &it.SourceRef,
+		&it.MetadataJSON, &it.CreatedAt, &it.UpdatedAt,
+	)
+}
