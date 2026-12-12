@@ -1,11 +1,15 @@
 function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[c] || c));
+  return s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[c] || c,
+  );
 }
 
 function formatInline(text: string): string {
@@ -23,21 +27,39 @@ export function renderMarkdown(md: string): string {
   for (const raw of lines) {
     const line = raw.trimEnd();
     if (line.startsWith('### ')) {
-      if (inList) { out.push('</ul>'); inList = false; }
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
       out.push(`<h4>${formatInline(line.slice(4))}</h4>`);
     } else if (line.startsWith('## ')) {
-      if (inList) { out.push('</ul>'); inList = false; }
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
       out.push(`<h3>${formatInline(line.slice(3))}</h3>`);
     } else if (line.startsWith('# ')) {
-      if (inList) { out.push('</ul>'); inList = false; }
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
       out.push(`<h2>${formatInline(line.slice(2))}</h2>`);
     } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) { out.push('<ul>'); inList = true; }
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
       out.push(`<li>${formatInline(line.slice(2))}</li>`);
     } else if (line.trim() === '') {
-      if (inList) { out.push('</ul>'); inList = false; }
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
     } else {
-      if (inList) { out.push('</ul>'); inList = false; }
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
       out.push(`<p>${formatInline(line)}</p>`);
     }
   }

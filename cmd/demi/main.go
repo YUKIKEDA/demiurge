@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"demiurge/internal/ai"
+	"demiurge/internal/config"
 	"demiurge/internal/db"
 	"demiurge/internal/github"
 	"demiurge/internal/runner"
@@ -24,23 +25,71 @@ import (
 var webFS embed.FS
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
-	dbPath := flag.String("db", "demiurge.db", "SQLite database file path")
-	pollSec := flag.Int("poll", 120, "GitHub polling interval in seconds")
+	cfgPath := flag.String("config", "demi.yaml", "Path to YAML configuration file")
+	envPath := flag.String("env", ".env", "Path to .env file")
+	svcCmd := flag.String("svc", "", "Windows service control: install, uninstall, start, stop")
+	addrFlag := flag.String("addr", "", "HTTP listen address (overrides config)")
+	dbFlag := flag.String("db", "", "SQLite database file path (overrides config)")
+	pollFlag := flag.Int("poll", 0, "GitHub polling interval in seconds (overrides config)")
 	flag.Parse()
 
-	store, err := db.Open(*dbPath)
-	if err != nil {
-		log.Fatalf("failed to open db: %v", err)
+	if *svcCmd != "" {
+		if err := handleServiceControl(*svcCmd, *cfgPath); err != nil {
+			log.Fatalf("service %s failed: %v", *svcCmd, err)
+		}
+		return
 	}
-	defer store.Close()
+
+	cfg, err := config.Load(*cfgPath, *envPath)
+	if err != nil {
+		log.Fatalf("failed to load config: %v", err)
+	}
+	if *addrFlag != "" {
+		cfg.Addr = *addrFlag
+	}
+	if *dbFlag != "" {
+		cfg.DBPath = *dbFlag
+	}
+	if *pollFlag > 0 {
+		cfg.PollIntervalSec = *pollFlag
+	}
+
+	runServer := func(ctx context.Context) error {
+		return startDemiurge(ctx, cfg)
+	}
+
+	if isRunningAsService() {
+		if err := runAsWindowsService(runServer); err != nil {
+			log.Fatalf("windows service error: %v", err)
+		}
+		return
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if err := runServer(ctx); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
+}
 
-	ghToken := os.Getenv("GITHUB_TOKEN")
-	ghClient := github.NewRESTClient(ghToken)
-	aiClient := ai.NewDefaultClient()
+func startDemiurge(ctx context.Context, cfg config.Config) error {
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	// demi.yaml に定義されたリポジトリを起動時に同期登録
+	for _, r := range cfg.GitHub.Repos {
+		if r.Owner != "" && r.Repo != "" {
+			if _, err := store.UpsertGitHubRepo(ctx, r.Owner, r.Repo, r.DefaultBranch, r.LocalPath); err != nil {
+				log.Printf("[config] upsert repo %s/%s failed: %v", r.Owner, r.Repo, err)
+			}
+		}
+	}
+
+	ghClient := github.NewRESTClient(cfg.GitHub.Token)
+	aiClient := buildAIClient(cfg)
 	if closer, ok := aiClient.(io.Closer); ok {
 		defer closer.Close()
 	}
@@ -49,13 +98,18 @@ func main() {
 	poller := &github.Poller{
 		Store:       store,
 		API:         ghClient,
-		Interval:    time.Duration(*pollSec) * time.Second,
+		Interval:    time.Duration(cfg.PollIntervalSec) * time.Second,
 		Workers:     2,
 		OnPRUpdated: verifier.HandlePRUpdated,
 	}
 	go poller.Start(ctx)
 
 	implRunner := runner.NewHybridRunner(store, ghClient)
+	implRunner.LocalAgentCmd = cfg.Runner.AgentCmd
+	implRunner.LocalTestCmd = cfg.Runner.TestCmd
+	if cfg.Runner.CopilotAssignee != "" {
+		implRunner.CopilotAgentAccount = cfg.Runner.CopilotAssignee
+	}
 	if agentExec, ok := aiClient.(ai.AgentExecutor); ok {
 		implRunner.Agent = agentExec
 	}
@@ -67,7 +121,7 @@ func main() {
 		Poller:   poller,
 		Verifier: verifier,
 		Runner:   implRunner,
-		GHToken:  ghToken,
+		GHToken:  cfg.GitHub.Token,
 	}
 
 	mux := http.NewServeMux()
@@ -76,17 +130,69 @@ func main() {
 	subFS, _ := fs.Sub(webFS, "web/dist")
 	mux.Handle("/", http.FileServer(http.FS(subFS)))
 
-	srv := &http.Server{Addr: *addr, Handler: mux}
+	srv := &http.Server{Addr: cfg.Addr, Handler: mux}
+	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("Demiurge listening on http://%s (db=%s, ai=%s)", *addr, *dbPath, aiClient.Name())
+		log.Printf("Demiurge listening on http://%s (db=%s, ai=%s)", cfg.Addr, cfg.DBPath, aiClient.Name())
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			errCh <- err
 		}
+		close(errCh)
 	}()
 
-	<-ctx.Done()
-	log.Println("shutting down Demiurge...")
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-	_ = srv.Shutdown(shutdownCtx)
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		log.Println("shutting down Demiurge...")
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+		return srv.Shutdown(shutdownCtx)
+	}
+}
+
+func buildAIClient(cfg config.Config) ai.Client {
+	switch cfg.AI.Provider {
+	case "copilot_sdk":
+		return &ai.CopilotSDKClient{
+			Model:   cfg.AI.Model,
+			CLIPath: cfg.AI.CLIPath,
+			CLIUrl:  cfg.AI.CLIUrl,
+			Token:   cfg.GitHub.Token,
+		}
+	case "http":
+		tok := cfg.AI.APIKey
+		if tok == "" {
+			tok = cfg.GitHub.Token
+		}
+		return &ai.CopilotHTTPClient{
+			Endpoint: cfg.AI.APIUrl,
+			Token:    tok,
+			Model:    cfg.AI.Model,
+		}
+	case "cli":
+		return &ai.CLIClient{Command: cfg.AI.CLICmd}
+	case "mock":
+		return &ai.MockClient{}
+	default:
+		if cfg.AI.CLIPath != "" || cfg.AI.CLIUrl != "" {
+			return &ai.CopilotSDKClient{
+				Model:   cfg.AI.Model,
+				CLIPath: cfg.AI.CLIPath,
+				CLIUrl:  cfg.AI.CLIUrl,
+				Token:   cfg.GitHub.Token,
+			}
+		}
+		if cfg.AI.APIUrl != "" {
+			tok := cfg.AI.APIKey
+			if tok == "" {
+				tok = cfg.GitHub.Token
+			}
+			return &ai.CopilotHTTPClient{Endpoint: cfg.AI.APIUrl, Token: tok, Model: cfg.AI.Model}
+		}
+		if cfg.AI.CLICmd != "" {
+			return &ai.CLIClient{Command: cfg.AI.CLICmd}
+		}
+		return ai.NewDefaultClient()
+	}
 }

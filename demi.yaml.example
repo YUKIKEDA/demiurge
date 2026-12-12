@@ -1,0 +1,27 @@
+# Demiurge 設定サンプル (demi.yaml へリネームして使用)
+# 優先順位: CLIフラグ > 環境変数 (.env含む) > demi.yaml > デフォルト
+
+addr: "127.0.0.1:8080"
+db_path: "demiurge.db"
+poll_interval_sec: 120
+
+github:
+  # 機密トークンは .env や環境変数 GITHUB_TOKEN での指定を推奨
+  token: ""
+  repos:
+    - owner: "your-org"
+      repo: "your-repo"
+      default_branch: "main"
+      local_path: "" # ローカルWorktree実行を使う場合のGitリポジトリパス
+
+ai:
+  # auto / copilot_sdk / http / cli / mock
+  provider: "auto"
+  model: "gpt-5"
+  cli_path: ""   # 例: C:\Program Files\GitHub Copilot CLI\copilot.exe
+  cli_url: ""    # 既存のCopilot CLIサーバーへ接続する場合 (例: localhost:4321)
+
+runner:
+  agent_cmd: ""  # Copilot SDK以外を使う場合の外部エージェントコマンド
+  test_cmd: "go test ./..."
+  copilot_assignee: "copilot-swe-agent"

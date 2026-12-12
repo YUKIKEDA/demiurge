@@ -1,0 +1,163 @@
+package config
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// RepoConfig は起動時に自動登録するGitHub監視リポジトリ設定
+type RepoConfig struct {
+	Owner         string `yaml:"owner"`
+	Repo          string `yaml:"repo"`
+	DefaultBranch string `yaml:"default_branch"`
+	LocalPath     string `yaml:"local_path"`
+}
+
+// Config はDemiurge全体の設定（優先順位: CLIフラグ > 環境変数 > demi.yaml > デフォルト）
+type Config struct {
+	Addr            string `yaml:"addr"`
+	DBPath          string `yaml:"db_path"`
+	PollIntervalSec int    `yaml:"poll_interval_sec"`
+
+	GitHub struct {
+		Token string       `yaml:"token"`
+		Repos []RepoConfig `yaml:"repos"`
+	} `yaml:"github"`
+
+	AI struct {
+		Provider string `yaml:"provider"` // auto, copilot_sdk, http, cli, mock
+		Model    string `yaml:"model"`
+		CLIPath  string `yaml:"cli_path"`
+		CLIUrl   string `yaml:"cli_url"`
+		APIUrl   string `yaml:"api_url"`
+		APIKey   string `yaml:"api_key"`
+		CLICmd   string `yaml:"cli_cmd"`
+	} `yaml:"ai"`
+
+	Runner struct {
+		AgentCmd        string `yaml:"agent_cmd"`
+		TestCmd         string `yaml:"test_cmd"`
+		CopilotAssignee string `yaml:"copilot_assignee"`
+	} `yaml:"runner"`
+}
+
+// Default はデフォルト設定を返す
+func Default() Config {
+	var c Config
+	c.Addr = "127.0.0.1:8080"
+	c.DBPath = "demiurge.db"
+	c.PollIntervalSec = 120
+	c.AI.Provider = "auto"
+	c.AI.Model = "gpt-5"
+	c.Runner.CopilotAssignee = "copilot-swe-agent"
+	return c
+}
+
+// LoadDotEnv は .env ファイルが存在すれば読み込む（既に設定済みの環境変数は上書きしない）
+func LoadDotEnv(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		v = strings.Trim(v, `"'`)
+		if k != "" && os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+	return sc.Err()
+}
+
+// Load は .env → YAML設定ファイル → 環境変数の順に読み込み、マージしたConfigを返す
+func Load(yamlPath, envPath string) (Config, error) {
+	if envPath != "" {
+		if err := LoadDotEnv(envPath); err != nil {
+			return Config{}, fmt.Errorf("load %s: %w", envPath, err)
+		}
+	}
+
+	cfg := Default()
+	if yamlPath != "" {
+		data, err := os.ReadFile(yamlPath)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				return Config{}, fmt.Errorf("read %s: %w", yamlPath, err)
+			}
+		} else {
+			if err := yaml.Unmarshal(data, &cfg); err != nil {
+				return Config{}, fmt.Errorf("parse %s: %w", yamlPath, err)
+			}
+		}
+	}
+
+	applyEnv(&cfg)
+	return cfg, nil
+}
+
+func applyEnv(cfg *Config) {
+	if v := os.Getenv("DEMI_ADDR"); v != "" {
+		cfg.Addr = v
+	}
+	if v := os.Getenv("DEMI_DB"); v != "" {
+		cfg.DBPath = v
+	}
+	if v := os.Getenv("DEMI_POLL_SEC"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.PollIntervalSec = n
+		}
+	}
+	if v := os.Getenv("GITHUB_TOKEN"); v != "" {
+		cfg.GitHub.Token = v
+	}
+	if v := os.Getenv("COPILOT_SDK"); v == "1" {
+		cfg.AI.Provider = "copilot_sdk"
+	}
+	if v := os.Getenv("COPILOT_MODEL"); v != "" {
+		cfg.AI.Model = v
+	}
+	if v := os.Getenv("COPILOT_CLI_PATH"); v != "" {
+		cfg.AI.CLIPath = v
+	}
+	if v := os.Getenv("COPILOT_CLI_URL"); v != "" {
+		cfg.AI.CLIUrl = v
+	}
+	if v := os.Getenv("COPILOT_API_URL"); v != "" {
+		cfg.AI.APIUrl = v
+	}
+	if v := os.Getenv("COPILOT_API_KEY"); v != "" {
+		cfg.AI.APIKey = v
+	}
+	if v := os.Getenv("COPILOT_CLI_CMD"); v != "" {
+		cfg.AI.CLICmd = v
+	}
+	if v := os.Getenv("COPILOT_AGENT_CMD"); v != "" {
+		cfg.Runner.AgentCmd = v
+	}
+	if v := os.Getenv("DEMI_TEST_CMD"); v != "" {
+		cfg.Runner.TestCmd = v
+	}
+	if v := os.Getenv("COPILOT_CODING_AGENT_USER"); v != "" {
+		cfg.Runner.CopilotAssignee = v
+	}
+}

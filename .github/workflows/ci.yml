@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  frontend:
+    name: Frontend (Svelte 5 / oxlint / oxfmt / Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Format check (oxfmt)
+        run: npm run fmt:check
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Type check (tsc)
+        run: npm run check
+
+      - name: Build static bundle for go:embed
+        run: npm run build
+
+      - name: Upload web/dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: cmd/demi/web/dist
+
+  backend:
+    name: Backend (Go Test & Windows Single Binary)
+    needs: frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: cmd/demi/web/dist
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test
+        run: go test -v ./...
+
+      - name: Build Linux binary
+        run: CGO_ENABLED=0 go build -trimpath -o demi ./cmd/demi
+
+      - name: Cross-compile Windows single binary (demi.exe)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go build -trimpath -ldflags="-s -w" -o demi.exe ./cmd/demi
+
+      - name: Upload demi.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: demi-windows-amd64
+          path: demi.exe
