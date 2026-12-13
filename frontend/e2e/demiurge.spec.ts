@@ -362,9 +362,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('5. Realization')).toBeVisible();
     await expect(page.getByText('6. Verification')).toBeVisible();
 
-    // 不要な3視点切替タブが存在しないこと
+    // 不要な3視点切替タブおよび常設の操作説明文が存在せず、デスクトップで外側スクロールが発生しないこと
     await expect(page.getByRole('tab', { name: 'ユーザー視点' })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: '開発・検証視点' })).toHaveCount(0);
+    await expect(page.locator('.graph-topbar')).not.toContainText('ドラッグ移動');
+    await expect(page.locator('.graph-legend')).toBeVisible();
+    const outerOverflow = await page.locator('main').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(outerOverflow).toBeLessThanOrEqual(2);
 
     // STORY ノード選択で系譜ハイライト＆右インスペクタ表示
     const storyNode = page.locator('.g-node.layer-story').first();

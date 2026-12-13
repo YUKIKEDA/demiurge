@@ -163,7 +163,8 @@
   });
 </script>
 
-<div class="header">
+<div class="assurance-shell">
+<div class="header assurance-header">
   <div>
     <h2>
       <Icon name="shield-check" size={20} class="ico-ok" />
@@ -214,7 +215,7 @@
           <HelpTooltip text={GLOSSARY.productCharter.help} label="プロダクト方針の説明" align="left" />
         </div>
         {#if report.product.purpose}
-          <p class="purpose-text">{report.product.purpose}</p>
+          <p class="purpose-text" class:expanded={charterExpanded}>{report.product.purpose}</p>
         {:else if report.product.tagline}
           <p class="purpose-text muted">{report.product.tagline}</p>
         {/if}
@@ -441,6 +442,7 @@
       {onOpenSpec}
     />
   {:else}
+    <div class="list-scroll-area">
     {#each filteredReqs as rq (rq.req.key)}
       {@const rqIcon = statusIcon(rq.health_status)}
       <section class="req-group">
@@ -581,10 +583,30 @@
         </div>
       </section>
     {/if}
+    </div>
   {/if}
 {/if}
+</div>
 
 <style>
+  .assurance-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .assurance-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    flex-shrink: 0;
+  }
+  .list-scroll-area {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
   .subtitle {
     font-size: 12px;
     margin-top: 3px;
@@ -598,8 +620,9 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 14px 18px;
-    margin-bottom: 14px;
+    padding: 9px 14px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
   }
   .charter-top {
     display: flex;
@@ -630,10 +653,16 @@
     flex-wrap: wrap;
   }
   .purpose-text {
-    margin: 6px 0 0;
-    font-size: 13px;
-    line-height: 1.6;
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
     color: #c9d1d9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .purpose-text.expanded {
+    white-space: normal;
   }
   .box-label {
     display: flex;
@@ -705,8 +734,9 @@
   .kpi-strip {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: 10px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
   }
   @media (max-width: 960px) {
     .kpi-strip {
@@ -717,7 +747,7 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 13px 15px;
+    padding: 9px 13px;
     display: flex;
     flex-direction: column;
     gap: 6px;

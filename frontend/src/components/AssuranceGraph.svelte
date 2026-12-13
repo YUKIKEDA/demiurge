@@ -26,6 +26,7 @@
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -489,12 +490,16 @@
 
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
-    <div class="graph-hint">
-      {#if isMaximized}
-        <span>6層品質保証グラフ · ドラッグ移動 · ホイール拡縮 · Escで通常表示</span>
-      {:else}
-        <span>6層品質保証グラフ · ドラッグ移動 · Ctrl/Cmd+ホイール拡縮 · クリックで系譜ハイライト＆詳細表示</span>
-      {/if}
+    <div class="graph-legend" aria-label="ノード状態凡例">
+      <span class="legend-item"><span class="legend-dot ok"></span>検証済</span>
+      <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
+      <span class="legend-item"><span class="legend-dot warn"></span>警告</span>
+      <span class="legend-item"><span class="legend-dot ng"></span>失敗</span>
+      <HelpTooltip
+        text="ドラッグで移動・Ctrl/Cmd+ホイールで拡縮（最大化時はホイール単体で拡縮）・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
+        label="グラフ操作ヘルプ"
+        align="left"
+      />
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
@@ -840,7 +845,11 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
-    margin-bottom: 14px;
+    margin-bottom: 0;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .graph-shell.maximized {
     position: fixed;
@@ -863,12 +872,36 @@
     flex-wrap: wrap;
     flex-shrink: 0;
   }
-  .graph-hint {
+  .graph-legend {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
+    gap: 12px;
+    font-size: 11.5px;
     color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .legend-dot.ok {
+    background: var(--green);
+  }
+  .legend-dot.muted {
+    background: var(--blue);
+  }
+  .legend-dot.warn {
+    background: var(--amber);
+  }
+  .legend-dot.ng {
+    background: var(--red);
   }
   .graph-controls {
     display: flex;
@@ -886,8 +919,17 @@
   .graph-body {
     display: grid;
     grid-template-columns: 1fr;
-    height: min(68vh, 680px);
-    min-height: 460px;
+    flex: 1;
+    min-height: 0;
+  }
+  @media (max-width: 860px) {
+    .graph-shell {
+      flex: none;
+    }
+    .graph-body {
+      flex: none;
+      height: 460px;
+    }
   }
   .graph-shell.maximized .graph-body {
     flex: 1;

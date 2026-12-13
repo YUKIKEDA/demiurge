@@ -456,28 +456,30 @@
     </nav>
   </div>
 
-  {#if activeTab === 'assurance'}
-    <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
-  {:else if activeTab === 'specs'}
-    <SpecsRunnerTab
-      initialComponent={selectedComponent}
-      initialKey={selectedItemKey}
-      onSelectItem={handleSelectSpecItem}
-      onNotify={notify}
-      onOpenLog={(title, text) => (logModal = { title, text })}
-    />
-  {:else if activeTab === 'matrix'}
-    <TraceMatrixTab
-      onNotify={notify}
-      onOpenSpec={openSpecFromAssurance}
-      githubConfigured={health?.github_configured ?? false}
-      onOpenGitHubSetup={() => (showGitHubModal = true)}
-    />
-  {:else if activeTab === 'intake'}
-    <IntakeGrillTab onNotify={notify} onApproved={() => navigate({ tab: 'assurance', item: '', component: '' })} />
-  {:else}
-    <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
-  {/if}
+  <div class="tab-stage" class:scrollable={activeTab !== 'assurance' && activeTab !== 'matrix'}>
+    {#if activeTab === 'assurance'}
+      <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
+    {:else if activeTab === 'specs'}
+      <SpecsRunnerTab
+        initialComponent={selectedComponent}
+        initialKey={selectedItemKey}
+        onSelectItem={handleSelectSpecItem}
+        onNotify={notify}
+        onOpenLog={(title, text) => (logModal = { title, text })}
+      />
+    {:else if activeTab === 'matrix'}
+      <TraceMatrixTab
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+        githubConfigured={health?.github_configured ?? false}
+        onOpenGitHubSetup={() => (showGitHubModal = true)}
+      />
+    {:else if activeTab === 'intake'}
+      <IntakeGrillTab onNotify={notify} onApproved={() => navigate({ tab: 'assurance', item: '', component: '' })} />
+    {:else}
+      <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
+    {/if}
+  </div>
 </main>
 
 {#if logModal}
@@ -751,19 +753,47 @@
   main {
     flex: 1;
     min-width: 0;
-    padding: 14px 26px 22px;
-    overflow-y: auto;
+    height: 100dvh;
+    padding: 10px 22px 14px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
   main.resizing-panel {
     user-select: none;
+  }
+  .tab-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tab-stage.scrollable {
+    display: block;
+    overflow-y: auto;
   }
   .history-bar {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding-bottom: 10px;
-    margin-bottom: 12px;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
     border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  @media (max-width: 860px) {
+    main {
+      height: auto;
+      min-height: 100dvh;
+      overflow-y: auto;
+      padding: 12px 14px 20px;
+    }
+    .tab-stage,
+    .tab-stage.scrollable {
+      overflow: visible;
+      flex: none;
+    }
   }
   .history-controls {
     display: inline-flex;

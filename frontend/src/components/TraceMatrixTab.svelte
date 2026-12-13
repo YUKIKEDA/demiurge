@@ -78,7 +78,8 @@
   let drawerDetails = $derived(selectedRow ? parseMatrixDetails(selectedRow) : {});
 </script>
 
-<div class="header">
+<div class="matrix-shell">
+<div class="header matrix-header">
   <h2>
     <Icon name="git-branch" size={20} class="ico-muted" />
     {GLOSSARY.navMatrix.label}
@@ -344,6 +345,8 @@
   {/if}
 </div>
 
+</div>
+
 {#if selectedRow}
   <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
   <div class="drawer">
@@ -413,6 +416,18 @@
 {/if}
 
 <style>
+  .matrix-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .matrix-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    flex-shrink: 0;
+  }
   .matrix-filter-bar {
     display: flex;
     flex-direction: column;
@@ -583,6 +598,10 @@
     padding-top: 4px;
   }
   @media (max-width: 860px) {
+    .matrix-shell {
+      overflow: visible;
+      flex: none;
+    }
     .desktop-table-card {
       display: none;
     }
