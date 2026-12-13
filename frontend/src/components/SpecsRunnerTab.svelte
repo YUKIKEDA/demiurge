@@ -254,7 +254,7 @@
     <textarea
       class="mt-8"
       bind:value={newBody}
-      placeholder="Markdown本文（specは厳格EARS記法: - **AC-1 (Event-driven):** WHEN ..., THE <system> SHALL ...）"
+      placeholder="Markdown本文（specは厳格EARS記法: - **AC-1 (Event-driven):** 〜したとき、システムは〜すること。）"
     ></textarea>
     <div class="row-actions">
       <button class="btn" onclick={createNewItem}>保存（自動採番）</button>

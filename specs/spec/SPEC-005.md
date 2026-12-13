@@ -11,5 +11,5 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Event-driven):** WHEN the GitHub API responds with HTTP `304 Not Modified`, THE Demiurge GitHub poller SHALL skip pull request list processing without consuming rate-limit quota.
-- **AC-2 (State-driven):** WHILE an open pull request has `ci_status` set to `pending` or `unknown`, THE Demiurge GitHub poller SHALL re-check commit CI status even when `head_sha` is unchanged and trigger verification hooks upon transition to `success` or `failure`.
+- **AC-1 (Event-driven):** GitHub APIが `304 Not Modified` を返したとき、GitHubポーラーはレート制限を消費せずPR一覧取得をスキップすること。
+- **AC-2 (State-driven):** オープンPRの `ci_status` が `pending` または `unknown` の状態では、GitHubポーラーは `head_sha` が不変でもCIステータスを再確認し、`success` または `failure` へ遷移した時点で検証フックを再発火すること。

@@ -491,7 +491,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	}
 	spec1, err := s.Store.CreateItem(ctx, db.Item{
 		ItemType: "spec", Title: "設定ファイル読み込みとリトライ制御", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
-		BodyMD: "## 受け入れ条件 (Strict EARS)\n- **AC-1 (Event-driven):** WHEN the application starts with a local `config.json`, THE config loader SHALL apply the file values.\n- **AC-2 (Unwanted behavior):** IF loading times out after 5 seconds, THEN THE config loader SHALL retry up to 3 times and exit with status code 1 on exhaustion.",
+		BodyMD: "## 受け入れ条件 (Strict EARS)\n- **AC-1 (Event-driven):** 起動時にローカルの `config.json` が存在するとき、設定ローダーは設定値を適用すること。\n- **AC-2 (Unwanted behavior):** もし読み込みが5秒でタイムアウトした場合、設定ローダーは最大3回リトライし、すべて失敗した時点で終了コード1で終了すること。",
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

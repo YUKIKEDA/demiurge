@@ -33,7 +33,19 @@
         </div>
 
         <div class="ears-sentence">
-          {#if clause.pattern !== 'invalid'}
+          {#if clause.pattern !== 'invalid' && clause.language === 'ja'}
+            {#if clause.pattern === 'unwanted_behavior'}
+              <span class="tok-kw">{clause.keyword}</span>
+              <span class="tok-cond">{clause.condition}</span>
+              <span class="tok-kw">{clause.then_keyword}</span><span class="tok-punct">、</span>
+            {:else if clause.condition}
+              <span class="tok-cond">{clause.condition}</span>
+              <span class="tok-kw">{clause.keyword}</span><span class="tok-punct">、</span>
+            {/if}
+            <span class="tok-sys">{clause.system}は{#if clause.pattern === 'ubiquitous'}、{/if}</span>
+            <span class="tok-resp">{clause.response}</span>
+            <span class="tok-modal">{clause.modal}。</span>
+          {:else if clause.pattern !== 'invalid'}
             {#if clause.keyword}
               <span class="tok-kw">{clause.keyword}</span>
               <span class="tok-cond">{clause.condition}</span><span class="tok-punct">,</span>
@@ -128,15 +140,14 @@
   }
   .ears-sentence {
     font-size: 13px;
-    line-height: 1.65;
+    line-height: 1.7;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 5px;
+    gap: 4px;
   }
   .tok-kw {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 4px;
@@ -148,7 +159,7 @@
   }
   .tok-punct {
     color: var(--muted);
-    margin-left: -4px;
+    margin-left: -3px;
   }
   .tok-sys {
     font-weight: 600;
@@ -158,8 +169,7 @@
     border-radius: 4px;
   }
   .tok-modal {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 800;
     padding: 1px 6px;
     border-radius: 4px;

@@ -11,6 +11,6 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Event-driven):** WHEN the live evidence engine scans a repository for `@relation(SPEC-xxx)` annotations, THE Demiurge evidence engine SHALL extract the file path, 1-based line number, enclosing function or method symbol via Go AST, and a bounded code snippet.
-- **AC-2 (Event-driven):** WHEN live Go tests are executed via `go test -json`, THE Demiurge evidence engine SHALL map each test function's PASS/FAIL/SKIP status and elapsed duration in milliseconds to the corresponding SPEC test evidence.
-- **AC-3 (Event-driven):** WHEN `/api/assurance` is queried, THE Demiurge assurance API SHALL return the complete end-to-end chain linking Product Charter, REQs, EARS-linted SPECs, implementation evidence, and live test evidence.
+- **AC-1 (Event-driven):** ライブ証跡エンジンがリポジトリ内の `@relation(SPEC-xxx)` コメントを走査したとき、証跡エンジンはファイルパス・1始まりの行番号・Go ASTによる関数またはメソッド名・コード抜粋を抽出すること。
+- **AC-2 (Event-driven):** `go test -json` によるライブテストが実行されたとき、証跡エンジンは各テスト関数のPASS/FAIL/SKIP結果と実行時間(ms)を対応するSPECのテスト証跡へ紐付けること。
+- **AC-3 (Event-driven):** `/api/assurance` が呼び出されたとき、Assurance APIはProduct Charter・REQ・EARS検証済みSPEC・実装証跡・ライブテスト証跡を一貫チェーンとして返却すること。

@@ -13,6 +13,6 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Event-driven):** WHEN the Demiurge server starts and a `./specs` directory exists, THE Demiurge bootstrapper SHALL automatically import all Markdown specifications and load `specs/product.md` without overwriting existing user data destructively.
-- **AC-2 (Event-driven):** WHEN `BootstrapFromDir` scans a specs directory containing `product.md`, THE Demiurge bootstrapper SHALL skip `product.md` as a Product Charter document rather than failing item frontmatter parsing.
-- **AC-3 (Event-driven):** WHEN startup auto-bootstrap completes, THE Demiurge assurance engine SHALL execute an initial static verification pass so the Product & Assurance landing view renders live health immediately.
+- **AC-1 (Event-driven):** サーバー起動時に `./specs` ディレクトリが存在するとき、ブートストラッパーは全Markdown仕様を自動同期し `specs/product.md` を読み込むこと。
+- **AC-2 (Event-driven):** `BootstrapFromDir` が `product.md` を含むディレクトリを走査したとき、ブートストラッパーは `product.md` をProduct Charterとして扱い通常アイテムのFrontmatterパースエラーを起こさずスキップすること。
+- **AC-3 (Event-driven):** 起動時の自動同期が完了したとき、Assuranceエンジンは初回静的検証を実行し、Product & Assurance画面が空にならず初期検証結果を表示すること。

@@ -11,6 +11,6 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Event-driven):** WHEN a user searches with a query containing hyphenated symbols such as `SPEC-001`, THE Demiurge search engine SHALL return matching items without raising an FTS5 syntax error.
-- **AC-2 (Event-driven):** WHEN a user searches with a Japanese substring, THE Demiurge search engine SHALL extract matching items using the FTS5 trigram tokenizer for 3 or more characters and a SQL LIKE fallback for 1 to 2 characters.
-- **AC-3 (Event-driven):** WHEN a search query matches zero items, THE Demiurge search API SHALL return an empty JSON array `[]` instead of `null`.
+- **AC-1 (Event-driven):** ハイフン記号を含むキー（例: `SPEC-001`）で検索したとき、検索エンジンはFTS5構文エラーを起こさず該当アイテムを返却すること。
+- **AC-2 (Event-driven):** 日本語の部分文字列で検索したとき、検索エンジンは3文字以上では `trigram` トークナイザ、2文字以下では `LIKE` フォールバックにより該当アイテムを抽出すること。
+- **AC-3 (Event-driven):** 検索結果が0件のとき、検索APIは `null` ではなく空のJSON配列 `[]` を返却すること。

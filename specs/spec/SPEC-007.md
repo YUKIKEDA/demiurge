@@ -13,5 +13,5 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Ubiquitous):** THE Demiurge configuration loader SHALL merge settings in strict precedence order: CLI flags, process environment variables, `.env` file, `demi.yaml`, and built-in defaults.
-- **AC-2 (State-driven):** WHILE a key defined in `.env` is already set in the process environment, THE Demiurge configuration loader SHALL preserve the existing process environment variable without overwriting it.
+- **AC-1 (Ubiquitous):** 設定ローダーは、CLIフラグ ＞ 環境変数 ＞ `.env` ＞ `demi.yaml` ＞ デフォルトの優先順位で設定値をマージすること。
+- **AC-2 (State-driven):** `.env` に記載されたキーがプロセス環境変数に既に存在する状態では、設定ローダーは既存の環境変数を上書きせずに保持すること。

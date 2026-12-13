@@ -11,5 +11,5 @@ links:
 ---
 
 ## 受け入れ条件 (Strict EARS)
-- **AC-1 (Unwanted behavior):** IF decoding an AI response as JSON fails, THEN THE Demiurge AI client SHALL feed the parse error back into the prompt and retry up to 2 times.
-- **AC-2 (Event-driven):** WHEN an AI response is wrapped in a Markdown code fence such as ````json`, THE Demiurge AI client SHALL extract the JSON payload and decode it into the target struct.
+- **AC-1 (Unwanted behavior):** もしAI応答のJSONパースに失敗した場合、AIクライアントはエラー内容をプロンプトへフィードバックして最大2回まで自動リトライすること。
+- **AC-2 (Event-driven):** AI応答がMarkdownコードフェンス（```json）で囲まれているとき、AIクライアントはJSON本体を抽出して対象構造体へデコードすること。
