@@ -196,10 +196,13 @@ func TestGitHubSetupModalAndSidebarContract(t *testing.T) {
 		t.Fatalf("read GitHubSetupModal.svelte: %v", err)
 	}
 	modalSrc := string(modalBytes)
-	for _, token := range []string{"@relation(SPEC-016)", "GITHUB_TOKEN", ".env", "demi.yaml", "/api/github/repos", "github_reason"} {
+	for _, token := range []string{"@relation(SPEC-016)", "/api/github/repos", "/api/admin/status", "adminStatus.can_manage", "personal-method-tabs", "/api/ai/models"} {
 		if !strings.Contains(modalSrc, token) {
 			t.Errorf("GitHubSetupModal.svelte missing required token %q", token)
 		}
+	}
+	if strings.Contains(modalSrc, "$env:GITHUB_TOKEN") {
+		t.Errorf("GitHubSetupModal.svelte must not expose server env-var tutorials to regular users")
 	}
 }
 
@@ -283,6 +286,37 @@ func TestCopilotSDKAndAIChatContract(t *testing.T) {
 	for _, tok := range []string{"@relation(SPEC-018)", "/api/ai/chat", "ai-dock"} {
 		if !strings.Contains(chatSrc, tok) {
 			t.Errorf("AiChatPanel.svelte missing required SPEC-018 token %q", tok)
+		}
+	}
+}
+
+// @relation(SPEC-020)
+func TestISO25010UsabilityContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	checks := []struct {
+		rel    string
+		tokens []string
+	}{
+		{"frontend/src/app.css", []string{"color-scheme: dark", "::-webkit-scrollbar", ".col-resizer"}},
+		{"frontend/src/components/AssuranceGraph.svelte", []string{"@relation(SPEC-020)", "zoomByStep(0.05)", "clampedDelta"}},
+		{"frontend/src/components/TraceMatrixTab.svelte", []string{"@relation(SPEC-020)", "startColResize", "col-resizer-spec"}},
+		{"frontend/src/components/ProductAssuranceTab.svelte", []string{"@relation(SPEC-020)", "filteredStories", "story-group-"}},
+		{"frontend/src/components/SpecsRunnerTab.svelte", []string{"@relation(SPEC-020)", "specs-hierarchy-tree", "tree-story-"}},
+		{"frontend/src/components/GitHubSetupModal.svelte", []string{"@relation(SPEC-020)", "personal-method-tabs", "dynamic-model-section", "DELETE"}},
+	}
+	for _, c := range checks {
+		b, err := os.ReadFile(filepath.Join(repoRoot, c.rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", c.rel, err)
+		}
+		src := string(b)
+		for _, tok := range c.tokens {
+			if !strings.Contains(src, tok) {
+				t.Errorf("%s missing required SPEC-020 token %q", c.rel, tok)
+			}
 		}
 	}
 }

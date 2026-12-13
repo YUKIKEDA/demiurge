@@ -2,6 +2,7 @@
   // @relation(SPEC-017)
   import {
     apiFetch,
+    type AssuranceReport,
     type CodeEvidence,
     type EARSSpecLint,
     type ImplJob,
@@ -35,12 +36,30 @@
 - **事後条件:** （検証可能な具体的な結果・振る舞いを記述）`;
 
   let items = $state<Item[]>([]);
+  // @relation(SPEC-020) Hierarchical STORY -> REQ -> SPEC tree in SpecsRunnerTab
+  let assuranceTree = $state<AssuranceReport | null>(null);
+  let preferTree = $state(true);
+  let collapsedNodes = $state<Record<string, boolean>>({});
+
+
+  function toggleTreeNode(key: string, e: MouseEvent) {
+    e.stopPropagation();
+    collapsedNodes = { ...collapsedNodes, [key]: !collapsedNodes[key] };
+  }
+
+  let adrItems = $derived(items.filter((it) => it.item_type === 'adr'));
+  let taskItems = $derived(items.filter((it) => it.item_type === 'task'));
   let jobs = $state<ImplJob[]>([]);
   let jobsExpanded = $state(false);
   let searchQuery = $state('');
   let filterType = $state('');
   let filterStatus = $state('');
   let filterComponent = $state('');
+  let hasActiveFilter = $derived(
+    Boolean(searchQuery.trim() || filterType || filterStatus || filterComponent.trim()),
+  );
+  let isTreeView = $derived(preferTree && !hasActiveFilter && assuranceTree !== null);
+
 
   let selectedItem = $state<Item | null>(null);
   let selectedLinks = $state<ItemLink[]>([]);
@@ -73,6 +92,7 @@
     filterComponent = initialComponent;
     loadItems();
     loadJobs();
+    loadTree();
     if (initialKey) {
       selectItem(initialKey, false);
     } else {
@@ -87,6 +107,14 @@
       clearTimeout(newLintTimer);
     };
   });
+
+  async function loadTree() {
+    try {
+      assuranceTree = await apiFetch<AssuranceReport>('/api/assurance');
+    } catch {
+      // Fallback to flat list if assurance endpoint unavailable
+    }
+  }
 
   function typeIcon(t: string): IconName {
     switch (t) {
@@ -216,6 +244,7 @@
       onNotify(`${updated.key} を更新しました`);
       await selectItem(updated.key, false);
       loadItems();
+      loadTree();
     } catch (e) {
       onNotify('更新エラー: ' + (e as Error).message);
     }
@@ -229,6 +258,7 @@
       selectedItem = null;
       selectedEARS = null;
       loadItems();
+      loadTree();
     } catch (e) {
       onNotify('削除エラー: ' + (e as Error).message);
     }
@@ -252,7 +282,7 @@
       newBody = '';
       newLintPreview = null;
       onNotify(`${created.key} を作成しました`);
-      await loadItems();
+      await Promise.all([loadItems(), loadTree()]);
       await selectItem(created.key);
     } catch (e) {
       onNotify('作成エラー: ' + (e as Error).message);
@@ -388,11 +418,197 @@
   <div class="split-layout">
     <div class="list-pane">
       <div class="list-head">
-        <span>アイテム一覧</span>
-        <span class="badge neutral">{items.length}</span>
+        <span class="list-head-title">
+          {isTreeView ? '仕様ツリー (階層)' : 'アイテム一覧'}
+          <span class="badge neutral">{items.length}</span>
+        </span>
+        <div class="list-view-toggle" role="group" aria-label="一覧表示形式">
+          <button
+            type="button"
+            class="lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
+            disabled={hasActiveFilter}
+            title={hasActiveFilter ? '検索・フィルタ中はフラット表示になります' : 'STORY → REQ → SPEC 階層表示'}
+            onclick={() => (preferTree = true)}
+          >
+            階層
+          </button>
+          <button
+            type="button"
+            class="lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
+            onclick={() => (preferTree = false)}
+          >
+            フラット
+          </button>
+        </div>
       </div>
       {#if items.length === 0}
         <p class="muted empty-pad">条件に一致するアイテムがありません。</p>
+      {:else if isTreeView && assuranceTree}
+        <div class="list-body tree-body" data-testid="specs-hierarchy-tree">
+          {#each assuranceTree.stories as st (st.story.key)}
+            {@const stCollapsed = !!collapsedNodes[st.story.key]}
+            <div class="tree-group" data-testid="tree-story-{st.story.key}">
+              <div
+                class="tree-row tree-lvl-0 {selectedItem?.key === st.story.key ? 'selected' : ''}"
+                role="button"
+                tabindex="0"
+                onclick={() => selectItem(st.story.key)}
+                onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && selectItem(st.story.key)}
+              >
+                <button
+                  type="button"
+                  class="tree-chev"
+                  aria-label={stCollapsed ? '展開' : '折りたたみ'}
+                  onclick={(e) => toggleTreeNode(st.story.key, e)}
+                >
+                  <Icon name={stCollapsed ? 'chevron-right' : 'chevron-down'} size={13} />
+                </button>
+                <Icon name="users" size={13} class="ico-warn" />
+                <div class="tree-text">
+                  <div class="tree-key-line">
+                    <span class="item-key">{st.story.key}</span>
+                    <span class="item-comp">{st.requirements.length} REQ</span>
+                  </div>
+                  <div class="tree-title">{st.story.title}</div>
+                </div>
+              </div>
+
+              {#if !stCollapsed}
+                {#each st.requirements as rq (rq.req.key)}
+                  {@const rqNodeId = `${st.story.key}:${rq.req.key}`}
+                  {@const rqCollapsed = !!collapsedNodes[rqNodeId]}
+                  <div
+                    class="tree-row tree-lvl-1 {selectedItem?.key === rq.req.key ? 'selected' : ''}"
+                    role="button"
+                    tabindex="0"
+                    onclick={() => selectItem(rq.req.key)}
+                    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && selectItem(rq.req.key)}
+                  >
+                    <button
+                      type="button"
+                      class="tree-chev"
+                      aria-label={rqCollapsed ? '展開' : '折りたたみ'}
+                      onclick={(e) => toggleTreeNode(rqNodeId, e)}
+                    >
+                      <Icon name={rqCollapsed ? 'chevron-right' : 'chevron-down'} size={12} />
+                    </button>
+                    <Icon name="target" size={12} class="ico-muted" />
+                    <div class="tree-text">
+                      <div class="tree-key-line">
+                        <span class="item-key">{rq.req.key}</span>
+                        <span class="item-comp">{rq.specs.length} SPEC</span>
+                      </div>
+                      <div class="tree-title">{rq.req.title}</div>
+                    </div>
+                  </div>
+
+                  {#if !rqCollapsed}
+                    {#each rq.specs as sp (sp.spec.key)}
+                      <button
+                        type="button"
+                        class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
+                        onclick={() => selectItem(sp.spec.key)}
+                      >
+                        <Icon name="file-code" size={12} class="ico-muted" />
+                        <div class="tree-text">
+                          <div class="tree-key-line">
+                            <span class="item-key">{sp.spec.key}</span>
+                            <span class="item-comp">{sp.spec.component || '-'}</span>
+                          </div>
+                          <div class="tree-title">{sp.spec.title}</div>
+                        </div>
+                      </button>
+                    {/each}
+                  {/if}
+                {/each}
+              {/if}
+            </div>
+          {/each}
+
+          {#if assuranceTree.direct_requirements && assuranceTree.direct_requirements.length > 0}
+            <div class="tree-section-label">Story未紐付け要件 (REQ)</div>
+            {#each assuranceTree.direct_requirements as rq (rq.req.key)}
+              <button
+                type="button"
+                class="tree-row tree-lvl-1 {selectedItem?.key === rq.req.key ? 'selected' : ''}"
+                onclick={() => selectItem(rq.req.key)}
+              >
+                <Icon name="target" size={12} class="ico-muted" />
+                <div class="tree-text">
+                  <div class="tree-key-line"><span class="item-key">{rq.req.key}</span></div>
+                  <div class="tree-title">{rq.req.title}</div>
+                </div>
+              </button>
+              {#each rq.specs as sp (sp.spec.key)}
+                <button
+                  type="button"
+                  class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
+                  onclick={() => selectItem(sp.spec.key)}
+                >
+                  <Icon name="file-code" size={12} class="ico-muted" />
+                  <div class="tree-text">
+                    <div class="tree-key-line"><span class="item-key">{sp.spec.key}</span></div>
+                    <div class="tree-title">{sp.spec.title}</div>
+                  </div>
+                </button>
+              {/each}
+            {/each}
+          {/if}
+
+          {#if assuranceTree.unlinked_specs && assuranceTree.unlinked_specs.length > 0}
+            <div class="tree-section-label">未紐付け仕様 (SPEC)</div>
+            {#each assuranceTree.unlinked_specs as sp (sp.spec.key)}
+              <button
+                type="button"
+                class="tree-row tree-lvl-1 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
+                onclick={() => selectItem(sp.spec.key)}
+              >
+                <Icon name="alert-triangle" size={12} class="ico-warn" />
+                <div class="tree-text">
+                  <div class="tree-key-line"><span class="item-key">{sp.spec.key}</span></div>
+                  <div class="tree-title">{sp.spec.title}</div>
+                </div>
+              </button>
+            {/each}
+          {/if}
+
+          {#if adrItems.length > 0}
+            <div class="tree-section-label">アーキテクチャ決定記録 (ADR · {adrItems.length})</div>
+            {#each adrItems as adr (adr.key)}
+              <button
+                type="button"
+                class="tree-row tree-lvl-1 {selectedItem?.key === adr.key ? 'selected' : ''}"
+                onclick={() => selectItem(adr.key)}
+              >
+                <Icon name="scale" size={12} class="ico-muted" />
+                <div class="tree-text">
+                  <div class="tree-key-line">
+                    <span class="item-key">{adr.key}</span>
+                    <span class="item-comp">{adr.component || '-'}</span>
+                  </div>
+                  <div class="tree-title">{adr.title}</div>
+                </div>
+              </button>
+            {/each}
+          {/if}
+
+          {#if taskItems.length > 0}
+            <div class="tree-section-label">タスク ({taskItems.length})</div>
+            {#each taskItems as tk (tk.key)}
+              <button
+                type="button"
+                class="tree-row tree-lvl-1 {selectedItem?.key === tk.key ? 'selected' : ''}"
+                onclick={() => selectItem(tk.key)}
+              >
+                <Icon name="check-circle" size={12} class="ico-muted" />
+                <div class="tree-text">
+                  <div class="tree-key-line"><span class="item-key">{tk.key}</span></div>
+                  <div class="tree-title">{tk.title}</div>
+                </div>
+              </button>
+            {/each}
+          {/if}
+        </div>
       {:else}
         <div class="list-body">
           {#each items as it (it.key)}
@@ -802,5 +1018,120 @@
       height: auto;
       overflow: visible;
     }
+  }
+  .list-head-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .list-view-toggle {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px;
+    gap: 1px;
+  }
+  .lv-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .lv-btn.active {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .lv-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .tree-body {
+    padding: 4px 0;
+  }
+  .tree-group {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+  }
+  .tree-group:last-child {
+    border-bottom: none;
+  }
+  .tree-row {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    cursor: pointer;
+    padding: 7px 10px;
+    transition: background 0.1s ease;
+  }
+  .tree-row:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .tree-row.selected {
+    background: var(--panel-2);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  .tree-lvl-0 {
+    padding-left: 8px;
+  }
+  .tree-lvl-1 {
+    padding-left: 22px;
+  }
+  .tree-lvl-2 {
+    padding-left: 42px;
+  }
+  .tree-chev {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 1px;
+    margin-top: 1px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .tree-chev:hover {
+    color: var(--text);
+  }
+  .tree-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .tree-key-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .tree-title {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: #c9d1d9;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .tree-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 8px 12px 4px;
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
   }
 </style>

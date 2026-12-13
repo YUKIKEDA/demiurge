@@ -374,3 +374,24 @@ export interface AIChatResponse {
   login?: string;
   context_label: string;
 }
+
+export interface AdminStatus {
+  configured: boolean;
+  authenticated: boolean;
+  local_mode: boolean;
+  can_manage: boolean;
+}
+
+export interface AvailableModel {
+  id: string;
+  name: string;
+}
+
+export interface AIModelsResponse {
+  connected: boolean;
+  scope: 'personal' | 'team' | 'mock';
+  provider: string;
+  models: AvailableModel[];
+  note?: string;
+  error?: string;
+}

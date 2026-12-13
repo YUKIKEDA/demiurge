@@ -29,6 +29,64 @@
   let rows = $state<TraceMatrixRow[]>([]);
   let selectedRow = $state<TraceMatrixRow | null>(null);
 
+  // @relation(SPEC-020) Draggable column widths with localStorage persistence
+  type MatrixColKey = 'spec' | 'req' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
+  const DEFAULT_COL_WIDTHS: Record<MatrixColKey, number> = {
+    spec: 340,
+    req: 110,
+    pr: 90,
+    structural: 150,
+    behavioral: 165,
+    semantic: 135,
+    overall: 120,
+  };
+  const COL_STORAGE_KEY = 'demiurge.matrixColWidths.v1';
+
+  function loadColWidths(): Record<MatrixColKey, number> {
+    try {
+      const raw = localStorage.getItem(COL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return { ...DEFAULT_COL_WIDTHS, ...parsed };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { ...DEFAULT_COL_WIDTHS };
+  }
+
+  let colWidths = $state<Record<MatrixColKey, number>>(loadColWidths());
+  let resizingCol = $state<MatrixColKey | null>(null);
+  let resizeStartX = 0;
+  let resizeStartW = 0;
+
+  function startColResize(col: MatrixColKey, e: PointerEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    resizingCol = col;
+    resizeStartX = e.clientX;
+    resizeStartW = colWidths[col];
+    const target = e.currentTarget as HTMLElement | null;
+    target?.setPointerCapture?.(e.pointerId);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(80, Math.min(720, Math.round(resizeStartW + (ev.clientX - resizeStartX))));
+      colWidths = { ...colWidths, [col]: next };
+    };
+    const onUp = () => {
+      resizingCol = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(colWidths));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+
   // Multi-condition filter state (SPEC-015)
   let keyword = $state(INITIAL_MATRIX_FILTER.keyword);
   let reqKeyFilter = $state(INITIAL_MATRIX_FILTER.reqKey);
@@ -163,16 +221,54 @@
 <!-- Desktop / Mid-width Table with horizontal scroll + sticky key column -->
 <div class="card table-card desktop-table-card">
   <div class="table-scroll">
-    <table class="matrix-table">
+    <table class="matrix-table" style="width: {colWidths.spec + colWidths.req + colWidths.pr + colWidths.structural + colWidths.behavioral + colWidths.semantic + colWidths.overall}px">
+      <colgroup>
+        <col style="width: {colWidths.spec}px" />
+        <col style="width: {colWidths.req}px" />
+        <col style="width: {colWidths.pr}px" />
+        <col style="width: {colWidths.structural}px" />
+        <col style="width: {colWidths.behavioral}px" />
+        <col style="width: {colWidths.semantic}px" />
+        <col style="width: {colWidths.overall}px" />
+      </colgroup>
       <thead>
         <tr>
-          <th class="sticky-col">仕様 (SPEC)</th>
-          <th>要件 (REQ)</th>
-          <th>PR</th>
-          <th>① 構造 (@relation)</th>
-          <th>② 振る舞い (テスト/CI)</th>
-          <th>③ 意味 (AI照合)</th>
-          <th>総合</th>
+          <th class="sticky-col resizable-th">
+            仕様 (SPEC)
+            <span
+              class="col-resizer"
+              class:active={resizingCol === 'spec'}
+              data-testid="col-resizer-spec"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="仕様列の幅を調整"
+              onpointerdown={(e) => startColResize('spec', e)}
+            ></span>
+          </th>
+          <th class="resizable-th">
+            要件 (REQ)
+            <span class="col-resizer" class:active={resizingCol === 'req'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('req', e)}></span>
+          </th>
+          <th class="resizable-th">
+            PR
+            <span class="col-resizer" class:active={resizingCol === 'pr'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('pr', e)}></span>
+          </th>
+          <th class="resizable-th">
+            ① 構造 (@relation)
+            <span class="col-resizer" class:active={resizingCol === 'structural'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('structural', e)}></span>
+          </th>
+          <th class="resizable-th">
+            ② 振る舞い (テスト/CI)
+            <span class="col-resizer" class:active={resizingCol === 'behavioral'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('behavioral', e)}></span>
+          </th>
+          <th class="resizable-th">
+            ③ 意味 (AI照合)
+            <span class="col-resizer" class:active={resizingCol === 'semantic'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('semantic', e)}></span>
+          </th>
+          <th class="resizable-th">
+            総合
+            <span class="col-resizer" class:active={resizingCol === 'overall'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('overall', e)}></span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -492,8 +588,8 @@
     overflow: auto;
   }
   .matrix-table {
-    width: 100%;
-    min-width: 760px;
+    table-layout: fixed;
+    min-width: 100%;
     border-collapse: separate;
     border-spacing: 0;
   }
@@ -514,7 +610,6 @@
     z-index: 2;
     background: var(--panel);
     box-shadow: 2px 0 8px rgba(0, 0, 0, 0.24);
-    max-width: 340px;
   }
   .table-card thead .sticky-col {
     z-index: 4;
@@ -536,7 +631,8 @@
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
-    max-width: 310px;
+    max-width: 100%;
+    width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }

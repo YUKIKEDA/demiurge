@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	"demiurge/internal/config"
 	"demiurge/internal/db"
 	"demiurge/internal/github"
+	"demiurge/internal/logging"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -50,6 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
+	logging.Init(cfg.Log.Level, cfg.Log.Format)
 	if *addrFlag != "" {
 		cfg.Addr = *addrFlag
 	}
@@ -180,6 +183,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 		Assurance:   assurance,
 		Runner:      implRunner,
 		GHToken:     cfg.GitHub.Token,
+		Admin:       NewAdminAuth(cfg.AdminToken, cfg.Addr),
 		SpecsDir:    cfg.SpecsDir,
 		SpecsLoaded: specsLoaded,
 		RepoRoot:    cfg.RepoRoot,
@@ -191,10 +195,23 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	subFS, _ := fs.Sub(webFS, "web/dist")
 	mux.Handle("/", http.FileServer(http.FS(subFS)))
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: mux}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           WrapHTTP(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("Demiurge listening on http://%s (db=%s, specs=%s, ai=%s)", cfg.Addr, cfg.DBPath, cfg.SpecsDir, aiClient.Name())
+		slog.Info("demiurge_started",
+			"addr", cfg.Addr,
+			"db", cfg.DBPath,
+			"specs", cfg.SpecsDir,
+			"ai", aiClient.Name(),
+			"admin_auth_configured", cfg.AdminToken != "",
+			"log_level", cfg.Log.Level,
+			"log_format", cfg.Log.Format,
+		)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
@@ -205,7 +222,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		log.Println("shutting down Demiurge...")
+		slog.Info("demiurge_shutting_down")
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutdownCancel()
 		return srv.Shutdown(shutdownCtx)

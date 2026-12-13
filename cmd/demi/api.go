@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
 	"demiurge/internal/github"
+	"demiurge/internal/logging"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -26,6 +28,7 @@ type Server struct {
 	Assurance   *verify.AssuranceEngine
 	Runner      *runner.HybridRunner
 	GHToken     string
+	Admin       *AdminAuth
 	SpecsDir    string
 	SpecsLoaded bool
 	RepoRoot    string
@@ -65,6 +68,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
 	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
+	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)
 	mux.HandleFunc("POST /api/github/sync", s.handleSyncGitHub)
 
 	// Hybrid Implementation Runner
@@ -82,6 +86,13 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ai/session/disconnect", s.handleDisconnectAISession)
 	mux.HandleFunc("GET /api/auth/github/login", s.handleGitHubOAuthLogin)
 	mux.HandleFunc("GET /api/auth/github/callback", s.handleGitHubOAuthCallback)
+	mux.HandleFunc("GET /api/ai/models", s.handleListAIModels)
+	mux.HandleFunc("POST /api/ai/session/model", s.handleUpdateAISessionModel)
+
+	// Admin RBAC (SPEC-019)
+	mux.HandleFunc("GET /api/admin/status", s.handleAdminStatus)
+	mux.HandleFunc("POST /api/admin/login", s.handleAdminLogin)
+	mux.HandleFunc("POST /api/admin/logout", s.handleAdminLogout)
 
 	// Optional API-only demo seed endpoint (excluded from production UI navigation)
 	mux.HandleFunc("POST /api/demo/seed", s.handleDemoSeed)
@@ -475,6 +486,10 @@ func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpsertRepo(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.repo.add", "github_repos")
+	if !ok {
+		return
+	}
 	var req struct {
 		Owner         string `json:"owner"`
 		Repo          string `json:"repo"`
@@ -494,7 +509,29 @@ func (s *Server) handleUpsertRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "github.repo.add", req.Owner+"/"+req.Repo, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, gr)
+}
+
+// @relation(SPEC-019)
+func (s *Server) handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimSpace(r.PathValue("id"))
+	actor, ok := s.requireAdmin(w, r, "github.repo.delete", "repo:"+idStr)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid repository id"))
+		return
+	}
+	gr, err := s.Store.DeleteGitHubRepo(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	logging.Audit(r.Context(), actor, "github.repo.delete", gr.Owner+"/"+gr.Repo, "success", "repo_id", id, "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "repo": gr})
 }
 
 func (s *Server) handleSyncGitHub(w http.ResponseWriter, _ *http.Request) {
@@ -609,6 +646,10 @@ func (s *Server) handleGetAIConfig(w http.ResponseWriter, _ *http.Request) {
 
 // @relation(SPEC-018)
 func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "ai.team_config.update", "team_ai")
+	if !ok {
+		return
+	}
 	var in ai.ProviderConfig
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -640,6 +681,7 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.aiMu.Unlock()
+	logging.Audit(r.Context(), actor, "ai.team_config.update", desc.ActiveName, "success", "provider", desc.Provider, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, desc)
 }
 

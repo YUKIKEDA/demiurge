@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { apiFetch, type AssuranceReport, type SpecAssurance } from '../lib/api';
+  import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import { renderMarkdown } from '../lib/markdown';
   import AssuranceGraph from './AssuranceGraph.svelte';
@@ -160,6 +160,43 @@
     if (!report?.unlinked_specs) return [];
     const q = searchText.trim().toLowerCase();
     return report.unlinked_specs.filter((sp) => specMatches(sp, '', '', q));
+  });
+
+  // @relation(SPEC-020) List view mirrors the 6-layer graph: STORY -> REQ -> SPEC
+  let filteredStories = $derived.by(() => {
+    if (!report?.stories) return [];
+    const q = searchText.trim().toLowerCase();
+    return report.stories
+      .map((st) => {
+        const storySelfMatch =
+          !q ||
+          st.story.key.toLowerCase().includes(q) ||
+          st.story.title.toLowerCase().includes(q) ||
+          (st.story.component || '').toLowerCase().includes(q);
+        const reqs = st.requirements
+          .map((rq) => ({
+            ...rq,
+            specs: rq.specs.filter((sp) =>
+              storySelfMatch && statusFilter === 'all'
+                ? true
+                : specMatches(sp, rq.req.key, rq.req.title, q),
+            ),
+          }))
+          .filter((rq) => rq.specs.length > 0 || (storySelfMatch && statusFilter === 'all' && !q));
+        return { ...st, requirements: reqs };
+      })
+      .filter((st) => st.requirements.length > 0 || (statusFilter === 'all' && !q));
+  });
+
+  let filteredDirectReqs = $derived.by(() => {
+    if (!report?.direct_requirements) return [];
+    const q = searchText.trim().toLowerCase();
+    return report.direct_requirements
+      .map((rq) => ({
+        ...rq,
+        specs: rq.specs.filter((sp) => specMatches(sp, rq.req.key, rq.req.title, q)),
+      }))
+      .filter((rq) => rq.specs.length > 0 || (statusFilter === 'all' && !q));
   });
 </script>
 
@@ -442,8 +479,7 @@
       {onOpenSpec}
     />
   {:else}
-    <div class="list-scroll-area">
-    {#each filteredReqs as rq (rq.req.key)}
+    {#snippet renderReqGroup(rq: ReqAssurance)}
       {@const rqIcon = statusIcon(rq.health_status)}
       <section class="req-group">
         <div class="req-header">
@@ -537,6 +573,50 @@
           {/each}
         </div>
       </section>
+    {/snippet}
+
+    <div class="list-scroll-area" data-testid="assurance-list-view">
+    {#each filteredStories as st (st.story.key)}
+      {@const stIcon = statusIcon(st.health_status)}
+      <section class="story-group" data-testid="story-group-{st.story.key}">
+        <div class="story-header">
+          <div class="story-title-block">
+            <Icon name="users" size={16} class="ico-warn" />
+            <span class="story-key">{st.story.key}</span>
+            <h3 class="story-title">{st.story.title}</h3>
+            {#if st.story.component}
+              <span class="meta-tag">{st.story.component}</span>
+            {/if}
+          </div>
+          <div class="req-meta-right">
+            <div class="req-progress" title="{st.passed_specs}/{st.total_specs} 件の仕様が合格">
+              <div class="progress-track req-bar">
+                <div
+                  class="progress-fill"
+                  style="width:{pct(st.passed_specs, st.total_specs)}%; background:{st.health_status === 'failed' ? 'var(--red)' : st.health_status === 'warning' ? 'var(--amber)' : 'var(--green)'};"
+                ></div>
+              </div>
+              <span class="req-ratio">
+                <Icon name={stIcon.name} size={13} class={stIcon.cls} />
+                {st.passed_specs}/{st.total_specs}
+              </span>
+            </div>
+            <button class="btn ghost small" onclick={() => onOpenSpec(st.story.key)} title="ストーリー詳細を開く">
+              <Icon name="external-link" size={12} />
+              詳細
+            </button>
+          </div>
+        </div>
+        <div class="story-reqs">
+          {#each st.requirements as rq (rq.req.key)}
+            {@render renderReqGroup(rq)}
+          {/each}
+        </div>
+      </section>
+    {/each}
+
+    {#each filteredDirectReqs as rq (rq.req.key)}
+      {@render renderReqGroup(rq)}
     {/each}
 
     {#if filteredUnlinked.length > 0}
@@ -1024,5 +1104,45 @@
     padding: 14px 18px 16px 38px;
     background: var(--bg);
     border-top: 1px solid var(--border);
+  }
+  .story-group {
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--amber);
+    border-radius: 9px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .story-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: rgba(245, 158, 11, 0.06);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .story-title-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .story-key {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--amber);
+  }
+  .story-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .story-reqs {
+    padding: 12px 14px 2px;
   }
 </style>

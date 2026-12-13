@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0d1117;
   --bg-elev: #090d13;
   --panel: #131924;
@@ -372,4 +373,59 @@ a {
 }
 a:hover {
   text-decoration: underline;
+}
+
+/* @relation(SPEC-020) Dark-theme scrollbars across Chromium/Firefox/Edge */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #354259 #0d1117;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: #0d1117;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2b364a;
+  border-radius: 999px;
+  border: 2px solid #0d1117;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #445573;
+}
+*::-webkit-scrollbar-corner {
+  background: #0d1117;
+}
+
+/* Draggable table column resizer (SPEC-020) */
+.resizable-th {
+  position: relative;
+}
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 5;
+}
+.col-resizer::after {
+  content: '';
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  right: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.col-resizer:hover::after,
+.col-resizer.active::after {
+  background: var(--blue);
 }

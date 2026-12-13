@@ -211,8 +211,10 @@
       return;
     }
     e.preventDefault();
-    const intensity = e.ctrlKey || e.metaKey ? 0.005 : 0.0018;
-    const factor = Math.exp(-e.deltaY * intensity);
+    // @relation(SPEC-020) Normalize wheel delta so 1 notch adjusts zoom by ~6-8% for fine control
+    const clampedDelta = Math.max(-100, Math.min(100, e.deltaY));
+    const intensity = e.ctrlKey || e.metaKey ? 0.00075 : 0.00065;
+    const factor = Math.exp(-clampedDelta * intensity);
     zoomAroundPoint(zoom * factor, e.clientX, e.clientY);
   }
 
@@ -303,10 +305,10 @@
   function onViewportKeyDown(e: KeyboardEvent) {
     if (e.key === '+' || e.key === '=') {
       e.preventDefault();
-      zoomByStep(0.15);
+      zoomByStep(0.05);
     } else if (e.key === '-' || e.key === '_') {
       e.preventDefault();
-      zoomByStep(-0.15);
+      zoomByStep(-0.05);
     } else if (e.key === '0') {
       e.preventDefault();
       fitToView();
@@ -502,11 +504,11 @@
       />
     </div>
     <div class="graph-controls">
-      <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
+      <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.05)} title="縮小">
         <Icon name="zoom-out" size={13} />
       </button>
       <span class="zoom-label">{Math.round(zoom * 100)}%</span>
-      <button type="button" class="btn ghost small" onclick={() => zoomByStep(0.15)} title="拡大">
+      <button type="button" class="btn ghost small" onclick={() => zoomByStep(0.05)} title="拡大">
         <Icon name="zoom-in" size={13} />
       </button>
       <button type="button" class="btn ghost small" onclick={fitToView} title="全体を表示">

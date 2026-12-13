@@ -1,11 +1,16 @@
 <script lang="ts">
   // @relation(SPEC-016)
   // @relation(SPEC-018)
+  // @relation(SPEC-019)
+  // @relation(SPEC-020)
   import {
     apiFetch,
     type AIProviderConfig,
+    type AIModelsResponse,
     type AISessionStatus,
     type AITestResponse,
+    type AdminStatus,
+    type AvailableModel,
     type GitHubRepo,
     type HealthInfo,
   } from '../lib/api';
@@ -16,28 +21,39 @@
     health: HealthInfo | null;
     initialTab?: 'github' | 'copilot';
     onClose: () => void;
-    onNotify: (msg: string) => void;
     onRefreshHealth: () => Promise<void>;
-    onSyncNow: () => Promise<void>;
+    onSyncNow?: () => void;
+    onNotify: (msg: string) => void;
   }
 
-  let { health, initialTab = 'github', onClose, onNotify, onRefreshHealth, onSyncNow }: Props = $props();
+  let { health, initialTab = 'github', onClose, onRefreshHealth, onSyncNow, onNotify }: Props = $props();
 
-  let activeModalTab = $state<'github' | 'copilot'>('github');
-  let guideTab = $state<'env' | 'dotenv' | 'yaml'>('env');
+  let activeTab = $state<'github' | 'copilot'>('github');
 
-  // GitHub repos state
+  // Admin RBAC state (SPEC-019 / SPEC-020)
+  let adminStatus = $state<AdminStatus>({
+    configured: false,
+    authenticated: false,
+    local_mode: false,
+    can_manage: false,
+  });
+  let adminTokenInput = $state('');
+  let adminBusy = $state(false);
+
+  // Watched repositories state
   let repos = $state<GitHubRepo[]>([]);
   let loadingRepos = $state(true);
   let savingRepo = $state(false);
-  let refreshing = $state(false);
+  let deletingRepoId = $state<number | null>(null);
+  let rechecking = $state(false);
+
   let owner = $state('');
-  let repoName = $state('');
+  let repo = $state('');
   let defaultBranch = $state('main');
   let localPath = $state('');
 
-  // Two-tier AI session & team config state (SPEC-018)
-  let sessionStatus = $state<AISessionStatus>({
+  // Tier 1: Personal Developer Copilot Session (isolated per browser)
+  let aiSession = $state<AISessionStatus>({
     connected: false,
     effective_scope: 'mock',
     effective_provider: 'mock-copilot-sdk',
@@ -46,16 +62,23 @@
     team_configured: false,
     team_provider: 'mock-copilot-sdk',
   });
-  let personalPat = $state('');
-  let personalModel = $state('gpt-5');
+  type PersonalAuthMethod = 'oauth' | 'local-cli' | 'pat';
+  let personalMethod = $state<PersonalAuthMethod>('pat');
+  let personalToken = $state('');
   let connectingPersonal = $state(false);
   let disconnectingPersonal = $state(false);
 
-  // Admin: team shared default AI config (collapsed by default)
-  let adminExpanded = $state(false);
+  // Dynamically discovered models (fetched ONLY when connected; never hardcoded pre-connection)
+  let availableModels = $state<AvailableModel[]>([]);
+  let loadingModels = $state(false);
+  let modelsError = $state('');
+  let switchingModel = $state(false);
+
+  // Tier 2: Admin Team Shared AI Default (gated by adminStatus.can_manage)
+  let showAdminAI = $state(false);
   let aiConfig = $state<AIProviderConfig>({
     provider: 'mock',
-    model: 'gpt-5',
+    model: '',
     cli_path: '',
     cli_url: '',
     cli_cmd: '',
@@ -68,13 +91,13 @@
   let aiTokenInput = $state('');
   let savingAI = $state(false);
   let testingAI = $state(false);
-  let aiTestResult = $state<AITestResponse | null>(null);
+  let testResult = $state<AITestResponse | null>(null);
 
   $effect(() => {
-    activeModalTab = initialTab;
+    activeTab = initialTab;
   });
 
-  function onModalKeyDown(e: KeyboardEvent) {
+  function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -82,11 +105,22 @@
   }
 
   $effect(() => {
-    loadRepos();
-    loadAIState();
-    window.addEventListener('keydown', onModalKeyDown);
-    return () => window.removeEventListener('keydown', onModalKeyDown);
+    loadAll();
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  async function loadAll() {
+    await Promise.all([loadAdminStatus(), loadRepos(), loadAIState()]);
+  }
+
+  async function loadAdminStatus() {
+    try {
+      adminStatus = await apiFetch<AdminStatus>('/api/admin/status');
+    } catch {
+      // keep default read-only
+    }
+  }
 
   async function loadRepos() {
     loadingRepos = true;
@@ -105,27 +139,87 @@
         apiFetch<AISessionStatus>('/api/ai/session'),
         apiFetch<AIProviderConfig>('/api/ai/config'),
       ]);
-      sessionStatus = sess;
+      aiSession = sess;
       aiConfig = cfg;
-      if (sess.model) {
-        personalModel = sess.model;
+      // Pick the best available default personal connection method
+      if (sess.oauth_available) {
+        personalMethod = 'oauth';
+      } else if (sess.local_cli_detected) {
+        personalMethod = 'local-cli';
+      } else {
+        personalMethod = 'pat';
+      }
+      if (sess.connected || sess.effective_scope !== 'mock') {
+        await loadAvailableModels();
+      } else {
+        availableModels = [];
+        modelsError = '';
       }
     } catch {
-      /* noop */
+      // ignore initial error
     }
   }
 
-  async function registerRepo(e: SubmitEvent) {
+  async function loadAvailableModels() {
+    loadingModels = true;
+    modelsError = '';
+    try {
+      const res = await apiFetch<AIModelsResponse>('/api/ai/models');
+      availableModels = res.models ?? [];
+      modelsError = res.error || res.note || '';
+    } catch (e) {
+      availableModels = [];
+      modelsError = (e as Error).message;
+    } finally {
+      loadingModels = false;
+    }
+  }
+
+  async function loginAdmin(e: SubmitEvent) {
+    e.preventDefault();
+    if (!adminTokenInput.trim()) {
+      onNotify('管理者トークンを入力してください');
+      return;
+    }
+    adminBusy = true;
+    try {
+      adminStatus = await apiFetch<AdminStatus>('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ token: adminTokenInput.trim() }),
+      });
+      adminTokenInput = '';
+      onNotify('管理者として認証しました');
+    } catch (err) {
+      onNotify('管理者認証失敗: ' + (err as Error).message);
+    } finally {
+      adminBusy = false;
+    }
+  }
+
+  async function logoutAdmin() {
+    adminBusy = true;
+    try {
+      adminStatus = await apiFetch<AdminStatus>('/api/admin/logout', { method: 'POST' });
+      showAdminAI = false;
+      onNotify('管理者セッションを終了しました');
+    } catch (err) {
+      onNotify('管理者ログアウト失敗: ' + (err as Error).message);
+    } finally {
+      adminBusy = false;
+    }
+  }
+
+  async function addRepo(e: SubmitEvent) {
     e.preventDefault();
     const o = owner.trim();
-    const r = repoName.trim();
+    const r = repo.trim();
     if (!o || !r) {
       onNotify('owner と repo を両方入力してください');
       return;
     }
     savingRepo = true;
     try {
-      await apiFetch('/api/github/repos', {
+      await apiFetch<GitHubRepo>('/api/github/repos', {
         method: 'POST',
         body: JSON.stringify({
           owner: o,
@@ -135,7 +229,7 @@
         }),
       });
       owner = '';
-      repoName = '';
+      repo = '';
       localPath = '';
       await Promise.all([loadRepos(), onRefreshHealth()]);
       onNotify(`監視リポジトリ ${o}/${r} を登録しました`);
@@ -146,25 +240,37 @@
     }
   }
 
+  async function deleteRepo(gr: GitHubRepo) {
+    deletingRepoId = gr.id;
+    try {
+      await apiFetch(`/api/github/repos/${gr.id}`, { method: 'DELETE' });
+      await Promise.all([loadRepos(), onRefreshHealth()]);
+      onNotify(`監視リポジトリ ${gr.owner}/${gr.repo} を解除しました`);
+    } catch (err) {
+      onNotify('リポジトリ削除失敗: ' + (err as Error).message);
+    } finally {
+      deletingRepoId = null;
+    }
+  }
+
   async function connectPersonalSession(mode: 'pat' | 'local-cli') {
-    if (mode === 'pat' && !personalPat.trim()) {
+    if (mode === 'pat' && !personalToken.trim()) {
       onNotify('個人用 Fine-grained PAT を入力してください');
       return;
     }
     connectingPersonal = true;
-    aiTestResult = null;
+    testResult = null;
     try {
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/connect', {
         method: 'POST',
         body: JSON.stringify({
           mode,
-          token: mode === 'pat' ? personalPat.trim() : '',
-          model: personalModel.trim() || 'gpt-5',
+          token: mode === 'pat' ? personalToken.trim() : '',
         }),
       });
-      sessionStatus = updated;
-      personalPat = '';
-      await onRefreshHealth();
+      aiSession = updated;
+      personalToken = '';
+      await Promise.all([onRefreshHealth(), loadAvailableModels()]);
       onNotify(
         mode === 'local-cli'
           ? 'ローカル Copilot CLI ログインで個人セッションを接続しました'
@@ -177,13 +283,30 @@
     }
   }
 
+  async function changePersonalModel(modelId: string) {
+    if (!modelId) return;
+    switchingModel = true;
+    try {
+      aiSession = await apiFetch<AISessionStatus>('/api/ai/session/model', {
+        method: 'POST',
+        body: JSON.stringify({ model: modelId }),
+      });
+      await onRefreshHealth();
+      onNotify(`個人セッションのモデルを ${modelId} に変更しました`);
+    } catch (err) {
+      onNotify('モデル変更失敗: ' + (err as Error).message);
+    } finally {
+      switchingModel = false;
+    }
+  }
+
   async function disconnectPersonalSession() {
     disconnectingPersonal = true;
-    aiTestResult = null;
+    testResult = null;
     try {
-      sessionStatus = await apiFetch<AISessionStatus>('/api/ai/session/disconnect', {
-        method: 'POST',
-      });
+      aiSession = await apiFetch<AISessionStatus>('/api/ai/session/disconnect', { method: 'POST' });
+      availableModels = [];
+      modelsError = '';
       await onRefreshHealth();
       onNotify('個人 Copilot セッションを解除しました');
     } catch (err) {
@@ -193,10 +316,10 @@
     }
   }
 
-  async function saveTeamAIConfig(e: SubmitEvent) {
+  async function saveTeamAIProviderConfig(e: SubmitEvent) {
     e.preventDefault();
     savingAI = true;
-    aiTestResult = null;
+    testResult = null;
     try {
       const updated = await apiFetch<AIProviderConfig>('/api/ai/config', {
         method: 'POST',
@@ -213,7 +336,7 @@
       aiConfig = updated;
       aiTokenInput = '';
       await Promise.all([loadAIState(), onRefreshHealth()]);
-      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ切り替えました`);
+      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`);
     } catch (err) {
       onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message);
     } finally {
@@ -221,15 +344,15 @@
     }
   }
 
-  async function testAIConnection() {
+  async function runAITest() {
     testingAI = true;
-    aiTestResult = null;
+    testResult = null;
     try {
-      aiTestResult = await apiFetch<AITestResponse>('/api/ai/test', { method: 'POST' });
+      testResult = await apiFetch<AITestResponse>('/api/ai/test', { method: 'POST' });
     } catch (err) {
-      aiTestResult = {
+      testResult = {
         ok: false,
-        provider: sessionStatus.effective_provider,
+        provider: aiSession.effective_provider,
         latency_ms: 0,
         error: (err as Error).message,
       };
@@ -238,54 +361,45 @@
     }
   }
 
-  async function handleRefresh() {
-    refreshing = true;
+  async function handleRecheck() {
+    rechecking = true;
     try {
-      await Promise.all([onRefreshHealth(), loadRepos(), loadAIState()]);
+      await Promise.all([onRefreshHealth(), loadAll()]);
       onNotify('連携状態を再確認しました');
     } finally {
-      refreshing = false;
+      rechecking = false;
     }
   }
 
   let tokenSet = $derived(health?.github_token_set ?? false);
   let repoCount = $derived(health?.github_repo_count ?? repos.length);
-  let ghConfigured = $derived(health?.github_configured ?? false);
-  let reason = $derived(
-    health?.github_reason ||
-      '環境変数 GITHUB_TOKEN（または .env / demi.yaml の github_token）と監視リポジトリを設定すると GitHub PR / CI 状態の自動同期が有効になります。',
-  );
+  let configured = $derived(health?.github_configured ?? false);
 </script>
 
-<div class="gh-backdrop" role="presentation" onclick={onClose}></div>
-<div
-  class="gh-modal"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="gh-setup-title"
->
+<div class="gh-backdrop" onclick={onClose} role="presentation"></div>
+<div class="gh-modal" role="dialog" aria-modal="true" aria-labelledby="gh-setup-title">
   <div class="gh-modal-header">
     <div class="gh-modal-title-wrap">
-      <Icon name={activeModalTab === 'copilot' ? 'cpu' : 'git-branch'} size={17} class="ico-warn" />
+      <Icon name={activeTab === 'copilot' ? 'cpu' : 'git-branch'} size={17} class="ico-warn" />
       <h3 id="gh-setup-title" class="mt-0 mb-0">
-        {activeModalTab === 'copilot' ? GLOSSARY.copilotSdkSetup.label : GLOSSARY.githubSetup.label}
+        {activeTab === 'copilot' ? GLOSSARY.copilotSdkSetup.label : GLOSSARY.githubSetup.label}
       </h3>
       <div class="modal-tabs" role="tablist" aria-label="連携設定カテゴリ">
         <button
           type="button"
           role="tab"
-          aria-selected={activeModalTab === 'github'}
-          class="modal-tab {activeModalTab === 'github' ? 'active' : ''}"
-          onclick={() => (activeModalTab = 'github')}
+          aria-selected={activeTab === 'github'}
+          class="modal-tab {activeTab === 'github' ? 'active' : ''}"
+          onclick={() => (activeTab = 'github')}
         >
           GitHub 連携
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={activeModalTab === 'copilot'}
-          class="modal-tab {activeModalTab === 'copilot' ? 'active' : ''}"
-          onclick={() => (activeModalTab = 'copilot')}
+          aria-selected={activeTab === 'copilot'}
+          class="modal-tab {activeTab === 'copilot' ? 'active' : ''}"
+          onclick={() => (activeTab = 'copilot')}
         >
           GitHub Copilot SDK
         </button>
@@ -298,15 +412,15 @@
   </div>
 
   <div class="gh-modal-body">
-    {#if activeModalTab === 'github'}
-      <!-- Status & reason -->
+    {#if activeTab === 'github'}
+      <!-- Read-only server integration status for all users -->
       <section class="gh-section">
         <div class="gh-status-grid">
           <div class="gh-stat-item">
-            <span class="gh-stat-label">GITHUB_TOKEN</span>
+            <span class="gh-stat-label">サーバー GitHub 認証</span>
             <span class="gh-stat-val {tokenSet ? 'ico-ok' : 'ico-warn'}">
               <Icon name={tokenSet ? 'check-circle' : 'alert-triangle'} size={13} />
-              {tokenSet ? '検出済' : '未検出'}
+              {tokenSet ? '設定済' : '未設定（サーバー管理者設定）'}
             </span>
           </div>
           <div class="gh-stat-item">
@@ -317,69 +431,29 @@
             </span>
           </div>
         </div>
-        {#if !ghConfigured}
-          <div class="gh-banner warn" role="status">
-            <Icon name="alert-triangle" size={14} />
-            <span><strong>未設定の理由:</strong> {reason}</span>
-          </div>
-        {:else}
-          <div class="gh-banner ok" role="status">
+        {#if configured}
+          <div class="gh-banner ok">
             <Icon name="check-circle" size={14} />
-            <span>GitHub PR / CI 状態の自動同期が有効です（ETag Polling）。</span>
+            <span>GitHub PR / CI 自動同期が有効です。</span>
           </div>
         {/if}
       </section>
 
-      <!-- Compact Tabbed Token Setup Guide -->
+      <!-- Watched Repositories (Read-only for regular users; runtime add/delete for admins) -->
       <section class="gh-section">
-        <div class="guide-head">
+        <div class="section-head-row">
           <h4 class="gh-h4">
-            <Icon name="terminal" size={13} class="ico-muted" />
-            認証トークン設定手順（<code>repo</code> / <code>checks:read</code>）
+            <Icon name="folder" size={13} class="ico-muted" />
+            監視リポジトリ一覧
           </h4>
-          <div class="guide-tabs" role="tablist" aria-label="設定方法">
-            <button type="button" class="guide-tab {guideTab === 'env' ? 'active' : ''}" onclick={() => (guideTab = 'env')}>
-              環境変数
-            </button>
-            <button type="button" class="guide-tab {guideTab === 'dotenv' ? 'active' : ''}" onclick={() => (guideTab = 'dotenv')}>
-              .env
-            </button>
-            <button type="button" class="guide-tab {guideTab === 'yaml' ? 'active' : ''}" onclick={() => (guideTab = 'yaml')}>
-              demi.yaml
-            </button>
-          </div>
-        </div>
-        <div class="gh-step">
-          {#if guideTab === 'env'}
-            <pre class="gh-code"># PowerShell: $env:GITHUB_TOKEN = "ghp_xxxxxxxxxxxxxxxxxxxx"
-# bash / zsh: export GITHUB_TOKEN="ghp_xxxxxxxxxxxxxxxxxxxx"</pre>
-          {:else if guideTab === 'dotenv'}
-            <pre class="gh-code"># プロジェクト直下の .env に追記して再起動
-GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx</pre>
+          {#if adminStatus.can_manage}
+            <span class="badge ok" data-testid="admin-mode-badge">
+              {adminStatus.local_mode ? 'ローカル管理者モード' : '管理者認証済'}
+            </span>
           {:else}
-            <pre class="gh-code"># demi.yaml に追記して再起動
-github_token: ghp_xxxxxxxxxxxxxxxxxxxx
-github_poll_interval: 60s</pre>
+            <span class="badge neutral">閲覧専用</span>
           {/if}
         </div>
-      </section>
-
-      <!-- Repository Registration & List (always visible without scrolling) -->
-      <section class="gh-section">
-        <h4 class="gh-h4">
-          <Icon name="folder" size={13} class="ico-muted" />
-          監視リポジトリの登録・一覧（<code>/api/github/repos</code>）
-        </h4>
-        <form class="gh-repo-form" onsubmit={registerRepo}>
-          <input type="text" bind:value={owner} placeholder="owner (例: YUKIKEDA)" aria-label="GitHub オーナー" />
-          <input type="text" bind:value={repoName} placeholder="repo (例: demiurge)" aria-label="GitHub リポジトリ名" />
-          <input type="text" bind:value={defaultBranch} placeholder="main" aria-label="既定ブランチ" />
-          <input type="text" bind:value={localPath} placeholder="ローカルGitパス (任意)" aria-label="ローカルGitパス" />
-          <button type="submit" class="btn small" disabled={savingRepo}>
-            <Icon name="plus" size={13} />
-            {savingRepo ? '登録中...' : 'リポジトリを登録'}
-          </button>
-        </form>
 
         <div class="gh-repo-list">
           {#if loadingRepos}
@@ -387,42 +461,100 @@ github_poll_interval: 60s</pre>
           {:else if repos.length === 0}
             <p class="muted mb-0 mt-0">登録済みの監視リポジトリはまだありません。</p>
           {:else}
-            {#each repos as rp (rp.id)}
-              <div class="gh-repo-row">
+            {#each repos as r (r.id)}
+              <div class="gh-repo-row" data-testid="watched-repo-row">
                 <div class="gh-repo-name">
                   <Icon name="git-branch" size={13} class="ico-muted" />
-                  <code>{rp.owner}/{rp.repo}</code>
-                  <span class="badge neutral">{rp.default_branch}</span>
+                  <code>{r.owner}/{r.repo}</code>
+                  <span class="badge neutral">{r.default_branch}</span>
+                  {#if r.local_path}
+                    <span class="muted gh-local-path">{r.local_path}</span>
+                  {/if}
                 </div>
-                {#if rp.local_path}
-                  <span class="muted gh-local-path">{rp.local_path}</span>
+                {#if adminStatus.can_manage}
+                  <button
+                    type="button"
+                    class="btn ghost small danger-icon-btn"
+                    disabled={deletingRepoId === r.id}
+                    onclick={() => deleteRepo(r)}
+                    title="この監視リポジトリを解除"
+                    aria-label="{r.owner}/{r.repo} を削除"
+                  >
+                    <Icon name="trash" size={12} />
+                    削除
+                  </button>
                 {/if}
               </div>
             {/each}
           {/if}
         </div>
+
+        {#if adminStatus.can_manage}
+          <form class="gh-repo-form" onsubmit={addRepo} data-testid="admin-repo-form">
+            <input type="text" bind:value={owner} placeholder="owner (例: YUKIKEDA)" aria-label="GitHub オーナー" />
+            <input type="text" bind:value={repo} placeholder="repo (例: demiurge)" aria-label="GitHub リポジトリ名" />
+            <input type="text" bind:value={defaultBranch} placeholder="main" aria-label="既定ブランチ" />
+            <input type="text" bind:value={localPath} placeholder="ローカルGitパス (任意)" aria-label="ローカルGitパス" />
+            <button type="submit" class="btn small" disabled={savingRepo}>
+              <Icon name="plus" size={13} />
+              {savingRepo ? '登録中...' : '追加'}
+            </button>
+          </form>
+        {/if}
       </section>
+
+      <!-- Admin Authorization Gate (only shown when token-based admin auth is relevant) -->
+      {#if !adminStatus.can_manage}
+        <section class="gh-section admin-gate-box" data-testid="admin-auth-gate">
+          <div class="section-head-row">
+            <h4 class="gh-h4">
+              <Icon name="shield-check" size={13} class="ico-muted" />
+              管理者操作（リポジトリの追加・削除）
+            </h4>
+          </div>
+          {#if adminStatus.configured}
+            <form class="admin-login-form" onsubmit={loginAdmin}>
+              <input
+                type="password"
+                bind:value={adminTokenInput}
+                placeholder="管理者トークン (DEMI_ADMIN_TOKEN)"
+                aria-label="管理者トークン"
+                autocomplete="off"
+                data-testid="admin-token-input"
+              />
+              <button type="submit" class="btn secondary small" disabled={adminBusy || !adminTokenInput.trim()}>
+                <Icon name="shield-check" size={13} />
+                {adminBusy ? '認証中...' : '管理者として認証'}
+              </button>
+            </form>
+          {:else}
+            <p class="muted scope-note">
+              監視リポジトリの追加・削除はサーバー管理者権限が必要です（サーバー起動時に <code>DEMI_ADMIN_TOKEN</code> を設定すると無停止で管理できます）。
+            </p>
+          {/if}
+        </section>
+      {:else if adminStatus.configured && !adminStatus.local_mode}
+        <div class="admin-session-bar">
+          <span class="muted scope-note">管理者セッションでログイン中です。すべての変更操作は監査ログに記録されます。</span>
+          <button type="button" class="btn ghost small" disabled={adminBusy} onclick={logoutAdmin}>
+            管理者ログアウト
+          </button>
+        </div>
+      {/if}
     {:else}
-      <!-- Tab 2: Two-Tier AI Auth (Personal Copilot Session + Team Shared Default Fallback) -->
+      <!-- Tab 2: 2-Tier AI Authentication (Personal Developer Override + Admin Team Shared Fallback) -->
       <section class="gh-section">
         <div class="gh-status-grid">
           <div class="gh-stat-item">
             <span class="gh-stat-label">利用中の AI スコープ</span>
             <span
-              class="gh-stat-val {sessionStatus.effective_scope === 'personal'
-                ? 'ico-ok'
-                : sessionStatus.effective_scope === 'team'
-                  ? 'ico-blue'
-                  : 'ico-warn'}"
+              class="gh-stat-val {aiSession.effective_scope === 'personal' ? 'ico-ok' : aiSession.effective_scope === 'team' ? 'ico-blue' : 'ico-warn'}"
               data-testid="ai-scope-status"
             >
-              <Icon
-                name={sessionStatus.effective_scope === 'mock' ? 'alert-triangle' : 'check-circle'}
-                size={13}
-              />
-              {#if sessionStatus.effective_scope === 'personal'}
-                個人 Copilot ({sessionStatus.login || '接続中'})
-              {:else if sessionStatus.effective_scope === 'team'}
+              <Icon name={aiSession.effective_scope === 'mock' ? 'alert-triangle' : 'check-circle'} size={13} />
+              {#if aiSession.effective_scope === 'personal'}
+                個人 Copilot ({aiSession.login || '接続中'})
+              {:else if aiSession.effective_scope === 'team'}
                 チーム共通 AI（認証不要）
               {:else}
                 オフライン検証モード
@@ -431,9 +563,7 @@ github_poll_interval: 60s</pre>
           </div>
           <div class="gh-stat-item">
             <span class="gh-stat-label">アクティブプロバイダ</span>
-            <span class="gh-stat-val">
-              <code>{sessionStatus.effective_provider}</code>
-            </span>
+            <span class="gh-stat-val"><code>{aiSession.effective_provider}</code></span>
           </div>
         </div>
         <p class="muted scope-note">
@@ -441,197 +571,292 @@ github_poll_interval: 60s</pre>
         </p>
       </section>
 
-      <!-- Tier 1: Personal Developer Session Auth (isolated per HttpOnly cookie) -->
+      <!-- Tier 1: Personal Developer Copilot Connection (Exclusive Segmented Choice) -->
       <section class="gh-section personal-box">
         <div class="personal-head">
           <h4 class="gh-h4">
             <Icon name="users" size={13} class="ico-muted" />
             個人 GitHub Copilot 接続（開発者向け・このブラウザのみ有効）
           </h4>
-          {#if sessionStatus.connected}
-            <span class="badge ok">接続済 ({sessionStatus.mode})</span>
+          {#if aiSession.connected}
+            <span class="badge ok">接続済 ({aiSession.mode})</span>
           {/if}
         </div>
 
-        {#if sessionStatus.connected}
-          <div class="connected-row">
-            <div class="connected-meta">
-              <span>アカウント: <strong>{sessionStatus.login || 'personal'}</strong></span>
-              <span class="muted">モデル: <code>{sessionStatus.model || 'gpt-5'}</code></span>
+        {#if aiSession.connected}
+          <div class="connected-panel">
+            <div class="connected-row">
+              <div class="connected-meta">
+                <span>アカウント: <strong>{aiSession.login || 'personal'}</strong></span>
+                {#if aiSession.model}
+                  <span class="muted">現在のモデル: <code>{aiSession.model}</code></span>
+                {/if}
+              </div>
+              <div class="ai-actions-row">
+                <button type="button" class="btn secondary small" disabled={testingAI} onclick={runAITest}>
+                  <Icon name={testingAI ? 'loader' : 'play'} size={13} class={testingAI ? 'spin' : ''} />
+                  {testingAI ? '接続テスト中...' : '接続テスト'}
+                </button>
+                <button type="button" class="btn danger small" disabled={disconnectingPersonal} onclick={disconnectPersonalSession}>
+                  <Icon name="x" size={13} />
+                  {disconnectingPersonal ? '解除中...' : '個人接続を解除'}
+                </button>
+              </div>
             </div>
-            <div class="ai-actions-row">
-              <button type="button" class="btn secondary small" onclick={testAIConnection} disabled={testingAI}>
-                <Icon name={testingAI ? 'loader' : 'play'} size={13} class={testingAI ? 'spin' : ''} />
-                {testingAI ? '接続テスト中...' : '接続テスト'}
-              </button>
-              <button
-                type="button"
-                class="btn danger small"
-                onclick={disconnectPersonalSession}
-                disabled={disconnectingPersonal}
-              >
-                <Icon name="x" size={13} />
-                {disconnectingPersonal ? '解除中...' : '個人接続を解除'}
-              </button>
+
+            <!-- Dynamic Model Selector (ONLY after connection, populated from GET /api/ai/models) -->
+            <div class="dynamic-model-row" data-testid="dynamic-model-section">
+              <span class="field-inline-lbl">利用可能モデル</span>
+              {#if loadingModels}
+                <span class="muted scope-note">
+                  <Icon name="loader" size={12} class="spin" />
+                  アカウントの利用可能モデルを取得中...
+                </span>
+              {:else if availableModels.length > 0}
+                <select
+                  aria-label="個人セッションのモデル"
+                  value={aiSession.model || availableModels[0]?.id || ''}
+                  disabled={switchingModel}
+                  onchange={(e) => changePersonalModel((e.currentTarget as HTMLSelectElement).value)}
+                >
+                  {#each availableModels as m (m.id)}
+                    <option value={m.id}>{m.name !== m.id ? `${m.name} (${m.id})` : m.id}</option>
+                  {/each}
+                </select>
+              {:else}
+                <span class="muted scope-note">
+                  {modelsError ? `モデル一覧を取得できませんでした（${modelsError}）` : 'アカウント既定モデルで実行されます'}
+                </span>
+              {/if}
             </div>
           </div>
         {:else}
-          <div class="personal-auth-methods">
-            {#if sessionStatus.oauth_available}
-              <a class="btn small oauth-btn" href="/api/auth/github/login">
-                <Icon name="git-branch" size={13} />
-                GitHub アカウントでサインイン（SSO / OAuth）
-              </a>
-            {/if}
-            {#if sessionStatus.local_cli_detected}
+          <!-- Mutually Exclusive Connection Method Selector -->
+          <div class="method-segmented" role="radiogroup" aria-label="個人 Copilot 接続方式" data-testid="personal-method-tabs">
+            {#if aiSession.oauth_available}
               <button
                 type="button"
-                class="btn secondary small"
-                onclick={() => connectPersonalSession('local-cli')}
-                disabled={connectingPersonal}
+                role="radio"
+                aria-checked={personalMethod === 'oauth'}
+                class="method-seg-btn {personalMethod === 'oauth' ? 'active' : ''}"
+                onclick={() => (personalMethod = 'oauth')}
+              >
+                <Icon name="git-branch" size={13} />
+                GitHub SSO
+              </button>
+            {/if}
+            {#if aiSession.local_cli_detected}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={personalMethod === 'local-cli'}
+                class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
+                onclick={() => (personalMethod = 'local-cli')}
               >
                 <Icon name="terminal" size={13} />
-                ローカル Copilot CLI ログインを使用（入力不要）
+                ローカル Copilot CLI
               </button>
             {/if}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={personalMethod === 'pat'}
+              class="method-seg-btn {personalMethod === 'pat' ? 'active' : ''}"
+              onclick={() => (personalMethod = 'pat')}
+            >
+              <Icon name="shield-check" size={13} />
+              個人 PAT
+            </button>
           </div>
 
-          <form
-            class="personal-pat-form"
-            onsubmit={(e) => {
-              e.preventDefault();
-              connectPersonalSession('pat');
-            }}
-          >
-            <input
-              type="password"
-              bind:value={personalPat}
-              placeholder="個人用 Fine-grained PAT (github_pat_... · Copilot Requests 権限)"
-              aria-label="個人用 GitHub Copilot トークン"
-              autocomplete="off"
-              data-testid="personal-pat-input"
-            />
-            <select bind:value={personalModel} aria-label="個人セッションのモデル">
-              <option value="gpt-5">gpt-5</option>
-              <option value="claude-sonnet-4">claude-sonnet-4</option>
-              <option value="gpt-4.1">gpt-4.1</option>
-            </select>
-            <button type="submit" class="btn small" disabled={connectingPersonal || !personalPat.trim()}>
-              <Icon name="check-circle" size={13} />
-              {connectingPersonal ? '接続中...' : '個人接続'}
-            </button>
-            <button type="button" class="btn secondary small" onclick={testAIConnection} disabled={testingAI}>
-              <Icon name={testingAI ? 'loader' : 'play'} size={13} class={testingAI ? 'spin' : ''} />
-              接続テスト
-            </button>
-          </form>
+          <div class="method-panel">
+            {#if personalMethod === 'oauth' && aiSession.oauth_available}
+              <p class="muted scope-note">
+                GitHub アカウント（SSO / OAuth）でサインインし、あなたの Copilot 枠でこのブラウザセッションを接続します。
+              </p>
+              <div class="ai-actions-row">
+                <a class="btn small oauth-btn" href="/api/auth/github/login">
+                  <Icon name="git-branch" size={13} />
+                  GitHub アカウントでサインイン
+                </a>
+              </div>
+            {:else if personalMethod === 'local-cli' && aiSession.local_cli_detected}
+              <p class="muted scope-note">
+                ローカルにログイン済みの <code>copilot</code> CLI 認証情報をそのまま利用します（トークン入力不要）。
+              </p>
+              <div class="ai-actions-row">
+                <button
+                  type="button"
+                  class="btn small"
+                  disabled={connectingPersonal}
+                  onclick={() => connectPersonalSession('local-cli')}
+                >
+                  <Icon name="check-circle" size={13} />
+                  {connectingPersonal ? '接続中...' : 'ローカル CLI で個人接続'}
+                </button>
+              </div>
+            {:else}
+              <form
+                class="personal-pat-form"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  connectPersonalSession('pat');
+                }}
+              >
+                <input
+                  type="password"
+                  bind:value={personalToken}
+                  placeholder="個人用 Fine-grained PAT (github_pat_... · Copilot Requests 権限)"
+                  aria-label="個人用 GitHub Copilot トークン"
+                  autocomplete="off"
+                  data-testid="personal-pat-input"
+                />
+                <button type="submit" class="btn small" disabled={connectingPersonal || !personalToken.trim()}>
+                  <Icon name="check-circle" size={13} />
+                  {connectingPersonal ? '接続中...' : '個人接続'}
+                </button>
+              </form>
+            {/if}
+            <p class="muted scope-note model-fetch-note">
+              利用可能なモデル一覧は接続後にアカウント権限から自動取得されます。
+            </p>
+          </div>
         {/if}
 
-        {#if aiTestResult}
-          <div class="gh-banner {aiTestResult.ok ? 'ok' : 'warn'}">
-            <Icon name={aiTestResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
-            <span>
-              {#if aiTestResult.ok}
-                <strong>疎通OK</strong> ({aiTestResult.provider} · {aiTestResult.latency_ms}ms)
+        {#if testResult}
+          <div class="gh-banner {testResult.ok ? 'ok' : 'warn'}">
+            <Icon name={testResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
+            <div>
+              {#if testResult.ok}
+                <strong>疎通OK</strong> ({testResult.provider} · {testResult.latency_ms}ms)
               {:else}
-                <strong>接続失敗:</strong> {aiTestResult.error}
+                <strong>接続失敗:</strong> {testResult.error}
               {/if}
-            </span>
+            </div>
           </div>
         {/if}
       </section>
 
-      <!-- Tier 2: Admin-only Team Shared Default AI (collapsed by default) -->
-      <section class="gh-section admin-accordion">
-        <button
-          type="button"
-          class="admin-toggle"
-          aria-expanded={adminExpanded}
-          onclick={() => (adminExpanded = !adminExpanded)}
-          data-testid="admin-ai-toggle"
-        >
-          <span class="admin-toggle-title">
-            <Icon name={adminExpanded ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
-            <Icon name="sliders" size={13} class="ico-muted" />
-            チーム共通 AI・管理者設定（QC・マネジメント含む全員の既定）
-          </span>
-          <span class="badge neutral">{aiConfig.provider}</span>
-        </button>
+      <!-- Tier 2: Admin-Only Team Shared AI Settings -->
+      {#if adminStatus.can_manage}
+        <section class="gh-section admin-accordion">
+          <button
+            type="button"
+            class="admin-toggle"
+            aria-expanded={showAdminAI}
+            data-testid="admin-ai-toggle"
+            onclick={() => (showAdminAI = !showAdminAI)}
+          >
+            <span class="admin-toggle-title">
+              <Icon name={showAdminAI ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
+              <Icon name="sliders" size={13} class="ico-muted" />
+              管理者設定: チーム共通 AI（QC・マネジメント含む全員の既定）
+            </span>
+            <span class="badge neutral">{aiConfig.provider}</span>
+          </button>
 
-        {#if adminExpanded}
-          <form class="admin-body" onsubmit={saveTeamAIConfig}>
-            <div class="ai-grid-2">
-              <label class="field-lbl">
-                <span>チーム共通 AI プロバイダ</span>
-                <select bind:value={aiConfig.provider} aria-label="AI プロバイダ">
-                  <option value="http">OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)</option>
-                  <option value="copilot-sdk">GitHub Copilot SDK (サーバー共通)</option>
-                  <option value="cli">Copilot CLI ラッパーコマンド</option>
-                  <option value="mock">Mock (オフライン検証用)</option>
-                </select>
-              </label>
-              <label class="field-lbl">
-                <span>既定モデル名</span>
-                <input
-                  type="text"
-                  bind:value={aiConfig.model}
-                  placeholder="gpt-5 / claude-sonnet-4"
-                  aria-label="AI モデル名"
-                  disabled={aiConfig.provider === 'mock' || aiConfig.provider === 'cli'}
-                />
-              </label>
-            </div>
-
-            {#if aiConfig.provider === 'copilot-sdk'}
+          {#if showAdminAI}
+            <form class="admin-body" onsubmit={saveTeamAIProviderConfig}>
               <div class="ai-grid-2">
                 <label class="field-lbl">
-                  <span>Copilot CLI パス (任意: 空で自動検出)</span>
-                  <input type="text" bind:value={aiConfig.cli_path} placeholder="例: copilot または /usr/local/bin/copilot" />
+                  <span>チーム共通 AI プロバイダ</span>
+                  <select bind:value={aiConfig.provider} aria-label="AI プロバイダ">
+                    <option value="http">OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)</option>
+                    <option value="copilot-sdk">GitHub Copilot SDK (サーバー共通)</option>
+                    <option value="cli">Copilot CLI ラッパーコマンド</option>
+                    <option value="mock">Mock (オフライン検証用)</option>
+                  </select>
                 </label>
+
                 <label class="field-lbl">
-                  <span>Copilot CLI サーバーURL (任意)</span>
-                  <input type="text" bind:value={aiConfig.cli_url} placeholder="例: http://127.0.0.1:4321" />
+                  <span>既定モデル名（任意）</span>
+                  <input
+                    type="text"
+                    bind:value={aiConfig.model}
+                    placeholder="接続先プロバイダのモデルID"
+                    disabled={aiConfig.provider === 'mock' || aiConfig.provider === 'cli'}
+                    aria-label="AI モデル名"
+                  />
                 </label>
               </div>
-            {:else if aiConfig.provider === 'cli'}
-              <label class="field-lbl">
-                <span>CLI コマンド (<code>COPILOT_CLI_CMD</code>)</span>
-                <input type="text" bind:value={aiConfig.cli_cmd} placeholder="例: gh copilot ..." required />
-              </label>
-            {:else if aiConfig.provider === 'http'}
-              <label class="field-lbl">
-                <span>Chat Completions URL (<code>COPILOT_API_URL</code>)</span>
-                <input type="text" bind:value={aiConfig.api_url} placeholder="https://your-org-llm-proxy/v1/chat/completions" required />
-              </label>
-            {/if}
 
-            {#if aiConfig.provider !== 'mock'}
-              <label class="field-lbl">
-                <span>サーバー共通 API キー / トークン (任意・空欄で既存環境変数を維持)</span>
-                <input type="password" bind:value={aiTokenInput} placeholder="sk-... または ghp_..." autocomplete="off" />
-              </label>
-            {/if}
+              {#if aiConfig.provider === 'copilot-sdk'}
+                <div class="ai-grid-2">
+                  <label class="field-lbl">
+                    <span>Copilot CLI パス (任意: 空で自動検出)</span>
+                    <input type="text" bind:value={aiConfig.cli_path} placeholder="例: copilot または /usr/local/bin/copilot" />
+                  </label>
+                  <label class="field-lbl">
+                    <span>Copilot CLI サーバーURL (任意)</span>
+                    <input type="text" bind:value={aiConfig.cli_url} placeholder="例: http://127.0.0.1:4321" />
+                  </label>
+                </div>
+              {:else if aiConfig.provider === 'cli'}
+                <label class="field-lbl">
+                  <span>CLI コマンド (<code>COPILOT_CLI_CMD</code>)</span>
+                  <input type="text" bind:value={aiConfig.cli_cmd} placeholder="例: gh copilot ..." required />
+                </label>
+              {:else if aiConfig.provider === 'http'}
+                <label class="field-lbl">
+                  <span>Chat Completions URL (<code>COPILOT_API_URL</code>)</span>
+                  <input type="text" bind:value={aiConfig.api_url} placeholder="https://your-org-llm-proxy/v1/chat/completions" required />
+                </label>
+              {/if}
 
-            <div class="ai-actions-row">
-              <button type="submit" class="btn small" disabled={savingAI}>
-                <Icon name="check-circle" size={13} />
-                {savingAI ? '適用中...' : 'チーム共通設定を適用'}
+              {#if aiConfig.provider !== 'mock'}
+                <label class="field-lbl">
+                  <span>サーバー共通 API キー / トークン (任意・空欄で既存環境変数を維持)</span>
+                  <input type="password" bind:value={aiTokenInput} placeholder="sk-... または ghp_..." autocomplete="off" />
+                </label>
+              {/if}
+
+              <div class="ai-actions-row">
+                <button type="submit" class="btn small" disabled={savingAI}>
+                  <Icon name="check-circle" size={13} />
+                  {savingAI ? '適用中...' : 'チーム共通設定を適用'}
+                </button>
+              </div>
+            </form>
+          {/if}
+        </section>
+      {:else}
+        <section class="gh-section admin-gate-box">
+          <div class="section-head-row">
+            <h4 class="gh-h4">
+              <Icon name="server" size={13} class="ico-muted" />
+              チーム共通 AI（サーバー既定）
+            </h4>
+            <span class="badge neutral">{aiSession.team_provider}</span>
+          </div>
+          {#if adminStatus.configured}
+            <form class="admin-login-form" onsubmit={loginAdmin}>
+              <input
+                type="password"
+                bind:value={adminTokenInput}
+                placeholder="管理者トークンでチーム共通設定を解除"
+                aria-label="管理者トークン"
+                autocomplete="off"
+              />
+              <button type="submit" class="btn secondary small" disabled={adminBusy || !adminTokenInput.trim()}>
+                <Icon name="shield-check" size={13} />
+                管理者認証
               </button>
-              <span class="muted env-tip">OAuth SSO: <code>GITHUB_OAUTH_CLIENT_ID</code> / <code>SECRET</code></span>
-            </div>
-          </form>
-        {/if}
-      </section>
+            </form>
+          {:else}
+            <p class="muted scope-note">チーム共通 AI の変更はサーバー管理者権限が必要です。</p>
+          {/if}
+        </section>
+      {/if}
     {/if}
   </div>
 
   <div class="gh-modal-footer">
     <div class="gh-footer-left">
-      <button type="button" class="btn secondary small" onclick={handleRefresh} disabled={refreshing}>
+      <button type="button" class="btn secondary small" onclick={handleRecheck} disabled={rechecking}>
         <Icon name="refresh" size={13} />
-        {refreshing ? '確認中...' : '設定状態を再確認'}
+        {rechecking ? '確認中...' : '設定状態を再確認'}
       </button>
-      {#if activeModalTab === 'github' && ghConfigured}
+      {#if activeTab === 'github' && configured && onSyncNow}
         <button type="button" class="btn small" onclick={onSyncNow}>
           <Icon name="refresh" size={13} />
           今すぐ GitHub 同期
@@ -718,6 +943,13 @@ github_poll_interval: 60s</pre>
     flex-direction: column;
     gap: 8px;
   }
+  .section-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
   .gh-h4 {
     margin: 0;
     font-size: 12.5px;
@@ -750,7 +982,6 @@ github_poll_interval: 60s</pre>
   .gh-stat-label {
     font-size: 11.5px;
     color: var(--muted);
-    font-family: var(--mono);
   }
   .gh-stat-val {
     display: inline-flex;
@@ -786,7 +1017,8 @@ github_poll_interval: 60s</pre>
     border: 1px solid rgba(63, 185, 80, 0.35);
     color: #7ee787;
   }
-  .personal-box {
+  .personal-box,
+  .admin-gate-box {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -799,25 +1031,73 @@ github_poll_interval: 60s</pre>
     gap: 8px;
     flex-wrap: wrap;
   }
-  .personal-auth-methods {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .method-segmented {
+    display: inline-flex;
+    align-self: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 3px;
+    gap: 3px;
     flex-wrap: wrap;
+  }
+  .method-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 5px 11px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .method-seg-btn:hover {
+    color: var(--text);
+  }
+  .method-seg-btn.active {
+    background: var(--panel-2);
+    border-color: var(--amber);
+    color: var(--text);
+  }
+  .method-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 2px;
   }
   .oauth-btn {
     text-decoration: none;
   }
   .personal-pat-form {
     display: grid;
-    grid-template-columns: minmax(0, 1.8fr) minmax(120px, 0.7fr) auto auto;
-    gap: 7px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
     align-items: center;
   }
-  @media (max-width: 680px) {
-    .personal-pat-form {
-      grid-template-columns: 1fr;
-    }
+  .admin-login-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .admin-session-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .model-fetch-note {
+    font-size: 11px;
+  }
+  .connected-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .connected-row {
     display: flex;
@@ -832,6 +1112,23 @@ github_poll_interval: 60s</pre>
     gap: 12px;
     font-size: 12.5px;
     flex-wrap: wrap;
+  }
+  .dynamic-model-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .dynamic-model-row select {
+    max-width: 320px;
+  }
+  .field-inline-lbl {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
   }
   .admin-accordion {
     border: 1px solid var(--border);
@@ -870,46 +1167,6 @@ github_poll_interval: 60s</pre>
     flex-direction: column;
     gap: 10px;
   }
-  .guide-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .guide-tabs {
-    display: inline-flex;
-    gap: 4px;
-  }
-  .guide-tab {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    padding: 2px 8px;
-    border-radius: 5px;
-    font-size: 11px;
-    font-family: var(--mono);
-    cursor: pointer;
-  }
-  .guide-tab.active {
-    border-color: var(--amber);
-    color: var(--text);
-  }
-  .gh-step {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 10px;
-  }
-  .gh-code {
-    margin: 0;
-    font-family: var(--mono);
-    font-size: 11.5px;
-    color: #c9d1d9;
-    white-space: pre-wrap;
-    word-break: break-all;
-    line-height: 1.45;
-  }
   .gh-repo-form {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
@@ -933,7 +1190,7 @@ github_poll_interval: 60s</pre>
     border-radius: 7px;
     padding: 8px 11px;
     font-size: 12px;
-    max-height: 120px;
+    max-height: 150px;
     overflow-y: auto;
   }
   .gh-repo-row {
@@ -947,10 +1204,20 @@ github_poll_interval: 60s</pre>
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
   }
   .gh-local-path {
     font-family: var(--mono);
     font-size: 11px;
+  }
+  .danger-icon-btn {
+    color: #ff7b72;
+    border-color: rgba(248, 81, 73, 0.3);
+  }
+  .danger-icon-btn:hover:not(:disabled) {
+    background: rgba(248, 81, 73, 0.14);
+    border-color: rgba(248, 81, 73, 0.55);
+    color: #ffa198;
   }
   .ai-grid-2 {
     display: grid;
@@ -975,10 +1242,6 @@ github_poll_interval: 60s</pre>
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-  }
-  .env-tip {
-    margin-left: auto;
-    font-size: 11px;
   }
   .gh-modal-footer {
     display: flex;

@@ -739,6 +739,21 @@ func (s *Store) ListGitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
 	return out, rows.Err()
 }
 
+// @relation(SPEC-019)
+// DeleteGitHubRepo removes a watched GitHub repository by ID and returns the deleted record.
+func (s *Store) DeleteGitHubRepo(ctx context.Context, id int64) (GitHubRepo, error) {
+	var gr GitHubRepo
+	err := s.DB.QueryRowContext(ctx, `SELECT id, owner, repo, default_branch, local_path, last_etag, last_polled_at FROM github_repos WHERE id=?`, id).
+		Scan(&gr.ID, &gr.Owner, &gr.Repo, &gr.DefaultBranch, &gr.LocalPath, &gr.LastETag, &gr.LastPolledAt)
+	if err != nil {
+		return GitHubRepo{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM github_repos WHERE id=?`, id); err != nil {
+		return GitHubRepo{}, err
+	}
+	return gr, nil
+}
+
 func (s *Store) GetPullRequestByRepoAndNumber(ctx context.Context, repoID int64, prNumber int) (PullRequest, error) {
 	var pr PullRequest
 	err := s.DB.QueryRowContext(ctx, `

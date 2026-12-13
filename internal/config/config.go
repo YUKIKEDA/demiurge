@@ -25,6 +25,12 @@ type Config struct {
 	SpecsDir        string `yaml:"specs_dir"`
 	RepoRoot        string `yaml:"repo_root"`
 	PollIntervalSec int    `yaml:"poll_interval_sec"`
+	AdminToken      string `yaml:"admin_token"`
+
+	Log struct {
+		Level  string `yaml:"level"`  // debug, info, warn, error
+		Format string `yaml:"format"` // text, json
+	} `yaml:"log"`
 
 	GitHub struct {
 		Token string       `yaml:"token"`
@@ -56,8 +62,10 @@ func Default() Config {
 	c.SpecsDir = "./specs"
 	c.RepoRoot = "."
 	c.PollIntervalSec = 120
+	c.Log.Level = "info"
+	c.Log.Format = "text"
 	c.AI.Provider = "auto"
-	c.AI.Model = "gpt-5"
+	c.AI.Model = ""
 	c.Runner.CopilotAssignee = "copilot-swe-agent"
 	return c
 }
@@ -137,6 +145,15 @@ func applyEnv(cfg *Config) {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			cfg.PollIntervalSec = n
 		}
+	}
+	if v := os.Getenv("DEMI_ADMIN_TOKEN"); v != "" {
+		cfg.AdminToken = v
+	}
+	if v := os.Getenv("DEMI_LOG_LEVEL"); v != "" {
+		cfg.Log.Level = v
+	}
+	if v := os.Getenv("DEMI_LOG_FORMAT"); v != "" {
+		cfg.Log.Format = v
 	}
 	if v := os.Getenv("GITHUB_TOKEN"); v != "" {
 		cfg.GitHub.Token = v

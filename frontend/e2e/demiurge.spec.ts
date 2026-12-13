@@ -367,7 +367,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByRole('tab', { name: '開発・検証視点' })).toHaveCount(0);
     await expect(page.locator('.graph-topbar')).not.toContainText('ドラッグ移動');
     await expect(page.locator('.graph-legend')).toBeVisible();
-    const outerOverflow = await page.locator('main').evaluate((el) => el.scrollHeight - el.clientHeight);
+    const outerOverflow = await page
+      .locator('main')
+      .evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(outerOverflow).toBeLessThanOrEqual(2);
 
     // STORY ノード選択で系譜ハイライト＆右インスペクタ表示
@@ -450,14 +452,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('GITHUB_TOKEN');
-    await expect(dialog).toContainText('.env');
-    await expect(dialog).toContainText('demi.yaml');
+    await expect(dialog).toContainText('サーバー GitHub 認証');
+    await expect(dialog).toContainText('監視リポジトリ一覧');
 
     // モーダル内から監視リポジトリを登録できること
     await dialog.getByLabel('GitHub オーナー').fill('YUKIKEDA');
     await dialog.getByLabel('GitHub リポジトリ名').fill('demiurge');
-    await dialog.getByRole('button', { name: 'リポジトリを登録' }).click();
+    await dialog.getByRole('button', { name: '追加' }).click();
     await expect(dialog.locator('.gh-repo-list')).toContainText('YUKIKEDA/demiurge');
 
     await page.keyboard.press('Escape');
@@ -572,14 +573,15 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await adminToggle.click();
     await expect(adminToggle).toHaveAttribute('aria-expanded', 'false');
 
-    // 接続テストが通ること
-    await dialog.getByRole('button', { name: '接続テスト' }).click();
-    await expect(dialog.getByText(/疎通OK/)).toBeVisible();
+    // 未接続時は固定モデルの select が出ていないこと（接続後に動的取得）
+    await expect(dialog.getByTestId('personal-method-tabs')).toBeVisible();
+    await expect(dialog.getByLabel('個人セッションのモデル')).toHaveCount(0);
 
-    // 個人 PAT セッションを接続 -> 個人スコープ表示 -> 解除で復帰すること
+    // 個人 PAT セッションを接続 -> 個人スコープ表示・動的モデルセクション表示 -> 解除で復帰すること
     await patInput.fill('github_pat_e2e_session_token');
     await dialog.getByRole('button', { name: '個人接続' }).click();
     await expect(dialog.getByTestId('ai-scope-status')).toContainText('個人 Copilot');
+    await expect(dialog.getByTestId('dynamic-model-section')).toBeVisible();
     await dialog.getByRole('button', { name: '個人接続を解除' }).click();
     await expect(dialog.getByTestId('ai-scope-status')).toContainText('オフライン検証モード');
 
@@ -589,10 +591,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 3. サイドバーの AI プロバイダー表示クリックで直接 Copilot SDK タブが開くこと
     await page.getByTestId('sidebar-copilot-btn').click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByRole('dialog').getByRole('tab', { name: /GitHub Copilot SDK/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(
+      page.getByRole('dialog').getByRole('tab', { name: /GitHub Copilot SDK/ }),
+    ).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
 
     // 4. グローバル AI アシスタントパネルの開閉・質問送信・文脈付き応答
@@ -607,7 +608,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // パネル表示中でも横はみ出し・外側縦スクロールが発生しないこと
     const dockedMetrics = await page.evaluate(() => ({
       docHOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      mainVOverflow: (document.querySelector('main')?.scrollHeight ?? 0) - (document.querySelector('main')?.clientHeight ?? 0),
+      mainVOverflow:
+        (document.querySelector('main')?.scrollHeight ?? 0) -
+        (document.querySelector('main')?.clientHeight ?? 0),
     }));
     expect(dockedMetrics.docHOverflow).toBeLessThanOrEqual(1);
     expect(dockedMetrics.mainVOverflow).toBeLessThanOrEqual(2);
@@ -615,6 +618,80 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 閉じるボタンでパネルが閉じること
     await chatPanel.getByRole('button', { name: 'AI アシスタントを閉じる' }).click();
     await expect(chatPanel).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('SPEC-020: 細粒度ズーム・ダークスクロールバー・列幅リサイズ・STORYリスト・仕様階層ツリー・役割分離モーダル', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('.kpi-strip')).toBeVisible();
+
+    // 1. ダークテーマ用 color-scheme が :root に設定されていること
+    const colorScheme = await page.evaluate(
+      () => getComputedStyle(document.documentElement).colorScheme,
+    );
+    expect(colorScheme).toContain('dark');
+
+    // 2. グラフ拡大ボタン1回あたりの倍率増加が 5〜8% 程度の細粒度であること（25%飛びしないこと）
+    const zoomLabel = page.locator('.zoom-label');
+    await expect(zoomLabel).toBeVisible();
+    const beforeZoom = Number.parseInt((await zoomLabel.textContent()) || '0', 10);
+    await page.locator('button[title="拡大"]').click();
+    const afterZoom = Number.parseInt((await zoomLabel.textContent()) || '0', 10);
+    expect(afterZoom - beforeZoom).toBeGreaterThanOrEqual(4);
+    expect(afterZoom - beforeZoom).toBeLessThanOrEqual(8);
+
+    // 3. 品質ダッシュボードの「リスト」ビューに STORY 階層が表示されること
+    await page.getByRole('button', { name: 'リスト' }).click();
+    await expect(page.getByTestId('assurance-list-view')).toBeVisible();
+    await expect(page.getByTestId('story-group-STORY-001')).toBeVisible();
+
+    // 4. 「仕様一覧」タブの既定表示が STORY -> REQ -> SPEC 階層ツリーであること
+    await page.getByRole('button', { name: '仕様一覧' }).click();
+    const tree = page.getByTestId('specs-hierarchy-tree');
+    await expect(tree).toBeVisible();
+    await expect(tree.getByTestId('tree-story-STORY-001')).toBeVisible();
+    await expect(tree).toContainText('REQ-001');
+    await expect(tree).toContainText('SPEC-001');
+
+    // 5. 「関連マトリクス」タブの列ヘッダー境界ドラッグで列幅を可変できること
+    await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
+    const resizer = page.getByTestId('col-resizer-spec');
+    await expect(resizer).toBeVisible();
+    const specTh = page.locator('th.sticky-col').first();
+    const wBefore = (await specTh.boundingBox())?.width ?? 0;
+    const rBox = await resizer.boundingBox();
+    expect(rBox).not.toBeNull();
+    if (rBox) {
+      await page.mouse.move(rBox.x + rBox.width / 2, rBox.y + rBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(rBox.x + rBox.width / 2 + 120, rBox.y + rBox.height / 2, { steps: 5 });
+      await page.mouse.up();
+    }
+    const wAfter = (await specTh.boundingBox())?.width ?? 0;
+    expect(wAfter).toBeGreaterThan(wBefore + 60);
+
+    // 6. GitHub連携モーダルに一般ユーザー向けの環境変数手順書がなく、ローカル管理者モードでリポジトリ追加・削除が即時できること
+    await page
+      .locator('aside.sidebar')
+      .getByRole('button', { name: /GitHub 連携を設定/ })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('$env:GITHUB_TOKEN')).toHaveCount(0);
+    await expect(dialog.getByTestId('admin-repo-form')).toBeVisible();
+    await dialog.getByLabel('GitHub オーナー').fill('e2e-org');
+    await dialog.getByLabel('GitHub リポジトリ名').fill('e2e-repo');
+    await dialog.getByRole('button', { name: '追加' }).click();
+    await expect(dialog.getByText('e2e-org/e2e-repo')).toBeVisible();
+    await dialog.getByRole('button', { name: 'e2e-org/e2e-repo を削除' }).click();
+    await expect(dialog.getByText('e2e-org/e2e-repo')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     expect(errors).toEqual([]);
   });
