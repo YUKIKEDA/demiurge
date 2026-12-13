@@ -35,6 +35,7 @@ type Server struct {
 	aiMu        sync.RWMutex
 	aiSessions  *ai.SessionStore
 	aiToken     string
+	VerifyAI    func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
 
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {

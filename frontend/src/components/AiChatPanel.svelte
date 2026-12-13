@@ -123,10 +123,15 @@
         type="button"
         class="provider-pill {health?.ai_configured ? 'live' : 'mock'}"
         onclick={onOpenCopilotSettings}
-        title="GitHub Copilot SDK の設定・切替を開く"
+        title={health?.ai_scope === 'personal'
+          ? `個人 Copilot (${health.ai_login || '接続済'}) — クリックして設定を開く`
+          : health?.ai_scope === 'team'
+            ? `チーム共通 AI (${health.ai_provider}) — クリックして設定を開く`
+            : `${health?.ai_provider || 'mock-copilot-sdk'} — クリックして設定を開く`}
+        data-testid="ai-chat-provider-pill"
       >
-        <Icon name="cpu" size={12} />
-        <span>
+        <Icon name="cpu" size={12} class="pill-ico" />
+        <span class="provider-pill-text">
           {health?.ai_scope === 'personal'
             ? `個人 (${health.ai_login || 'Copilot'})`
             : health?.ai_scope === 'team'
@@ -276,12 +281,16 @@
     font-weight: 700;
     font-size: 13.5px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
   .ai-dock-actions {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
     min-width: 0;
+    flex: 1;
+    overflow: hidden;
   }
   .provider-pill {
     display: inline-flex;
@@ -295,10 +304,18 @@
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
-    max-width: 150px;
+    min-width: 0;
+    max-width: 128px;
+    overflow: hidden;
+  }
+  .provider-pill :global(.pill-ico) {
+    flex-shrink: 0;
+  }
+  .provider-pill-text {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
   .provider-pill.live {
     border-color: rgba(63, 185, 80, 0.45);
@@ -312,6 +329,7 @@
   }
   .icon-only {
     padding: 4px 6px;
+    flex-shrink: 0;
   }
   .ai-context-strip {
     display: flex;

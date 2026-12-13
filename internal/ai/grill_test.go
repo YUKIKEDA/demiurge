@@ -76,13 +76,13 @@ func TestGrillEndToEndApprovalNumbering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApproveDraft: %v", err)
 	}
-	if app.TempToKey["T1"] != "REQ-001" || app.TempToKey["T2"] != "SPEC-001" {
+	if app.TempToKey["T1"] != "STORY-001" || app.TempToKey["T2"] != "REQ-001" || app.TempToKey["T3"] != "SPEC-001" {
 		t.Fatalf("unexpected key mapping: %+v", app.TempToKey)
 	}
 
-	// トレースで REQ-001 -> SPEC-001 が繋がっていること
-	traced, err := st.TraceDown(ctx, "REQ-001")
-	if err != nil || len(traced) != 2 {
-		t.Fatalf("expected traced length 2, got %d (err=%v)", len(traced), err)
+	// トレースで STORY-001 -> REQ-001 -> SPEC-001 が繋がっていること
+	traced, err := st.TraceDown(ctx, "STORY-001")
+	if err != nil || len(traced) != 3 {
+		t.Fatalf("expected traced length 3 (STORY->REQ->SPEC), got %d (err=%v)", len(traced), err)
 	}
 }

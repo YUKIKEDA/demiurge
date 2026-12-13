@@ -23,7 +23,7 @@ terms:
     category: navigation
     help: "要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。"
   - id: nav_intake
-    preferred: 仕様作成（AI対話）
+    preferred: 要件・仕様作成
     deprecated:
       - Intake & AI Grill
       - AI Grill

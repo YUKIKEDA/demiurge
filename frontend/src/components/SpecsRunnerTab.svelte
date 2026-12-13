@@ -22,11 +22,12 @@
     initialComponent?: string;
     initialKey?: string;
     onSelectItem?: (key: string) => void;
+    onCreateNew?: () => void;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
   }
 
-  let { initialComponent = '', initialKey = '', onSelectItem, onNotify, onOpenLog }: Props = $props();
+  let { initialComponent = '', initialKey = '', onSelectItem, onCreateNew, onNotify, onOpenLog }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
 
@@ -75,18 +76,8 @@
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
 
-  let showNewForm = $state(false);
-  let newType = $state<'story' | 'req' | 'spec' | 'adr' | 'task'>('spec');
-  let newComponent = $state('');
-  let newStatus = $state('approved');
-  let newTitle = $state('');
-  let newBody = $state('');
-  let newLintPreview = $state<EARSSpecLint | null>(null);
-
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
-  let newLintTimer: number | undefined;
-  let newLintSeq = 0;
 
   $effect(() => {
     filterComponent = initialComponent;
@@ -104,7 +95,6 @@
     }
     return () => {
       clearTimeout(editLintTimer);
-      clearTimeout(newLintTimer);
     };
   });
 
@@ -197,31 +187,7 @@
     }, 220);
   }
 
-  function scheduleNewLint() {
-    if (newType !== 'spec' || !newBody.trim()) {
-      newLintPreview = null;
-      return;
-    }
-    clearTimeout(newLintTimer);
-    const seq = ++newLintSeq;
-    const body = newBody;
-    newLintTimer = window.setTimeout(async () => {
-      try {
-        const res = await apiFetch<EARSSpecLint>('/api/ears/lint', {
-          method: 'POST',
-          body: JSON.stringify({ spec_key: 'SPEC-NEW', body_md: body }),
-        });
-        if (seq === newLintSeq) newLintPreview = res;
-      } catch {
-        /* noop */
-      }
-    }, 220);
-  }
 
-  function insertTemplateForNew() {
-    newBody = newBody.trim() ? `${newBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
-    scheduleNewLint();
-  }
 
   function insertTemplateForEdit() {
     editBody = editBody.trim() ? `${editBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
@@ -264,30 +230,7 @@
     }
   }
 
-  async function createNewItem() {
-    if (!newTitle.trim()) return onNotify('タイトルを入力してください');
-    try {
-      const created = await apiFetch<Item>('/api/items', {
-        method: 'POST',
-        body: JSON.stringify({
-          item_type: newType,
-          component: newComponent.trim(),
-          status: newStatus,
-          title: newTitle.trim(),
-          body_md: newBody,
-        }),
-      });
-      showNewForm = false;
-      newTitle = '';
-      newBody = '';
-      newLintPreview = null;
-      onNotify(`${created.key} を作成しました`);
-      await Promise.all([loadItems(), loadTree()]);
-      await selectItem(created.key);
-    } catch (e) {
-      onNotify('作成エラー: ' + (e as Error).message);
-    }
-  }
+
 
   async function startRunner(mode: 'local' | 'github') {
     if (!selectedItem) return;
@@ -323,9 +266,9 @@
       {GLOSSARY.navSpecs.label}
       <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
     </h2>
-    <button class="btn" onclick={() => (showNewForm = !showNewForm)}>
+    <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
       <Icon name="plus" size={14} />
-      新規アイテム
+      新規作成
     </button>
   </div>
 
@@ -365,55 +308,6 @@
       検索
     </button>
   </div>
-
-  {#if showNewForm}
-    <div class="card new-form-card">
-      <div class="item-row-top">
-        <h3 class="mt-0 mb-0">新規アイテム作成</h3>
-        {#if newType === 'spec'}
-          <button class="btn ghost small" onclick={insertTemplateForNew}>
-            <Icon name="file-plus" size={13} />
-            受け入れ条件テンプレート挿入
-          </button>
-        {/if}
-      </div>
-      <div class="grid-3 mt-8">
-        <select bind:value={newType} onchange={scheduleNewLint}>
-          <option value="story">story</option>
-          <option value="req">req</option>
-          <option value="spec">spec</option>
-          <option value="adr">adr</option>
-          <option value="task">task</option>
-        </select>
-        <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: verify)" />
-        <select bind:value={newStatus}>
-          <option value="draft">draft</option>
-          <option value="approved">approved</option>
-        </select>
-      </div>
-      <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
-      <div class={newType === 'spec' && newLintPreview ? 'md-split mt-8' : 'mt-8'}>
-        <textarea
-          bind:value={newBody}
-          oninput={scheduleNewLint}
-          style="min-height:140px;"
-          placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
-        ></textarea>
-        {#if newType === 'spec' && newLintPreview}
-          <div class="lint-pane">
-            <EarsCardList lint={newLintPreview} compact={true} />
-          </div>
-        {/if}
-      </div>
-      <div class="row-actions">
-        <button class="btn" onclick={createNewItem}>
-          <Icon name="check-circle" size={14} />
-          保存（自動採番）
-        </button>
-        <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
-      </div>
-    </div>
-  {/if}
 
   <div class="split-layout">
     <div class="list-pane">
@@ -830,12 +724,6 @@
     .filter-bar .search-wrap {
       grid-column: 1 / -1;
     }
-  }
-  .new-form-card {
-    flex-shrink: 0;
-    max-height: 46vh;
-    overflow-y: auto;
-    margin-bottom: 10px;
   }
   .split-layout {
     display: grid;

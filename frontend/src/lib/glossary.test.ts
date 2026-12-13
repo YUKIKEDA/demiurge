@@ -6,7 +6,7 @@ describe('Ubiquitous Language glossary (SPEC-011)', () => {
     expect(GLOSSARY.navAssurance.label).toBe('品質ダッシュボード');
     expect(GLOSSARY.navSpecs.label).toBe('仕様一覧');
     expect(GLOSSARY.navMatrix.label).toBe('関連マトリクス');
-    expect(GLOSSARY.navIntake.label).toBe('仕様作成（AI対話）');
+    expect(GLOSSARY.navIntake.label).toBe('要件・仕様作成');
     expect(GLOSSARY.navStats.label).toBe('カバレッジ分析');
     expect(GLOSSARY.productCharter.label).toBe('プロダクト方針');
     expect(GLOSSARY.rerunTests.label).toBe('テストを再実行');

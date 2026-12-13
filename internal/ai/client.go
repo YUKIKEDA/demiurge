@@ -211,20 +211,27 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 	case strings.Contains(systemPrompt, "PHASE:TRIAGE"):
 		title := extractFirstLine(userPrompt, 36)
 		resp := TriageOutput{
-			SuggestedType: "spec",
+			SuggestedType: "story",
 			Component:     inferComponent(userPrompt),
-			Summary:       fmt.Sprintf("入力内容「%s」を分析しました。要件(req)と外部仕様(spec)に分割可能です。", title),
+			Summary:       fmt.Sprintf("入力内容「%s」を分析しました。まずユーザー価値軸（User Story）を確定し、それに紐づく要件(REQ)・外部仕様(SPEC)へ展開します。", title),
 			Conflicts:     []ConflictHint{},
 			Questions: []GrillQuestion{
 				{
 					ID:          "Q1",
+					Category:    "価値軸 / User Story",
+					Question:    "この要望で誰のどんな価値（User Story）を実現しますか？",
+					Options:     []string{"新規 User Story を起票し、価値軸→要件→仕様の3層で一貫登録する", "既存 User Story の配下に要件・仕様を追加する", "既存仕様の異常系・権限境界のみを拡張する"},
+					Recommended: "新規 User Story を起票し、価値軸→要件→仕様の3層で一貫登録する",
+				},
+				{
+					ID:          "Q2",
 					Category:    "異常系・エラー処理",
 					Question:    "タイムアウトや処理失敗時のリトライ上限・終了動作はどのように定義しますか？",
 					Options:     []string{"最大3回リトライし、失敗時はエラー終了（終了コード1）", "リトライせず即座にフォールバック値を使用", "指数バックオフで最大5回リトライして警告ログ出力"},
 					Recommended: "最大3回リトライし、失敗時はエラー終了（終了コード1）",
 				},
 				{
-					ID:          "Q2",
+					ID:          "Q3",
 					Category:    "権限・セキュリティ",
 					Question:    "この設定や操作の変更権限はどのロールに限定しますか？",
 					Options:     []string{"管理者ロールのみ変更可能（一般ユーザーは閲覧のみ）", "全ログインユーザーが変更可能", "ローカル設定ファイル経由のみ許可"},
@@ -269,6 +276,14 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 			Items: []DraftItem{
 				{
 					TempID:    "T1",
+					ItemType:  "story",
+					Title:     topic + "を安全かつ確実に運用できる",
+					Component: comp,
+					Priority:  2,
+					BodyMD:    fmt.Sprintf("## ユーザーストーリー\n- **対象ユーザー:** 開発者・運用管理者\n- **達成したいこと:** %s\n- **提供価値:** 異常系や権限境界の曖昧さを排除し、安心して運用できる品質を担保する", topic),
+				},
+				{
+					TempID:    "T2",
 					ItemType:  "req",
 					Title:     topic + "の業務要件",
 					Component: comp,
@@ -276,7 +291,7 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 					BodyMD:    fmt.Sprintf("## 背景・目的\n%s\n\n## 対象範囲\n- コンポーネント: %s\n- 異常系のリトライ・権限境界を明確化する", topic, comp),
 				},
 				{
-					TempID:    "T2",
+					TempID:    "T3",
 					ItemType:  "spec",
 					Title:     topic + "（外部仕様・AC）",
 					Component: comp,
@@ -287,7 +302,7 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 						"### AC-3 (State-driven)\n- **事前条件:** 管理者以外のユーザーが変更操作を要求している状態\n- **対象:** 設定サービス\n- **事後条件:** HTTP 403で拒否する",
 				},
 				{
-					TempID:    "T3",
+					TempID:    "T4",
 					ItemType:  "adr",
 					Title:     "リトライ方針とエラー終了コードの決定",
 					Component: comp,
@@ -297,7 +312,8 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 			},
 			Links: []DraftLink{
 				{FromTempID: "T2", ToRef: "T1", LinkType: "derives_from"},
-				{FromTempID: "T2", ToRef: "T3", LinkType: "decided_by"},
+				{FromTempID: "T3", ToRef: "T2", LinkType: "derives_from"},
+				{FromTempID: "T3", ToRef: "T4", LinkType: "decided_by"},
 			},
 		}
 		b, _ := json.Marshal(resp)

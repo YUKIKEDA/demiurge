@@ -27,6 +27,15 @@ type Config struct {
 	PollIntervalSec int    `yaml:"poll_interval_sec"`
 	AdminToken      string `yaml:"admin_token"`
 
+	Auth struct {
+		ProxyEnabled      bool     `yaml:"proxy_enabled"`
+		UserHeader        string   `yaml:"user_header"`
+		GroupsHeader      string   `yaml:"groups_header"`
+		AdminUsers        []string `yaml:"admin_users"`
+		AdminGroups       []string `yaml:"admin_groups"`
+		TrustedProxyCIDRs []string `yaml:"trusted_proxy_cidrs"`
+	} `yaml:"auth"`
+
 	Log struct {
 		Level  string `yaml:"level"`  // debug, info, warn, error
 		Format string `yaml:"format"` // text, json
@@ -62,6 +71,9 @@ func Default() Config {
 	c.SpecsDir = "./specs"
 	c.RepoRoot = "."
 	c.PollIntervalSec = 120
+	c.Auth.UserHeader = "X-Forwarded-User"
+	c.Auth.GroupsHeader = "X-Forwarded-Groups"
+	c.Auth.TrustedProxyCIDRs = []string{"127.0.0.1/32", "::1/128"}
 	c.Log.Level = "info"
 	c.Log.Format = "text"
 	c.AI.Provider = "auto"
@@ -128,6 +140,17 @@ func Load(yamlPath, envPath string) (Config, error) {
 	return cfg, nil
 }
 
+func splitCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func applyEnv(cfg *Config) {
 	if v := os.Getenv("DEMI_ADDR"); v != "" {
 		cfg.Addr = v
@@ -148,6 +171,24 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("DEMI_ADMIN_TOKEN"); v != "" {
 		cfg.AdminToken = v
+	}
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("DEMI_AUTH_PROXY_ENABLED"))); v == "1" || v == "true" {
+		cfg.Auth.ProxyEnabled = true
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AUTH_PROXY_USER_HEADER")); v != "" {
+		cfg.Auth.UserHeader = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AUTH_PROXY_GROUPS_HEADER")); v != "" {
+		cfg.Auth.GroupsHeader = v
+	}
+	if v := os.Getenv("DEMI_ADMIN_USERS"); v != "" {
+		cfg.Auth.AdminUsers = splitCSV(v)
+	}
+	if v := os.Getenv("DEMI_ADMIN_GROUPS"); v != "" {
+		cfg.Auth.AdminGroups = splitCSV(v)
+	}
+	if v := os.Getenv("DEMI_AUTH_PROXY_TRUSTED_CIDRS"); v != "" {
+		cfg.Auth.TrustedProxyCIDRs = splitCSV(v)
 	}
 	if v := os.Getenv("DEMI_LOG_LEVEL"); v != "" {
 		cfg.Log.Level = v
@@ -179,13 +220,13 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("COPILOT_CLI_CMD"); v != "" {
 		cfg.AI.CLICmd = v
 	}
-	if v := os.Getenv("COPILOT_AGENT_CMD"); v != "" {
+	if v := os.Getenv("DEMI_AGENT_CMD"); v != "" {
 		cfg.Runner.AgentCmd = v
 	}
 	if v := os.Getenv("DEMI_TEST_CMD"); v != "" {
 		cfg.Runner.TestCmd = v
 	}
-	if v := os.Getenv("COPILOT_CODING_AGENT_USER"); v != "" {
+	if v := os.Getenv("COPILOT_ASSIGNEE"); v != "" {
 		cfg.Runner.CopilotAssignee = v
 	}
 }

@@ -28,7 +28,7 @@ export const GLOSSARY = {
     help: '要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。',
   },
   navIntake: {
-    label: '仕様作成（AI対話）',
+    label: '要件・仕様作成',
     help: '要望や議事録を入力し、既存仕様との重複・矛盾を確認しながらAIとの対話で仕様ドラフトを作成する画面です。',
   },
   navStats: {

@@ -26,7 +26,7 @@ type ConflictHint struct {
 
 // TriageOutput はPhase 1 (Triage) の構造化出力
 type TriageOutput struct {
-	SuggestedType string          `json:"suggested_type"` // req, spec, task
+	SuggestedType string          `json:"suggested_type"` // story, req, spec, task
 	Component     string          `json:"component"`
 	Summary       string          `json:"summary"`
 	Conflicts     []ConflictHint  `json:"conflicts"`
@@ -43,7 +43,7 @@ type GrillTurnOutput struct {
 // DraftItem はPhase 3 (Drafting) でAIが生成する一時ID付きアイテム案
 type DraftItem struct {
 	TempID    string `json:"temp_id"`   // 例: T1, T2
-	ItemType  string `json:"item_type"` // req, spec, adr, task
+	ItemType  string `json:"item_type"` // story, req, spec, adr, task
 	Title     string `json:"title"`
 	Component string `json:"component"`
 	Priority  int    `json:"priority"`
@@ -116,18 +116,28 @@ func (g *GrillEngine) StartTriage(ctx context.Context, rawInput, startedBy strin
 		similar = []db.Item{}
 	}
 
+	stories, _ := g.Store.ListItems(ctx, "story", "", "")
+	var storyCtx strings.Builder
+	for _, st := range stories {
+		fmt.Fprintf(&storyCtx, "- [%s] (%s) %s\n", st.Key, st.Component, st.Title)
+	}
+
 	var simCtx strings.Builder
 	for _, it := range similar {
 		fmt.Fprintf(&simCtx, "- [%s] (%s/%s) %s\n", it.Key, it.ItemType, it.Status, it.Title)
 	}
 
 	sysPrompt := `You are Demiurge AI ALM Triage assistant. [PHASE:TRIAGE]
-Analyze the raw requirement/meeting notes and compare against existing items.
+Follow Demiurge's value-first 6-layer assurance hierarchy: Product Goal -> User Story (value axis) -> Requirement (REQ) -> EARS Specification (SPEC).
+CRITICAL RULE: Always establish the VALUE AXIS (User Story: who benefits, what outcome they achieve, and whether this aligns with an existing STORY-xxx or requires a new User Story) BEFORE drilling into requirements or specs.
+1. Compare RAW_INPUT against EXISTING_USER_STORIES and EXISTING_SIMILAR_ITEMS.
+2. Unless the user already explicitly specified the target User Story and user value, make Q1 have category "価値軸 / User Story" asking which existing STORY-xxx this belongs to or whether to create a new User Story.
+3. Follow with at most 2 high-leverage questions on scope, error handling, or authorization boundaries.
 Output ONLY a valid JSON object matching:
-{"suggested_type":"req|spec|task","component":"string","summary":"string","conflicts":[{"existing_key":"SPEC-001","reason":"string"}],"questions":[{"id":"Q1","category":"string","question":"string","options":["opt1","opt2"],"recommended":"opt1"}]}
-Limit to at most 3 high-leverage clarifying questions with concrete recommended options.`
+{"suggested_type":"story|req|spec|task","component":"string","summary":"string","conflicts":[{"existing_key":"SPEC-001","reason":"string"}],"questions":[{"id":"Q1","category":"string","question":"string","options":["opt1","opt2"],"recommended":"opt1"}]}
+Limit to at most 3 questions with concrete recommended options.`
 
-	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nEXISTING_SIMILAR_ITEMS:\n%s", rawInput, simCtx.String())
+	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nEXISTING_USER_STORIES:\n%s\nEXISTING_SIMILAR_ITEMS:\n%s", rawInput, storyCtx.String(), simCtx.String())
 
 	out, err := CompleteJSON[TriageOutput](ctx, g.Client, sysPrompt, userPrompt, g.MaxRetries)
 	if err != nil {
@@ -201,7 +211,8 @@ func (g *GrillEngine) AnswerGrill(ctx context.Context, sessionID, answer, author
 	}
 
 	sysPrompt := `You are Demiurge AI Grill facilitator. [PHASE:GRILL]
-Review the Q&A transcript. Ask up to 3 follow-up multiple-choice questions with recommended options, OR set ready_to_draft=true if enough detail exists or FORCE_FINISH is true.
+Ensure the value axis (User Story: target persona, user goal, and business/user value) is locked in first, then clarify concrete requirement boundaries and testable EARS acceptance criteria (normal, error, and authorization cases).
+Review the Q&A transcript. Ask up to 3 follow-up multiple-choice questions with recommended options, OR set ready_to_draft=true once the value axis (story) and core spec boundaries are clear or FORCE_FINISH is true.
 Output ONLY JSON:
 {"summary":"string","ready_to_draft":true|false,"questions":[{"id":"Q1","category":"string","question":"string","options":["..."],"recommended":"..."}]}`
 
@@ -256,16 +267,23 @@ func (g *GrillEngine) GenerateDraft(ctx context.Context, sessionID string) (Draf
 		fmt.Fprintf(&history, "[%s/%s]: %s\n", m.Role, m.Author, m.Content)
 	}
 
-	sysPrompt := `You are Demiurge Specification Drafter. [PHASE:DRAFT]
-Convert the grill transcript into shallow 2-layer ALM artifacts (req -> spec, optional adr/task).
-Rules:
-1. Assign ONLY temporary IDs (T1, T2, T3...). Never assign formal keys like SPEC-001.
-2. Every spec body_md MUST write acceptance criteria (AC-1, AC-2...) in EARS notation.
-3. Link specs to req via "derives_from", and specs to adr via "decided_by".
-Output ONLY JSON:
-{"items":[{"temp_id":"T1","item_type":"req|spec|adr|task","title":"string","component":"string","priority":2,"body_md":"markdown"}],"links":[{"from_temp_id":"T2","to_ref":"T1","link_type":"derives_from|decided_by|relates_to|conflicts_with"}]}`
+	stories, _ := g.Store.ListItems(ctx, "story", "", "")
+	var storyCtx strings.Builder
+	for _, st := range stories {
+		fmt.Fprintf(&storyCtx, "- [%s] (%s) %s\n", st.Key, st.Component, st.Title)
+	}
 
-	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nTRANSCRIPT:\n%s", sess.RawInput, history.String())
+	sysPrompt := `You are Demiurge Specification Drafter. [PHASE:DRAFT]
+Convert the grill transcript into a value-anchored 3-layer ALM chain: User Story (story) -> Requirement (req) -> EARS Specification (spec), plus optional adr.
+Rules:
+1. Assign ONLY temporary IDs (T1, T2, T3...). Never invent formal keys like SPEC-999; you MAY reference existing STORY-xxx keys in links[].to_ref when linking to an existing User Story.
+2. Anchor EVERY requirement to a User Story: either draft a new "story" item (defining 対象ユーザー / 達成したいこと / 提供価値) and link req -> story via "derives_from", OR link req -> an existing STORY-xxx key from EXISTING_USER_STORIES via "derives_from".
+3. Every spec body_md MUST write testable acceptance criteria (AC-1, AC-2...) in strict EARS notation (事前条件 / 対象 / 事後条件).
+4. Link spec -> req via "derives_from", and spec -> adr via "decided_by".
+Output ONLY JSON:
+{"items":[{"temp_id":"T1","item_type":"story|req|spec|adr|task","title":"string","component":"string","priority":2,"body_md":"markdown"}],"links":[{"from_temp_id":"T2","to_ref":"T1","link_type":"derives_from|decided_by|relates_to|conflicts_with"}]}`
+
+	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nEXISTING_USER_STORIES:\n%s\nTRANSCRIPT:\n%s", sess.RawInput, storyCtx.String(), history.String())
 
 	draft, err := CompleteJSON[DraftOutput](ctx, g.Client, sysPrompt, userPrompt, g.MaxRetries)
 	if err != nil {

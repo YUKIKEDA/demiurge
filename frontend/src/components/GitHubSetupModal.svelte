@@ -33,10 +33,14 @@
   // Admin RBAC state (SPEC-019 / SPEC-020)
   let adminStatus = $state<AdminStatus>({
     configured: false,
+    proxy_enabled: false,
     authenticated: false,
-    local_mode: false,
     can_manage: false,
+    role: 'user',
+    user: '',
+    auth_method: 'none',
   });
+  let connectError = $state('');
   let adminTokenInput = $state('');
   let adminBusy = $state(false);
 
@@ -260,6 +264,7 @@
     }
     connectingPersonal = true;
     testResult = null;
+    connectError = '';
     try {
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/connect', {
         method: 'POST',
@@ -277,7 +282,9 @@
           : '個人 Copilot セッションを接続しました（このブラウザのみ有効）',
       );
     } catch (err) {
-      onNotify('個人セッション接続失敗: ' + (err as Error).message);
+      const msg = (err as Error).message;
+      connectError = msg;
+      onNotify('個人セッション接続失敗: ' + msg);
     } finally {
       connectingPersonal = false;
     }
@@ -405,9 +412,15 @@
         </button>
       </div>
     </div>
-    <button type="button" class="btn ghost small" onclick={onClose} aria-label="閉じる">
-      <Icon name="x" size={14} />
-      閉じる
+    <button
+      type="button"
+      class="btn ghost small icon-close-btn"
+      onclick={onClose}
+      aria-label="閉じる"
+      title="閉じる (Esc)"
+      data-testid="modal-close-btn"
+    >
+      <Icon name="x" size={15} />
     </button>
   </div>
 
@@ -448,10 +461,16 @@
           </h4>
           {#if adminStatus.can_manage}
             <span class="badge ok" data-testid="admin-mode-badge">
-              {adminStatus.local_mode ? 'ローカル管理者モード' : '管理者認証済'}
+              {adminStatus.auth_method === 'proxy_sso'
+                ? `管理者 SSO (${adminStatus.user || 'admin'})`
+                : '管理者認証済'}
             </span>
           {:else}
-            <span class="badge neutral">閲覧専用</span>
+            <span class="badge neutral">
+              {adminStatus.auth_method === 'proxy_sso' && adminStatus.user
+                ? `${adminStatus.user}（閲覧専用）`
+                : '閲覧専用'}
+            </span>
           {/if}
         </div>
 
@@ -527,18 +546,26 @@
                 {adminBusy ? '認証中...' : '管理者として認証'}
               </button>
             </form>
+          {:else if adminStatus.proxy_enabled}
+            <p class="muted scope-note">
+              SSO ユーザー（{adminStatus.user || '未認証'}）には管理者ロールが付与されていません。管理者グループ（<code>DEMI_ADMIN_GROUPS</code> / <code>DEMI_ADMIN_USERS</code>）でのアクセスが必要です。
+            </p>
           {:else}
             <p class="muted scope-note">
-              監視リポジトリの追加・削除はサーバー管理者権限が必要です（サーバー起動時に <code>DEMI_ADMIN_TOKEN</code> を設定すると無停止で管理できます）。
+              監視リポジトリの追加・削除は管理者権限が必要です（サーバー起動時に <code>DEMI_ADMIN_TOKEN</code> またはリバースプロキシ SSO <code>DEMI_AUTH_PROXY_ENABLED=true</code> を設定してください）。
             </p>
           {/if}
         </section>
-      {:else if adminStatus.configured && !adminStatus.local_mode}
+      {:else if adminStatus.auth_method === 'token'}
         <div class="admin-session-bar">
           <span class="muted scope-note">管理者セッションでログイン中です。すべての変更操作は監査ログに記録されます。</span>
           <button type="button" class="btn ghost small" disabled={adminBusy} onclick={logoutAdmin}>
             管理者ログアウト
           </button>
+        </div>
+      {:else if adminStatus.auth_method === 'proxy_sso'}
+        <div class="admin-session-bar">
+          <span class="muted scope-note">リバースプロキシ SSO 管理者（<code>{adminStatus.user}</code>）として認証済みです。変更操作は監査ログに記録されます。</span>
         </div>
       {/if}
     {:else}
@@ -723,6 +750,13 @@
           </div>
         {/if}
 
+        {#if connectError}
+          <div class="gh-banner warn" role="alert" data-testid="personal-connect-error">
+            <Icon name="alert-triangle" size={14} />
+            <div><strong>接続失敗:</strong> {connectError}</div>
+          </div>
+        {/if}
+
         {#if testResult}
           <div class="gh-banner {testResult.ok ? 'ok' : 'warn'}">
             <Icon name={testResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
@@ -863,7 +897,7 @@
         </button>
       {/if}
     </div>
-    <button type="button" class="btn ghost small" onclick={onClose}>閉じる</button>
+
   </div>
 </div>
 
@@ -889,6 +923,10 @@
     flex-direction: column;
     overflow: hidden;
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+  }
+  .icon-close-btn {
+    padding: 5px;
+    line-height: 1;
   }
   .gh-modal-header {
     display: flex;

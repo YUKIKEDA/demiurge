@@ -589,7 +589,6 @@
   }
   .matrix-table {
     table-layout: fixed;
-    min-width: 100%;
     border-collapse: separate;
     border-spacing: 0;
   }
@@ -603,6 +602,9 @@
   .table-card td {
     padding: 10px 14px;
     white-space: nowrap;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .table-card .sticky-col {
     position: sticky;

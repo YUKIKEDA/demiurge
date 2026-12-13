@@ -515,6 +515,7 @@
         initialComponent={selectedComponent}
         initialKey={selectedItemKey}
         onSelectItem={handleSelectSpecItem}
+        onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
       />
@@ -526,7 +527,10 @@
         onOpenGitHubSetup={() => (showGitHubModal = true)}
       />
     {:else if activeTab === 'intake'}
-      <IntakeGrillTab onNotify={notify} onApproved={() => navigate({ tab: 'assurance', item: '', component: '' })} />
+      <IntakeGrillTab
+        onNotify={notify}
+        onApproved={(primaryKey) => navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
+      />
     {:else}
       <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
     {/if}

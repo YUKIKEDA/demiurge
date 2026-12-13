@@ -216,7 +216,7 @@ export interface TriageResponse {
 
 export interface DraftItem {
   temp_id: string;
-  item_type: 'req' | 'spec' | 'adr' | 'task';
+  item_type: 'story' | 'req' | 'spec' | 'adr' | 'task';
   title: string;
   component: string;
   priority: number;
@@ -377,9 +377,12 @@ export interface AIChatResponse {
 
 export interface AdminStatus {
   configured: boolean;
+  proxy_enabled?: boolean;
   authenticated: boolean;
-  local_mode: boolean;
   can_manage: boolean;
+  role?: 'admin' | 'user';
+  user?: string;
+  auth_method?: 'none' | 'token' | 'proxy_sso';
 }
 
 export interface AvailableModel {

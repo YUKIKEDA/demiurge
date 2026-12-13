@@ -183,7 +183,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 		Assurance:   assurance,
 		Runner:      implRunner,
 		GHToken:     cfg.GitHub.Token,
-		Admin:       NewAdminAuth(cfg.AdminToken, cfg.Addr),
+		Admin:       NewAdminAuthFromConfig(cfg),
 		SpecsDir:    cfg.SpecsDir,
 		SpecsLoaded: specsLoaded,
 		RepoRoot:    cfg.RepoRoot,
@@ -209,6 +209,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 			"specs", cfg.SpecsDir,
 			"ai", aiClient.Name(),
 			"admin_auth_configured", cfg.AdminToken != "",
+			"proxy_auth_enabled", cfg.Auth.ProxyEnabled,
 			"log_level", cfg.Log.Level,
 			"log_format", cfg.Log.Format,
 		)
