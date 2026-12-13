@@ -389,6 +389,9 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if s.Assurance != nil {
+		rows = s.Assurance.EnrichTraceMatrix(r.Context(), rows)
+	}
 	writeJSON(w, http.StatusOK, rows)
 }
 
@@ -397,6 +400,9 @@ func (s *Server) handleComponentStats(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if s.Assurance != nil {
+		stats = s.Assurance.EnrichComponentStats(r.Context(), stats)
 	}
 	writeJSON(w, http.StatusOK, stats)
 }
@@ -491,7 +497,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	}
 	spec1, err := s.Store.CreateItem(ctx, db.Item{
 		ItemType: "spec", Title: "設定ファイル読み込みとリトライ制御", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
-		BodyMD: "## 受け入れ条件 (Strict EARS)\n- **AC-1 (Event-driven):** 起動時にローカルの `config.json` が存在するとき、設定ローダーは設定値を適用すること。\n- **AC-2 (Unwanted behavior):** もし読み込みが5秒でタイムアウトした場合、設定ローダーは最大3回リトライし、すべて失敗した時点で終了コード1で終了すること。",
+		BodyMD: "## 受け入れ条件 (EARS)\n\n### AC-1 (Event-driven)\n- **事前条件:** 起動時にローカルの `config.json` が存在するとき\n- **対象:** 設定ローダー\n- **事後条件:** 設定値を適用する\n\n### AC-2 (Unwanted behavior)\n- **事前条件:** 読み込みが5秒でタイムアウトしたとき\n- **対象:** 設定ローダー\n- **事後条件:** 最大3回リトライし、すべて失敗した時点で終了コード1で終了する",
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

@@ -487,6 +487,7 @@ type AssuranceEngine struct {
 	SpecsDir string
 	RepoRoot string
 
+	runMu             sync.Mutex
 	mu                sync.RWMutex
 	product           ProductCharter
 	implByKey         map[string][]CodeEvidence
@@ -533,6 +534,9 @@ func (e *AssuranceEngine) ScanStatic() error {
 
 // RunLiveVerification runs static rescan + `go test -json ./...` and caches live test outcomes.
 func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+
 	if err := e.ScanStatic(); err != nil {
 		return err
 	}
@@ -637,13 +641,23 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	liveDur := e.liveRunDurationMS
 	liveErr := e.liveRunError
 
+	implSnap := make(map[string][]CodeEvidence, len(e.implByKey))
+	for k, v := range e.implByKey {
+		implSnap[k] = append([]CodeEvidence{}, v...)
+	}
+	testSnap := make(map[string][]CodeEvidence, len(e.testByKey))
+	for k, v := range e.testByKey {
+		testSnap[k] = e.attachLiveResultsLocked(v)
+	}
+	e.mu.RUnlock()
+
 	orphanSet := make(map[string]struct{})
-	for k := range e.implByKey {
+	for k := range implSnap {
 		if _, ok := itemByKey[k]; !ok {
 			orphanSet[k] = struct{}{}
 		}
 	}
-	for k := range e.testByKey {
+	for k := range testSnap {
 		if _, ok := itemByKey[k]; !ok {
 			orphanSet[k] = struct{}{}
 		}
@@ -663,11 +677,18 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	summary.TotalReqs = len(reqs)
 	summary.TotalSpecs = len(specs)
 	summary.TotalADRs = len(adrs)
+	livePassedSpecs := 0
 
 	for _, sp := range specs {
 		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
-		impls := append([]CodeEvidence{}, e.implByKey[sp.Key]...)
-		tests := e.attachLiveResultsLocked(e.testByKey[sp.Key])
+		impls := implSnap[sp.Key]
+		if impls == nil {
+			impls = []CodeEvidence{}
+		}
+		tests := testSnap[sp.Key]
+		if tests == nil {
+			tests = []CodeEvidence{}
+		}
 
 		links, _ := e.Store.ListLinksForItem(ctx, sp.ID)
 		reqKeys := make([]string, 0)
@@ -759,8 +780,10 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 				}
 			}
 		}
+		if allTestsPass {
+			livePassedSpecs++
+		}
 	}
-	e.mu.RUnlock()
 
 	reqNodes := make([]ReqAssurance, 0, len(reqs))
 	for _, rq := range reqs {
@@ -817,8 +840,13 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	}
 
 	if summary.TotalSpecs > 0 {
-		// Weighted score across EARS validity, impl coverage, and test coverage (100% max).
-		pts := float64(summary.EARSValidSpecs+summary.ImplCovered+summary.TestCovered) / float64(summary.TotalSpecs*3)
+		// Weighted score across EARS validity, impl coverage, test coverage, and live test pass rate.
+		var pts float64
+		if liveStatus == "passed" || liveStatus == "failed" {
+			pts = float64(summary.EARSValidSpecs+summary.ImplCovered+summary.TestCovered+livePassedSpecs) / float64(summary.TotalSpecs*4)
+		} else {
+			pts = float64(summary.EARSValidSpecs+summary.ImplCovered+summary.TestCovered) / float64(summary.TotalSpecs*3)
+		}
 		summary.AssuranceScore = math.Round(pts*1000) / 10
 	}
 
@@ -841,4 +869,141 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		rep.LastLiveRunAt = lastLive.Format(time.RFC3339)
 	}
 	return rep, nil
+}
+
+// EnrichComponentStats fills in local assurance status for components that have no PR-based checks yet,
+// keeping the Analytics view consistent with Product & Assurance.
+func (e *AssuranceEngine) EnrichComponentStats(ctx context.Context, stats []db.ComponentStat) []db.ComponentStat {
+	rep, err := e.BuildReport(ctx)
+	if err != nil {
+		return stats
+	}
+	byComp := make(map[string][3]int) // [consistent, warning, inconsistent]
+	addSpec := func(sa SpecAssurance) {
+		comp := strings.TrimSpace(sa.Spec.Component)
+		if comp == "" {
+			comp = "(未分類)"
+		}
+		counts := byComp[comp]
+		switch sa.AssuranceStatus {
+		case "verified", "static_ok":
+			counts[0]++
+		case "failed":
+			counts[2]++
+		default:
+			counts[1]++
+		}
+		byComp[comp] = counts
+	}
+	for _, rq := range rep.Requirements {
+		for _, sp := range rq.Specs {
+			addSpec(sp)
+		}
+	}
+	for _, sp := range rep.UnlinkedSpecs {
+		addSpec(sp)
+	}
+
+	out := make([]db.ComponentStat, len(stats))
+	for i, s := range stats {
+		out[i] = s
+		if s.Consistent == 0 && s.Warning == 0 && s.Inconsistent == 0 {
+			if c, ok := byComp[s.Component]; ok {
+				out[i].Consistent = c[0]
+				out[i].Warning = c[1]
+				out[i].Inconsistent = c[2]
+			}
+		}
+	}
+	return out
+}
+
+// EnrichTraceMatrix populates local structural (@relation) and live test (go test -json) evidence
+// for SPECs that do not yet have a GitHub PR consistency check.
+func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.TraceMatrixRow) []db.TraceMatrixRow {
+	rep, err := e.BuildReport(ctx)
+	if err != nil {
+		return rows
+	}
+	specMap := make(map[string]SpecAssurance)
+	for _, rq := range rep.Requirements {
+		for _, sp := range rq.Specs {
+			specMap[sp.Spec.Key] = sp
+		}
+	}
+	for _, sp := range rep.UnlinkedSpecs {
+		specMap[sp.Spec.Key] = sp
+	}
+
+	out := make([]db.TraceMatrixRow, len(rows))
+	for i, r := range rows {
+		out[i] = r
+		if r.LatestCheck != nil {
+			continue
+		}
+		sa, ok := specMap[r.SpecKey]
+		if !ok {
+			continue
+		}
+
+		implFiles := make([]string, 0, len(sa.Implementations))
+		for _, im := range sa.Implementations {
+			implFiles = appendUnique(implFiles, im.File)
+		}
+		testFiles := make([]string, 0, len(sa.Tests))
+		anyFail := false
+		allPass := len(sa.Tests) > 0
+		for _, ts := range sa.Tests {
+			testFiles = appendUnique(testFiles, ts.File)
+			if ts.Status == "fail" {
+				anyFail = true
+				allPass = false
+			} else if ts.Status != "pass" {
+				allPass = false
+			}
+		}
+
+		structStatus := "warning"
+		if len(implFiles) > 0 && len(testFiles) > 0 && sa.EARS.Valid {
+			structStatus = "ok"
+		}
+		behStatus := "unknown"
+		behSummary := "ローカルライブテスト未実行"
+		if anyFail {
+			behStatus = "failure"
+			behSummary = "ローカル go test -json で FAIL 検出"
+		} else if allPass {
+			behStatus = "success"
+			behSummary = fmt.Sprintf("ローカル go test -json PASS (%d件)", len(sa.Tests))
+		}
+
+		verdict := "warning"
+		switch sa.AssuranceStatus {
+		case "verified", "static_ok":
+			verdict = "consistent"
+		case "failed":
+			verdict = "inconsistent"
+		}
+
+		det, _ := json.Marshal(VerificationDetails{
+			Structural: StructuralResult{
+				Status:    structStatus,
+				Summary:   fmt.Sprintf("EARS %s / 実装 %d件 / テスト %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
+				ImplFiles: implFiles,
+				TestFiles: testFiles,
+			},
+			Behavioral: BehavioralResult{
+				Status:  behStatus,
+				Summary: behSummary,
+			},
+		})
+		out[i].CIStatus = behStatus
+		out[i].LatestCheck = &db.ConsistencyCheck{
+			CheckedSHA:  "local",
+			Verdict:     verdict,
+			Summary:     fmt.Sprintf("ローカル検証: EARS %s, 実装 %d件, テスト %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
+			DetailsJSON: string(det),
+		}
+	}
+	return out
 }

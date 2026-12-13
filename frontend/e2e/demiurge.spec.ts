@@ -22,7 +22,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await page.getByText('SPEC-001').first().click();
     await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
-    await expect(page.getByText('Strict EARS Specification')).toBeVisible();
+    await expect(page.getByText('EARS 受け入れ条件')).toBeVisible();
 
     // Traceability タブ
     await page.getByRole('button', { name: 'Traceability' }).click();

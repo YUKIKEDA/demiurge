@@ -26,8 +26,8 @@
 <div class="evidence-grid">
   <div class="ev-column">
     <div class="ev-col-head">
-      <span class="ev-col-title">Realization (実装証跡)</span>
-      <span class="badge {implementations.length > 0 ? 'info' : 'warn'}">{implementations.length}件</span>
+      <span class="ev-col-title">実装証跡</span>
+      <span class="badge {implementations.length > 0 ? 'neutral' : 'warn'}">{implementations.length}件</span>
     </div>
     {#if implementations.length === 0}
       <div class="ev-empty">実装コード内に <code>@relation</code> が見つかりません。</div>
@@ -41,7 +41,7 @@
               <span class="ev-loc">{ev.file}:{ev.line}</span>
             </div>
             <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-              {expandedKeys[key] ? '抜粋を閉じる' : 'コード抜粋'}
+              {expandedKeys[key] ? '閉じる' : 'コード抜粋'}
             </button>
           </div>
           {#if expandedKeys[key]}
@@ -61,8 +61,8 @@
 
   <div class="ev-column">
     <div class="ev-col-head">
-      <span class="ev-col-title">Guarantee (保証テスト・実測)</span>
-      <span class="badge {tests.length > 0 ? 'ok' : 'warn'}">{tests.length}件</span>
+      <span class="ev-col-title">テスト保証</span>
+      <span class="badge {tests.length > 0 ? 'neutral' : 'warn'}">{tests.length}件</span>
     </div>
     {#if tests.length === 0}
       <div class="ev-empty">テストコード内に <code>@relation</code> が見つかりません。</div>
@@ -87,7 +87,7 @@
               <span class="ev-loc">{ev.file}:{ev.line}</span>
             </div>
             <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-              {expandedKeys[key] ? '抜粋を閉じる' : 'コード抜粋'}
+              {expandedKeys[key] ? '閉じる' : 'コード抜粋'}
             </button>
           </div>
           {#if expandedKeys[key]}
@@ -137,10 +137,9 @@
     gap: 8px;
   }
   .ev-col-title {
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: var(--muted);
   }
   .ev-empty {
@@ -221,7 +220,7 @@
     border-radius: 5px;
     font-family: var(--mono);
     font-size: 11px;
-    color: #86efac;
+    color: #cbd5e1;
     white-space: pre-wrap;
     overflow-x: auto;
   }

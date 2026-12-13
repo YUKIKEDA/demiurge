@@ -43,15 +43,10 @@ export interface EARSLintIssue {
 export interface EARSClause {
   id: string;
   declared_type?: string;
-  language: 'ja' | 'en';
   pattern: EARSPattern;
-  raw: string;
-  keyword?: string;
-  condition?: string;
-  then_keyword?: string;
-  system?: string;
-  modal?: string;
-  response?: string;
+  precondition?: string;
+  target?: string;
+  postcondition?: string;
   valid: boolean;
   issues: EARSLintIssue[];
 }

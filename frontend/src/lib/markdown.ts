@@ -12,7 +12,7 @@ function escapeHtml(s: string): string {
   );
 }
 
-function formatInline(text: string): string {
+export function renderInline(text: string): string {
   return escapeHtml(text)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -31,25 +31,25 @@ export function renderMarkdown(md: string): string {
         out.push('</ul>');
         inList = false;
       }
-      out.push(`<h4>${formatInline(line.slice(4))}</h4>`);
+      out.push(`<h4>${renderInline(line.slice(4))}</h4>`);
     } else if (line.startsWith('## ')) {
       if (inList) {
         out.push('</ul>');
         inList = false;
       }
-      out.push(`<h3>${formatInline(line.slice(3))}</h3>`);
+      out.push(`<h3>${renderInline(line.slice(3))}</h3>`);
     } else if (line.startsWith('# ')) {
       if (inList) {
         out.push('</ul>');
         inList = false;
       }
-      out.push(`<h2>${formatInline(line.slice(2))}</h2>`);
+      out.push(`<h2>${renderInline(line.slice(2))}</h2>`);
     } else if (line.startsWith('- ') || line.startsWith('* ')) {
       if (!inList) {
         out.push('<ul>');
         inList = true;
       }
-      out.push(`<li>${formatInline(line.slice(2))}</li>`);
+      out.push(`<li>${renderInline(line.slice(2))}</li>`);
     } else if (line.trim() === '') {
       if (inList) {
         out.push('</ul>');
@@ -60,7 +60,7 @@ export function renderMarkdown(md: string): string {
         out.push('</ul>');
         inList = false;
       }
-      out.push(`<p>${formatInline(line)}</p>`);
+      out.push(`<p>${renderInline(line)}</p>`);
     }
   }
   if (inList) out.push('</ul>');

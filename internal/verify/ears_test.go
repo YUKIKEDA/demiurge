@@ -1,26 +1,44 @@
 package verify
 
-import (
-	"testing"
-)
+import "testing"
 
 // @relation(SPEC-009)
 func TestParseAndLintEARS_AllPatternsAndViolations(t *testing.T) {
-	// 日本語 EARS 全5パターン
-	validJA := `## 受け入れ条件 (Strict EARS)
-- **AC-1 (Ubiquitous):** 設定ローダーは、CLIフラグ ＞ 環境変数 ＞ ` + "`.env`" + ` ＞ ` + "`demi.yaml`" + ` ＞ デフォルトの優先順位で設定値をマージすること。
-- **AC-2 (Event-driven):** 検索クエリが送信されたとき、検索エンジンは該当アイテムを返却すること。
-- **AC-3 (State-driven):** オープンPRの ` + "`ci_status`" + ` が ` + "`pending`" + ` の状態では、ポーラーはCIステータスを再確認すること。
-- **AC-4 (Unwanted behavior):** もしJSONパースに失敗した場合、AIクライアントは最大2回まで自動リトライすること。
-- **AC-5 (Optional feature):** GitHubトークンが有効な場合、ポーラーはETagヘッダ付きでPR一覧を同期すること。
+	validSpec := `## 受け入れ条件 (EARS)
+
+### AC-1 (Ubiquitous)
+- **対象:** 設定ローダー
+- **事後条件:** CLIフラグ、プロセス環境変数、.env、demi.yaml、デフォルト値の順で設定を結合する
+
+### AC-2 (Event-driven)
+- **事前条件:** ` + "`go test -json`" + ` によるライブテストが実行されたとき
+- **対象:** 証跡エンジン
+- **事後条件:** 各テスト関数のPASS/FAIL/SKIP結果と実行時間(ms)を対応するSPECのテスト証跡へ紐づける
+
+### AC-3 (State-driven)
+- **事前条件:** GitHub PR の CI ステータスが pending の間
+- **対象:** ポーリングワーカー
+- **事後条件:** 状態が success または failure に遷移するまでポーリングを継続する
+
+### AC-4 (Unwanted behavior)
+- **事前条件:** AI が不正な JSON レスポンスを返却したとき
+- **対象:** AI Grill エンジン
+- **事後条件:** スキーマ検証エラーを返して最大2回自動リトライする
+
+### AC-5 (Optional feature)
+- **事前条件:** ` + "`specs/product.md`" + ` がリポジトリ内に存在する場合
+- **対象:** 起動ブートストラップ処理
+- **事後条件:** Product Charter を読み込み、Assurance API 経由で返却する
 `
-	resJA := ParseAndLintEARS("SPEC-JA", validJA)
-	if !resJA.Valid || resJA.ErrorCount != 0 || resJA.WarningCount != 0 {
-		t.Fatalf("expected clean Japanese EARS pass, got valid=%v errors=%d warnings=%d clauses=%+v", resJA.Valid, resJA.ErrorCount, resJA.WarningCount, resJA.Clauses)
+
+	res := ParseAndLintEARS("SPEC-009", validSpec)
+	if !res.Valid {
+		t.Fatalf("expected valid EARS report, got invalid: %+v", res)
 	}
-	if len(resJA.Clauses) != 5 {
-		t.Fatalf("expected 5 Japanese clauses, got %d", len(resJA.Clauses))
+	if len(res.Clauses) != 5 {
+		t.Fatalf("expected 5 clauses, got %d", len(res.Clauses))
 	}
+
 	wantPatterns := []EARSPattern{
 		EARSUbiquitous,
 		EARSEventDriven,
@@ -28,54 +46,85 @@ func TestParseAndLintEARS_AllPatternsAndViolations(t *testing.T) {
 		EARSUnwantedBehavior,
 		EARSOptionalFeature,
 	}
-	for i, want := range wantPatterns {
-		if resJA.Clauses[i].Pattern != want {
-			t.Errorf("ja clause %d pattern = %s, want %s", i+1, resJA.Clauses[i].Pattern, want)
+	for i, wp := range wantPatterns {
+		if res.Clauses[i].Pattern != wp {
+			t.Errorf("clause %d: want pattern %s, got %s", i+1, wp, res.Clauses[i].Pattern)
 		}
-		if resJA.Clauses[i].Language != "ja" {
-			t.Errorf("ja clause %d language = %q, want ja", i+1, resJA.Clauses[i].Language)
+		if res.Clauses[i].Target == "" || res.Clauses[i].Postcondition == "" {
+			t.Errorf("clause %d: expected target and postcondition populated: %+v", i+1, res.Clauses[i])
+		}
+		if wp != EARSUbiquitous && res.Clauses[i].Precondition == "" {
+			t.Errorf("clause %d: expected precondition populated: %+v", i+1, res.Clauses[i])
 		}
 	}
 
-	// 英語 EARS 全5パターンも引き続きサポート
-	validEN := `## Acceptance Criteria (Strict EARS)
-- **AC-1 (Ubiquitous):** THE Demiurge server SHALL serve HTTP API responses in UTF-8 JSON.
-- **AC-2 (Event-driven):** WHEN a client submits a search query, THE Demiurge search engine SHALL return matching items.
-- **AC-3 (State-driven):** WHILE the database is in WAL mode, THE Demiurge store SHALL allow concurrent readers.
-- **AC-4 (Unwanted behavior):** IF an invalid token is supplied, THEN THE Demiurge gateway SHALL return HTTP 401.
-- **AC-5 (Optional feature):** WHERE GitHub integration is enabled, THE Demiurge poller SHALL sync pull requests using ETag headers.
+	// Next-line / multi-line structured field format (without markdown bullets)
+	multilineSpec := `## 受け入れ条件
+### AC-1 (Event-driven)
+事前条件：
+` + "`go test -json`" + ` によるライブテストが実行されたとき
+
+対象：
+証跡エンジン
+
+事後条件：
+各テスト関数のPASS/FAIL/SKIP結果と実行時間(ms)を対応するSPECのテスト証跡へ紐づける
 `
-	resEN := ParseAndLintEARS("SPEC-EN", validEN)
-	if !resEN.Valid || resEN.ErrorCount != 0 || resEN.WarningCount != 0 {
-		t.Fatalf("expected clean English EARS pass, got %+v", resEN)
+	ml := ParseAndLintEARS("SPEC-ML", multilineSpec)
+	if !ml.Valid || len(ml.Clauses) != 1 {
+		t.Fatalf("expected multiline structured EARS to pass, got %+v", ml)
+	}
+	if ml.Clauses[0].Target != "証跡エンジン" || ml.Clauses[0].Precondition == "" || ml.Clauses[0].Postcondition == "" {
+		t.Fatalf("unexpected multiline parsed fields: %+v", ml.Clauses[0])
 	}
 
-	// 違反ケース: 義務語尾欠落・曖昧語・宣言ラベル不一致・ID重複
-	badBody := `## 受け入れ条件
-- **AC-1 (Event-driven):** 適切に動作する。
-- **AC-2 (Event-driven):** 保存ボタンが押されたとき、システムはなるべくデータを保存すること。
-- **AC-3 (State-driven):** トリガーが発火したとき、システムはイベントを記録すること。
-- **AC-3 (Ubiquitous):** システムは、処理を実行することが望ましい。
-`
-	bad := ParseAndLintEARS("SPEC-BAD", badBody)
-	if bad.Valid {
-		t.Fatalf("expected bad EARS spec to fail lint")
+	// Ambiguous weasel word (EARS004)
+	weasel := ParseAndLintEARS("SPEC-BAD-1", `### AC-1 (Ubiquitous)
+- **対象:** システム
+- **事後条件:** 検索結果を高速かつ適切に返却する
+`)
+	if weasel.Valid {
+		t.Fatalf("expected weasel word rejection, got valid")
 	}
-	codes := make(map[string]bool)
-	for _, cl := range bad.Clauses {
-		for _, iss := range cl.Issues {
-			codes[iss.Code] = true
-		}
-	}
-	for _, wantCode := range []string{"EARS002", "EARS003", "EARS004", "EARS005", "EARS006"} {
-		if !codes[wantCode] {
-			t.Errorf("expected lint code %s to be reported, got %v", wantCode, codes)
-		}
+	if !hasIssueCode(weasel.Clauses[0].Issues, "EARS004") {
+		t.Fatalf("expected EARS004, got %+v", weasel.Clauses[0].Issues)
 	}
 
-	// 空 SPEC -> EARS001
-	empty := ParseAndLintEARS("SPEC-EMPTY", "受け入れ条件なし。")
-	if empty.Valid || len(empty.Clauses) != 1 || empty.Clauses[0].Issues[0].Code != "EARS001" {
+	// Weak modal (EARS005)
+	weak := ParseAndLintEARS("SPEC-BAD-2", `### AC-1 (Event-driven)
+- **事前条件:** 検索が実行されたとき
+- **対象:** API サーバー
+- **事後条件:** エラーログを出力することが望ましい
+`)
+	if weak.Valid || !hasIssueCode(weak.Clauses[0].Issues, "EARS005") {
+		t.Fatalf("expected EARS005 weak modal rejection, got %+v", weak)
+	}
+
+	// Missing required precondition on Event-driven (EARS003)
+	missingPre := ParseAndLintEARS("SPEC-BAD-3", `### AC-1 (Event-driven)
+- **対象:** API サーバー
+- **事後条件:** ステータス200を返却する
+`)
+	if missingPre.Valid || !hasIssueCode(missingPre.Clauses[0].Issues, "EARS003") {
+		t.Fatalf("expected EARS003 missing precondition rejection, got %+v", missingPre)
+	}
+
+	// Duplicate AC ID (EARS006)
+	dup := ParseAndLintEARS("SPEC-BAD-4", `### AC-1 (Ubiquitous)
+- **対象:** A
+- **事後条件:** 処理Xを実行する
+
+### AC-1 (Ubiquitous)
+- **対象:** B
+- **事後条件:** 処理Yを実行する
+`)
+	if dup.Valid || !hasIssueCode(dup.Clauses[1].Issues, "EARS006") {
+		t.Fatalf("expected EARS006 duplicate ID rejection, got %+v", dup)
+	}
+
+	// Empty spec body (EARS001)
+	empty := ParseAndLintEARS("SPEC-BAD-5", "## 概要\n受け入れ条件なし")
+	if empty.Valid || len(empty.Clauses) == 0 || !hasIssueCode(empty.Clauses[0].Issues, "EARS001") {
 		t.Fatalf("expected EARS001 for empty spec, got %+v", empty)
 	}
 }

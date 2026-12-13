@@ -269,10 +269,10 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 					Title:     topic + "（外部仕様・AC）",
 					Component: comp,
 					Priority:  2,
-					BodyMD: "## 受け入れ条件 (Strict EARS)\n" +
-						"- **AC-1 (Event-driven):** 対象処理を開始したとき、システムは設定されたパラメータを検証して適用すること。\n" +
-						"- **AC-2 (Unwanted behavior):** もし処理が5秒でタイムアウトした場合、システムは最大3回リトライし、すべて失敗した時点でエラーログを出力して終了コード1で終了すること。\n" +
-						"- **AC-3 (State-driven):** 管理者以外のユーザーが変更操作を要求している状態では、システムはHTTP 403で拒否すること。",
+					BodyMD: "## 受け入れ条件 (EARS)\n\n" +
+						"### AC-1 (Event-driven)\n- **事前条件:** 対象処理を開始したとき\n- **対象:** 設定サービス\n- **事後条件:** 設定されたパラメータを検証して適用する\n\n" +
+						"### AC-2 (Unwanted behavior)\n- **事前条件:** 処理が5秒でタイムアウトしたとき\n- **対象:** 設定サービス\n- **事後条件:** 最大3回リトライし、すべて失敗した時点でエラーログを出力して終了コード1で終了する\n\n" +
+						"### AC-3 (State-driven)\n- **事前条件:** 管理者以外のユーザーが変更操作を要求している状態\n- **対象:** 設定サービス\n- **事後条件:** HTTP 403で拒否する",
 				},
 				{
 					TempID:    "T3",

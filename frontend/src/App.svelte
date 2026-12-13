@@ -100,7 +100,14 @@
         <span>AI: {health ? health.ai_provider : '-'}</span>
       </div>
     </div>
-    <button class="btn secondary full" onclick={syncGithub}>GitHub 同期</button>
+    <button
+      class="btn secondary full"
+      onclick={syncGithub}
+      disabled={!health?.github_configured}
+      title={health?.github_configured ? 'GitHub PR 状態を即時同期' : 'GITHUB_TOKEN 未設定'}
+    >
+      {health?.github_configured ? 'GitHub 同期' : 'GitHub 未設定'}
+    </button>
   </div>
 </aside>
 
@@ -236,7 +243,6 @@
   }
   .dot.online {
     background: var(--green);
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
   }
   .dot.offline {
     background: var(--red);
@@ -259,7 +265,7 @@
     bottom: 20px;
     right: 20px;
     background: #0b192c;
-    border: 1px solid var(--amber);
+    border: 1px solid var(--border-strong);
     color: var(--text);
     padding: 10px 16px;
     border-radius: 8px;

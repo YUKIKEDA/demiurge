@@ -22,6 +22,13 @@
 
   let { initialComponent = '', initialKey = '', onNotify, onOpenLog }: Props = $props();
 
+  const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
+
+### AC-1 (Event-driven)
+- **事前条件:** （トリガーとなるイベントや条件を記述）
+- **対象:** （振る舞いの主体コンポーネントを記述）
+- **事後条件:** （検証可能な具体的な結果・振る舞いを記述）`;
+
   let items = $state<Item[]>([]);
   let jobs = $state<ImplJob[]>([]);
   let searchQuery = $state('');
@@ -49,6 +56,12 @@
   let newStatus = $state('approved');
   let newTitle = $state('');
   let newBody = $state('');
+  let newLintPreview = $state<EARSSpecLint | null>(null);
+
+  let editLintTimer: number | undefined;
+  let editLintSeq = 0;
+  let newLintTimer: number | undefined;
+  let newLintSeq = 0;
 
   $effect(() => {
     filterComponent = initialComponent;
@@ -57,6 +70,10 @@
     if (initialKey) {
       selectItem(initialKey);
     }
+    return () => {
+      clearTimeout(editLintTimer);
+      clearTimeout(newLintTimer);
+    };
   });
 
   export async function loadItems() {
@@ -103,16 +120,54 @@
     }
   }
 
-  async function lintEditBody() {
+  function scheduleEditLint() {
     if (!selectedItem || selectedItem.item_type !== 'spec') return;
-    try {
-      liveLintPreview = await apiFetch<EARSSpecLint>('/api/ears/lint', {
-        method: 'POST',
-        body: JSON.stringify({ spec_key: selectedItem.key, body_md: editBody }),
-      });
-    } catch {
-      /* noop */
+    clearTimeout(editLintTimer);
+    const seq = ++editLintSeq;
+    const specKey = selectedItem.key;
+    const body = editBody;
+    editLintTimer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<EARSSpecLint>('/api/ears/lint', {
+          method: 'POST',
+          body: JSON.stringify({ spec_key: specKey, body_md: body }),
+        });
+        if (seq === editLintSeq) liveLintPreview = res;
+      } catch {
+        /* noop */
+      }
+    }, 220);
+  }
+
+  function scheduleNewLint() {
+    if (newType !== 'spec' || !newBody.trim()) {
+      newLintPreview = null;
+      return;
     }
+    clearTimeout(newLintTimer);
+    const seq = ++newLintSeq;
+    const body = newBody;
+    newLintTimer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<EARSSpecLint>('/api/ears/lint', {
+          method: 'POST',
+          body: JSON.stringify({ spec_key: 'SPEC-NEW', body_md: body }),
+        });
+        if (seq === newLintSeq) newLintPreview = res;
+      } catch {
+        /* noop */
+      }
+    }, 220);
+  }
+
+  function insertTemplateForNew() {
+    newBody = newBody.trim() ? `${newBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
+    scheduleNewLint();
+  }
+
+  function insertTemplateForEdit() {
+    editBody = editBody.trim() ? `${editBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
+    scheduleEditLint();
   }
 
   async function saveEdit() {
@@ -165,6 +220,7 @@
       showNewForm = false;
       newTitle = '';
       newBody = '';
+      newLintPreview = null;
       onNotify(`${created.key} を作成しました`);
       await loadItems();
       await selectItem(created.key);
@@ -200,7 +256,7 @@
 </script>
 
 <div class="header">
-  <h2>Specs &amp; EARS カタログ</h2>
+  <h2>Specs &amp; EARS</h2>
   <button class="btn" onclick={() => (showNewForm = !showNewForm)}>+ 新規アイテム</button>
 </div>
 
@@ -236,9 +292,14 @@
 
 {#if showNewForm}
   <div class="card">
-    <h3 class="mt-0">新規アイテム作成</h3>
-    <div class="grid-3">
-      <select bind:value={newType}>
+    <div class="item-row-top">
+      <h3 class="mt-0 mb-0">新規アイテム作成</h3>
+      {#if newType === 'spec'}
+        <button class="btn ghost small" onclick={insertTemplateForNew}>EARS テンプレート挿入</button>
+      {/if}
+    </div>
+    <div class="grid-3 mt-8">
+      <select bind:value={newType} onchange={scheduleNewLint}>
         <option value="req">req</option>
         <option value="spec">spec</option>
         <option value="adr">adr</option>
@@ -251,11 +312,19 @@
       </select>
     </div>
     <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
-    <textarea
-      class="mt-8"
-      bind:value={newBody}
-      placeholder="Markdown本文（specは厳格EARS記法: - **AC-1 (Event-driven):** 〜したとき、システムは〜すること。）"
-    ></textarea>
+    <div class={newType === 'spec' && newLintPreview ? 'md-split mt-8' : 'mt-8'}>
+      <textarea
+        bind:value={newBody}
+        oninput={scheduleNewLint}
+        style="min-height:160px;"
+        placeholder="Markdown本文を入力（spec は右上の「EARS テンプレート挿入」から記述できます）"
+      ></textarea>
+      {#if newType === 'spec' && newLintPreview}
+        <div class="lint-pane">
+          <EarsCardList lint={newLintPreview} compact={true} />
+        </div>
+      {/if}
+    </div>
     <div class="row-actions">
       <button class="btn" onclick={createNewItem}>保存（自動採番）</button>
       <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
@@ -274,7 +343,7 @@
           <div class="item-row-top">
             <span class="item-key">{it.key}</span>
             <span>
-              <span class="badge info">{it.item_type}</span>
+              <span class="badge neutral">{it.item_type}</span>
               <span class="badge neutral">{it.status}</span>
             </span>
           </div>
@@ -292,11 +361,14 @@
       <div class="item-row-top">
         <h3 class="mt-0 mb-0"><span class="item-key">{selectedItem.key}</span> {selectedItem.title}</h3>
         <div class="row-actions" style="margin-top:0;">
+          {#if editMode && selectedItem.item_type === 'spec'}
+            <button class="btn ghost small" onclick={insertTemplateForEdit}>EARS テンプレート挿入</button>
+          {/if}
           <button
             class="btn secondary small"
             onclick={() => {
               editMode = !editMode;
-              if (editMode) lintEditBody();
+              if (editMode) scheduleEditLint();
             }}
           >
             {editMode ? 'プレビューへ戻る' : 'Markdown編集'}
@@ -323,7 +395,7 @@
           </select>
         </div>
         <div class="md-split mt-8">
-          <textarea bind:value={editBody} oninput={lintEditBody} style="min-height:240px;"></textarea>
+          <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:240px;"></textarea>
           {#if selectedItem.item_type === 'spec' && liveLintPreview}
             <div class="lint-pane">
               <EarsCardList lint={liveLintPreview} compact={true} />
@@ -359,7 +431,7 @@
 </div>
 
 <div class="card">
-  <h3 class="mt-0">ハイブリッド実装ジョブ履歴</h3>
+  <h3 class="mt-0">実装ジョブ履歴</h3>
   <table>
     <thead>
       <tr>
@@ -430,7 +502,7 @@
   }
   .item-row:hover,
   .item-row.selected {
-    border-color: var(--amber);
+    border-color: var(--border-strong);
     background: var(--panel-2);
   }
   .item-row-top {
@@ -441,7 +513,7 @@
   }
   .item-key {
     font-weight: 700;
-    color: var(--amber);
+    color: var(--text);
     font-family: var(--mono);
   }
   .item-title {

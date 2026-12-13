@@ -10,6 +10,14 @@ links:
     type: derives_from
 ---
 
-## 受け入れ条件 (Strict EARS)
-- **AC-1 (Event-driven):** GitHub APIが `304 Not Modified` を返したとき、GitHubポーラーはレート制限を消費せずPR一覧取得をスキップすること。
-- **AC-2 (State-driven):** オープンPRの `ci_status` が `pending` または `unknown` の状態では、GitHubポーラーは `head_sha` が不変でもCIステータスを再確認し、`success` または `failure` へ遷移した時点で検証フックを再発火すること。
+## 受け入れ条件 (EARS)
+
+### AC-1 (Event-driven)
+- **事前条件:** GitHub APIが `304 Not Modified` を返したとき
+- **対象:** GitHubポーラー
+- **事後条件:** レート制限を消費せずPR一覧取得をスキップする
+
+### AC-2 (State-driven)
+- **事前条件:** オープンPRの `ci_status` が `pending` または `unknown` の状態
+- **対象:** GitHubポーラー
+- **事後条件:** `head_sha` が不変でもCIステータスを再確認し、`success` または `failure` へ遷移した時点で検証フックを再発火する
