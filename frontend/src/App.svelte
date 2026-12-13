@@ -467,7 +467,12 @@
       onOpenLog={(title, text) => (logModal = { title, text })}
     />
   {:else if activeTab === 'matrix'}
-    <TraceMatrixTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
+    <TraceMatrixTab
+      onNotify={notify}
+      onOpenSpec={openSpecFromAssurance}
+      githubConfigured={health?.github_configured ?? false}
+      onOpenGitHubSetup={() => (showGitHubModal = true)}
+    />
   {:else if activeTab === 'intake'}
     <IntakeGrillTab onNotify={notify} onApproved={() => navigate({ tab: 'assurance', item: '', component: '' })} />
   {:else}

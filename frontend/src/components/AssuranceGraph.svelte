@@ -10,7 +10,6 @@
     collectLineage,
     type GraphLayer,
     type GraphNode,
-    type GraphPerspective,
     type NodeHealth,
   } from '../lib/graphLayout';
   import {
@@ -27,7 +26,6 @@
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
-  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -51,9 +49,8 @@
 
   let { report, requirements, unlinkedSpecs, onOpenSpec }: Props = $props();
 
-  let perspective = $state<GraphPerspective>('all');
   let graph = $derived(
-    buildAssuranceGraph(report, requirements, unlinkedSpecs, perspective, report.stories, report.direct_requirements),
+    buildAssuranceGraph(report, requirements, unlinkedSpecs, report.stories, report.direct_requirements),
   );
 
   let hoveredId = $state<string | null>(null);
@@ -176,7 +173,7 @@
   // Initial & dimension-change auto-fit (strictly untracked so zoom/pan changes NEVER re-trigger fitToView)
   $effect(() => {
     const el = containerEl;
-    const sig = `${perspective}:${graph.width}x${graph.height}`;
+    const sig = `${graph.width}x${graph.height}`;
     if (!el) return;
 
     if (lastFitSignature !== sig) {
@@ -492,47 +489,12 @@
 
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
-    <div class="perspective-wrap">
-      <div class="segmented perspective-switch" role="tablist" aria-label={GLOSSARY.perspectiveSwitch.label}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={perspective === 'all'}
-          class="seg-btn {perspective === 'all' ? 'active' : ''}"
-          onclick={() => (perspective = 'all')}
-          title="Product Goal → User Story → REQ → SPEC → Impl → Test の6層全体を表示"
-        >
-          全体 (6層)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={perspective === 'user'}
-          class="seg-btn {perspective === 'user' ? 'active' : ''}"
-          onclick={() => (perspective = 'user')}
-          title="Goal → Story → REQ → SPEC のユーザー価値チェーンを表示"
-        >
-          ユーザー視点
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={perspective === 'dev'}
-          class="seg-btn {perspective === 'dev' ? 'active' : ''}"
-          onclick={() => (perspective = 'dev')}
-          title="REQ → SPEC → Impl → Test の開発・検証チェーンを表示"
-        >
-          開発・検証視点
-        </button>
-      </div>
-      <HelpTooltip text={GLOSSARY.perspectiveSwitch.help} label="視点切替の説明" align="left" />
-      <div class="graph-hint">
-        {#if isMaximized}
-          <span>ドラッグ移動 · ホイール拡縮 · Escで通常表示</span>
-        {:else}
-          <span>ドラッグ移動 · Ctrl/Cmd+ホイール拡縮 · クリック詳細</span>
-        {/if}
-      </div>
+    <div class="graph-hint">
+      {#if isMaximized}
+        <span>6層品質保証グラフ · ドラッグ移動 · ホイール拡縮 · Escで通常表示</span>
+      {:else}
+        <span>6層品質保証グラフ · ドラッグ移動 · Ctrl/Cmd+ホイール拡縮 · クリックで系譜ハイライト＆詳細表示</span>
+      {/if}
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
@@ -900,39 +862,6 @@
     gap: 10px;
     flex-wrap: wrap;
     flex-shrink: 0;
-  }
-  .perspective-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .perspective-switch {
-    display: inline-flex;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 2px;
-    gap: 2px;
-  }
-  .perspective-switch .seg-btn {
-    background: transparent;
-    color: var(--muted);
-    border: none;
-    border-radius: 4px;
-    padding: 4px 9px;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .perspective-switch .seg-btn:hover {
-    color: var(--text);
-  }
-  .perspective-switch .seg-btn.active {
-    background: var(--panel-2);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .graph-hint {
     display: flex;

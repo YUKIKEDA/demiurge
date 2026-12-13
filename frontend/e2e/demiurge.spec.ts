@@ -344,7 +344,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText(/正式採番・保存完了/)).toBeVisible();
   });
 
-  test('supports 6-layer hybrid graph, 3-way perspective switcher, and Story inspector (SPEC-014)', async ({
+  test('supports unified 6-layer hybrid graph and Story inspector without redundant perspective tabs (SPEC-014)', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -357,23 +357,16 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('1. Product Goal')).toBeVisible();
     await expect(page.getByText('2. User Story')).toBeVisible();
+    await expect(page.getByText('3. Requirements')).toBeVisible();
+    await expect(page.getByText('4. Specifications')).toBeVisible();
+    await expect(page.getByText('5. Realization')).toBeVisible();
     await expect(page.getByText('6. Verification')).toBeVisible();
 
-    // ユーザー視点へ切替 (Goal -> Story -> REQ -> SPEC)
-    await page.getByRole('tab', { name: 'ユーザー視点' }).click();
-    await expect(page.getByText('1. Product Goal')).toBeVisible();
-    await expect(page.getByText('2. User Story')).toBeVisible();
-    await expect(page.getByText('4. Specifications')).toBeVisible();
-    await expect(page.getByText('Realization')).toHaveCount(0);
+    // 不要な3視点切替タブが存在しないこと
+    await expect(page.getByRole('tab', { name: 'ユーザー視点' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: '開発・検証視点' })).toHaveCount(0);
 
-    // 開発・検証視点へ切替 (REQ -> SPEC -> Impl -> Test)
-    await page.getByRole('tab', { name: '開発・検証視点' }).click();
-    await expect(page.getByText('1. Requirements')).toBeVisible();
-    await expect(page.getByText('4. Verification')).toBeVisible();
-    await expect(page.getByText('User Story')).toHaveCount(0);
-
-    // 全体 (6層) に戻して STORY ノードをインスペクタで確認
-    await page.getByRole('tab', { name: '全体 (6層)' }).click();
+    // STORY ノード選択で系譜ハイライト＆右インスペクタ表示
     const storyNode = page.locator('.g-node.layer-story').first();
     await expect(storyNode).toBeVisible();
     await storyNode.click();
@@ -394,6 +387,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    // 重複していた旧 GitHub 監視リポジトリ設定フォームが存在せず、モーダル導線へ一本化されていること
+    await expect(page.getByText('GitHub 監視リポジトリ設定')).toHaveCount(0);
     const countBadge = page.getByTestId('matrix-count-badge');
     await expect(countBadge).toHaveText(/^表示 (\d+) \/ \1 件$/);
     const initialBadgeText = (await countBadge.innerText()).trim();

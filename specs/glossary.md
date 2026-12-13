@@ -48,12 +48,6 @@ terms:
       - User Journey Map
     category: domain
     help: "対象ユーザー（ペルソナ）ごとの具体的な利用目的と操作フローを定義し、機能要件とプロダクト方針を橋渡しする層です。"
-  - id: perspective_switch
-    preferred: 視点切替
-    deprecated:
-      - Layer Perspective Mode
-    category: action
-    help: "6層全体・ユーザー視点（方針→ストーリー→要件→仕様）・開発・検証視点（要件→仕様→実装→テスト）を切り替えます。"
   - id: github_setup
     preferred: GitHub 連携を設定
     deprecated:

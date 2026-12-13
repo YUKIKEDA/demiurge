@@ -1,6 +1,6 @@
 <script lang="ts">
   // @relation(SPEC-015)
-  import { apiFetch, type GitHubRepo, type TraceMatrixRow } from '../lib/api';
+  import { apiFetch, type TraceMatrixRow } from '../lib/api';
   import { GLOSSARY } from '../lib/glossary';
   import {
     INITIAL_MATRIX_FILTER,
@@ -20,15 +20,12 @@
   interface Props {
     onNotify: (msg: string) => void;
     onOpenSpec?: (key: string) => void;
+    githubConfigured?: boolean;
+    onOpenGitHubSetup?: () => void;
   }
-  let { onNotify, onOpenSpec }: Props = $props();
+  let { onNotify, onOpenSpec, githubConfigured = false, onOpenGitHubSetup }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
-  let repos = $state<GitHubRepo[]>([]);
-  let owner = $state('');
-  let repoName = $state('');
-  let defaultBranch = $state('main');
-  let localPath = $state('');
   let selectedRow = $state<TraceMatrixRow | null>(null);
 
   // Multi-condition filter state (SPEC-015)
@@ -40,7 +37,6 @@
 
   $effect(() => {
     loadMatrix();
-    loadRepos();
   });
 
   export async function loadMatrix() {
@@ -48,36 +44,6 @@
       rows = await apiFetch<TraceMatrixRow[]>('/api/matrix');
     } catch (e) {
       onNotify('マトリクス取得失敗: ' + (e as Error).message);
-    }
-  }
-
-  async function loadRepos() {
-    try {
-      repos = await apiFetch<GitHubRepo[]>('/api/github/repos');
-    } catch {
-      /* noop */
-    }
-  }
-
-  async function addRepo() {
-    if (!owner.trim() || !repoName.trim()) return onNotify('owner と repo を入力してください');
-    try {
-      await apiFetch('/api/github/repos', {
-        method: 'POST',
-        body: JSON.stringify({
-          owner: owner.trim(),
-          repo: repoName.trim(),
-          default_branch: defaultBranch.trim() || 'main',
-          local_path: localPath.trim(),
-        }),
-      });
-      owner = '';
-      repoName = '';
-      localPath = '';
-      onNotify('リポジトリを登録しました');
-      loadRepos();
-    } catch (e) {
-      onNotify('登録失敗: ' + (e as Error).message);
     }
   }
 
@@ -178,6 +144,19 @@
     </button>
   </div>
 </div>
+
+{#if !githubConfigured && onOpenGitHubSetup}
+  <div class="gh-local-notice" role="status">
+    <span class="gh-local-notice-text">
+      <Icon name="git-branch" size={14} class="ico-muted" />
+      GitHub 未連携のためローカル検証結果のみ表示しています。PR / CI 結果を紐づけるには設定を行ってください。
+    </span>
+    <button type="button" class="btn ghost small" onclick={onOpenGitHubSetup}>
+      <Icon name="sliders" size={13} />
+      {GLOSSARY.githubSetup.label}
+    </button>
+  </div>
+{/if}
 
 <!-- Desktop / Mid-width Table with horizontal scroll + sticky key column -->
 <div class="card table-card desktop-table-card">
@@ -363,34 +342,6 @@
       </div>
     {/each}
   {/if}
-</div>
-
-<div class="card">
-  <h3 class="mt-0 section-h3">
-    <Icon name="git-branch" size={15} class="ico-muted" />
-    GitHub 監視リポジトリ設定（ETag Polling対象）
-  </h3>
-  <div class="grid-4">
-    <input type="text" bind:value={owner} placeholder="owner" />
-    <input type="text" bind:value={repoName} placeholder="repo" />
-    <input type="text" bind:value={defaultBranch} placeholder="main" />
-    <input type="text" bind:value={localPath} placeholder="ローカルGitパス (任意)" />
-  </div>
-  <div class="row-actions">
-    <button class="btn secondary" onclick={addRepo}>
-      <Icon name="plus" size={14} />
-      リポジトリ登録
-    </button>
-  </div>
-  <div class="mt-8 muted">
-    {#if repos.length === 0}
-      登録済みリポジトリはありません。
-    {:else}
-      {#each repos as rp (rp.id)}
-        <div>• <code>{rp.owner}/{rp.repo}</code> ({rp.default_branch}) {rp.local_path ? `— local: ${rp.local_path}` : ''}</div>
-      {/each}
-    {/if}
-  </div>
 </div>
 
 {#if selectedRow}
@@ -639,10 +590,24 @@
       display: flex;
     }
   }
-  .section-h3 {
+  .gh-local-notice {
     display: flex;
     align-items: center;
-    gap: 7px;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    background: rgba(88, 166, 255, 0.06);
+    border: 1px solid rgba(88, 166, 255, 0.2);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .gh-local-notice-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .drawer-backdrop {
     position: fixed;

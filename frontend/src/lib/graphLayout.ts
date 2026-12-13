@@ -3,7 +3,6 @@ import type { AssuranceReport, ReqAssurance, SpecAssurance, StoryAssurance } fro
 import { formatDurationMS } from './ears';
 
 export type GraphLayer = 'product' | 'story' | 'req' | 'spec' | 'impl' | 'test';
-export type GraphPerspective = 'all' | 'user' | 'dev';
 export type NodeHealth = 'ok' | 'warn' | 'ng' | 'muted';
 
 export interface GraphNode {
@@ -125,22 +124,20 @@ function toReqGroup(rq: ReqAssurance): ReqGroupInput {
 }
 
 /**
- * Builds the hybrid 6-layer assurance graph model for the requested perspective:
- * - 'all':  Product Goal -> User Story -> Requirements -> Specifications -> Realization -> Verification
- * - 'user': Product Goal -> User Story -> Requirements -> Specifications
- * - 'dev':  Requirements -> Specifications -> Realization -> Verification
+ * Builds the unified hybrid 6-layer assurance graph model:
+ * Product Goal -> User Story -> Requirements -> Specifications -> Realization -> Verification
+ * (with non-functional / operational REQs linked directly from Product Goal).
  */
 export function buildAssuranceGraph(
   report: AssuranceReport,
   reqs: ReqAssurance[],
   unlinkedSpecs: SpecAssurance[],
-  perspective: GraphPerspective = 'all',
   storiesInput?: StoryAssurance[],
   directReqsInput?: ReqAssurance[],
 ): AssuranceGraphModel {
-  const showProduct = perspective !== 'dev';
-  const showStory = perspective !== 'dev';
-  const showImplAndTest = perspective !== 'user';
+  const showProduct = true;
+  const showStory = true;
+  const showImplAndTest = true;
 
   const activeLayers: { layer: GraphLayer; label: string; sublabel: string }[] = [];
   let colNum = 1;

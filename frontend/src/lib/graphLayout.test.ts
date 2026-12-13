@@ -1,4 +1,4 @@
-// Unit tests for SPEC-014 (6-layer hybrid graph layout and perspectives)
+// Unit tests for SPEC-014 (unified 6-layer hybrid graph layout)
 import { describe, expect, it } from 'vitest';
 import type { AssuranceReport, ReqAssurance, StoryAssurance } from './api';
 import { buildAssuranceGraph, collectLineage } from './graphLayout';
@@ -186,9 +186,9 @@ const sampleReport: AssuranceReport = {
   live_run_duration_ms: 10,
 };
 
-describe('buildAssuranceGraph (6-layer hybrid & 3 perspectives)', () => {
+describe('buildAssuranceGraph (unified 6-layer hybrid model)', () => {
   it('builds 6-layer hybrid graph with Story chain and direct Product->REQ edge', () => {
-    const g = buildAssuranceGraph(sampleReport, sampleReport.requirements, [], 'all');
+    const g = buildAssuranceGraph(sampleReport, sampleReport.requirements, []);
     expect(g.columns.map((c) => c.layer)).toEqual([
       'product',
       'story',
@@ -212,15 +212,12 @@ describe('buildAssuranceGraph (6-layer hybrid & 3 perspectives)', () => {
     expect(lineage.nodeIds.has('test:SPEC-001:0')).toBe(true);
   });
 
-  it('switches cleanly between user perspective (4 layers) and dev perspective (4 layers)', () => {
-    const userG = buildAssuranceGraph(sampleReport, sampleReport.requirements, [], 'user');
-    expect(userG.columns.map((c) => c.layer)).toEqual(['product', 'story', 'req', 'spec']);
-    expect(userG.nodes.some((n) => n.layer === 'impl' || n.layer === 'test')).toBe(false);
-
-    const devG = buildAssuranceGraph(sampleReport, sampleReport.requirements, [], 'dev');
-    expect(devG.columns.map((c) => c.layer)).toEqual(['req', 'spec', 'impl', 'test']);
-    expect(devG.nodes.some((n) => n.layer === 'product' || n.layer === 'story')).toBe(false);
-    expect(devG.nodes.some((n) => n.id === 'req:REQ-001')).toBe(true);
-    expect(devG.nodes.some((n) => n.id === 'req:REQ-004')).toBe(true);
+  it('collects direct lineage for non-functional requirements without Story node', () => {
+    const g = buildAssuranceGraph(sampleReport, sampleReport.requirements, []);
+    const directLineage = collectLineage('req:REQ-004', g.edges);
+    expect(directLineage.nodeIds.has('product')).toBe(true);
+    expect(directLineage.nodeIds.has('req:REQ-004')).toBe(true);
+    expect(directLineage.nodeIds.has('spec:SPEC-007')).toBe(true);
+    expect(directLineage.nodeIds.has('story:STORY-002')).toBe(false);
   });
 });

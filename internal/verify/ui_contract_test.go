@@ -92,7 +92,7 @@ func TestGraphInspectorAndViewportContract(t *testing.T) {
 }
 
 // @relation(SPEC-014)
-func TestSixLayerPerspectiveGraphContract(t *testing.T) {
+func TestSixLayerHybridGraphContract(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
@@ -103,10 +103,13 @@ func TestSixLayerPerspectiveGraphContract(t *testing.T) {
 		t.Fatalf("read graphLayout.ts: %v", err)
 	}
 	layoutSrc := string(layoutBytes)
-	for _, token := range []string{"@relation(SPEC-014)", "GraphPerspective", "User Story", "story:"} {
+	for _, token := range []string{"@relation(SPEC-014)", "User Story", "story:", "directReqsInput"} {
 		if !strings.Contains(layoutSrc, token) {
 			t.Errorf("graphLayout.ts missing required 6-layer token %q", token)
 		}
+	}
+	if strings.Contains(layoutSrc, "GraphPerspective") {
+		t.Errorf("graphLayout.ts should not retain removed GraphPerspective switcher")
 	}
 
 	graphBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "AssuranceGraph.svelte"))
@@ -114,9 +117,14 @@ func TestSixLayerPerspectiveGraphContract(t *testing.T) {
 		t.Fatalf("read AssuranceGraph.svelte: %v", err)
 	}
 	graphSrc := string(graphBytes)
-	for _, token := range []string{"@relation(SPEC-014)", "全体 (6層)", "ユーザー視点", "開発・検証視点", "perspectiveSwitch"} {
+	for _, token := range []string{"@relation(SPEC-014)", "storyByKey", "紐づく要件 (REQ)"} {
 		if !strings.Contains(graphSrc, token) {
-			t.Errorf("AssuranceGraph.svelte missing required perspective token %q", token)
+			t.Errorf("AssuranceGraph.svelte missing required 6-layer token %q", token)
+		}
+	}
+	for _, removed := range []string{"ユーザー視点", "開発・検証視点", "perspectiveSwitch"} {
+		if strings.Contains(graphSrc, removed) {
+			t.Errorf("AssuranceGraph.svelte should not retain removed perspective UI %q", removed)
 		}
 	}
 }
@@ -153,6 +161,12 @@ func TestTraceMatrixFilterAndResponsiveContract(t *testing.T) {
 		if !strings.Contains(matrixSrc, token) {
 			t.Errorf("TraceMatrixTab.svelte missing required token %q", token)
 		}
+	}
+	if strings.Contains(matrixSrc, "ETag Polling対象") {
+		t.Errorf("TraceMatrixTab.svelte must not retain duplicate GitHub repo setup form")
+	}
+	if !strings.Contains(matrixSrc, "onOpenGitHubSetup") {
+		t.Errorf("TraceMatrixTab.svelte should link to unified GitHub setup modal via onOpenGitHubSetup")
 	}
 }
 

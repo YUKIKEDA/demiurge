@@ -1,7 +1,7 @@
 ---
 key: SPEC-014
 item_type: spec
-title: ハイブリッド6層品質保証モデル（User Story層）の導入とグラフ3視点切替
+title: ハイブリッド6層品質保証モデル（User Story層）の導入と6層グラフ・Storyインスペクタ
 component: assurance
 priority: 1
 status: approved
@@ -21,6 +21,6 @@ links:
 - **事後条件:** `stories`・`direct_requirements`・`summary.total_stories` を返却し、`STORY-xxx` へ `derives_from` 接続された機能要件をストーリー配下へ集約しつつ、非機能・運用制約の要件は Product Goal からの直接接続として分離保持する
 
 ### AC-3 (Event-driven)
-- **事前条件:** ユーザーが品質保証グラフ上部の視点切替コントロールで「全体 (6層)」「ユーザー視点」「開発・検証視点」のいずれかを選択したとき
-- **対象:** 品質保証グラフ (`AssuranceGraph`)
-- **事後条件:** 選択された視点に対応する層構成（6層全体 / Goal→Story→REQ→SPEC / REQ→SPEC→Impl→Test）へレイアウトを再構築し、ビューポートを自動フィットする
+- **事前条件:** ユーザーが品質保証グラフ (`AssuranceGraph`) 上で6層（`Product Goal → User Story → Requirements → Specifications → Realization → Verification`）のいずれかのノード（特に `STORY-xxx`）を選択したとき
+- **対象:** 品質保証グラフおよびインスペクタ (`AssuranceGraph`)
+- **事後条件:** 選択ノードから6層全体の依存系譜（Story経由およびProduct Goal直結の非機能要件を含む）をハイライトし、Story選択時は本文・紐づく要件一覧・仕様一覧への遷移導線を右インスペクタに表示する
