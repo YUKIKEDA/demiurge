@@ -1,6 +1,7 @@
 <script lang="ts">
   import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
+  import { featureLabel } from '../lib/features';
   import { renderMarkdown } from '../lib/markdown';
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
@@ -488,7 +489,7 @@
             <span class="req-key">{rq.req.key}</span>
             <h3 class="req-title">{rq.req.title}</h3>
             {#if rq.req.component}
-              <span class="meta-tag">{rq.req.component}</span>
+              <span class="meta-tag">{featureLabel(rq.req.component)}</span>
             {/if}
           </div>
           <div class="req-meta-right">
@@ -532,7 +533,7 @@
                   <span class="spec-key-text">{sp.spec.key}</span>
                   <span class="spec-title">{sp.spec.title}</span>
                   {#if sp.spec.component}
-                    <span class="meta-tag">{sp.spec.component}</span>
+                    <span class="meta-tag">{featureLabel(sp.spec.component)}</span>
                   {/if}
                 </button>
                 <div class="spec-row-right">

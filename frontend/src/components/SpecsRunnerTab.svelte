@@ -14,6 +14,7 @@
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import { FEATURE_CATALOG, featureLabel, itemTypeJa, statusJa } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
@@ -297,12 +298,12 @@
       <option value="in_progress">in_progress</option>
       <option value="done">done</option>
     </select>
-    <input
-      type="text"
-      bind:value={filterComponent}
-      placeholder="コンポーネント"
-      onkeydown={(e) => e.key === 'Enter' && loadItems()}
-    />
+    <select bind:value={filterComponent} onchange={loadItems} aria-label="機能領域フィルタ" data-testid="specs-feature-filter">
+      <option value="">すべての機能領域</option>
+      {#each FEATURE_CATALOG as fc (fc.id)}
+        <option value={fc.id}>{fc.label}</option>
+      {/each}
+    </select>
     <button class="btn secondary" onclick={loadItems}>
       <Icon name="search" size={14} />
       検索
@@ -390,7 +391,7 @@
                     <div class="tree-text">
                       <div class="tree-key-line">
                         <span class="item-key">{rq.req.key}</span>
-                        <span class="item-comp">{rq.specs.length} SPEC</span>
+                        <span class="item-comp">{featureLabel(rq.req.component)} · {rq.specs.length} SPEC</span>
                       </div>
                       <div class="tree-title">{rq.req.title}</div>
                     </div>
@@ -407,7 +408,7 @@
                         <div class="tree-text">
                           <div class="tree-key-line">
                             <span class="item-key">{sp.spec.key}</span>
-                            <span class="item-comp">{sp.spec.component || '-'}</span>
+                            <span class="item-comp">{featureLabel(sp.spec.component)}</span>
                           </div>
                           <div class="tree-title">{sp.spec.title}</div>
                         </div>
@@ -478,7 +479,7 @@
                 <div class="tree-text">
                   <div class="tree-key-line">
                     <span class="item-key">{adr.key}</span>
-                    <span class="item-comp">{adr.component || '-'}</span>
+                    <span class="item-comp">{featureLabel(adr.component)}</span>
                   </div>
                   <div class="tree-title">{adr.title}</div>
                 </div>
@@ -512,7 +513,7 @@
                   <Icon name={typeIcon(it.item_type)} size={13} class="ico-muted" />
                   <span class="item-key">{it.key}</span>
                 </span>
-                <span class="item-comp">{it.component || '-'}</span>
+                <span class="item-comp">{featureLabel(it.component)}</span>
               </div>
               <div class="item-title">{it.title}</div>
             </button>
@@ -557,9 +558,15 @@
             </button>
           </div>
         </div>
-        <p class="muted" style="font-size:12px;">
-          種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'}
-        </p>
+        <div class="detail-meta-strip" data-testid="detail-meta-strip">
+          <span class="badge neutral">{itemTypeJa(selectedItem.item_type)}</span>
+          <span class="badge {selectedItem.status === 'approved' || selectedItem.status === 'done' ? 'ok' : 'warn'}">{statusJa(selectedItem.status)}</span>
+          {#if selectedItem.item_type !== 'story'}
+            <span class="badge info">機能領域: {featureLabel(selectedItem.component)}</span>
+          {:else}
+            <span class="badge info">横断価値（配下の要件・仕様の機能領域で実現）</span>
+          {/if}
+        </div>
 
         <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
 
@@ -751,7 +758,7 @@
   }
   .filter-bar {
     display: grid;
-    grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(0, 1fr)) auto;
+    grid-template-columns: minmax(150px, 1.8fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 8px;
     align-items: center;
     padding: 10px 12px;
@@ -1101,6 +1108,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .detail-meta-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 8px 0 12px;
   }
   .prompt-preview-pre {
     min-height: 220px;

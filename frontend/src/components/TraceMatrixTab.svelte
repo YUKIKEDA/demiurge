@@ -2,9 +2,11 @@
   // @relation(SPEC-015)
   // @relation(SPEC-017)
   import { apiFetch, type TraceMatrixRow } from '../lib/api';
+  import { featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import {
     INITIAL_MATRIX_FILTER,
+    extractFeatureOptions,
     extractReqOptions,
     filterMatrixRows,
     hasActiveMatrixFilter,
@@ -30,11 +32,12 @@
   let selectedRow = $state<TraceMatrixRow | null>(null);
 
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
-  type MatrixColKey = 'spec' | 'req' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
+  type MatrixColKey = 'spec' | 'req' | 'feature' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
   const DEFAULT_COL_WIDTHS: Record<MatrixColKey, number> = {
     spec: 340,
-    req: 110,
-    pr: 90,
+    req: 104,
+    feature: 136,
+    pr: 84,
     structural: 150,
     behavioral: 165,
     semantic: 135,
@@ -90,6 +93,7 @@
   // Multi-condition filter state (SPEC-015)
   let keyword = $state(INITIAL_MATRIX_FILTER.keyword);
   let reqKeyFilter = $state(INITIAL_MATRIX_FILTER.reqKey);
+  let componentFilter = $state('');
   let verdictFilter = $state<MatrixVerdictFilter>(INITIAL_MATRIX_FILTER.verdict);
   let ciFilter = $state<MatrixCIFilter>(INITIAL_MATRIX_FILTER.ciStatus);
   let prFilter = $state<MatrixPRFilter>(INITIAL_MATRIX_FILTER.prFilter);
@@ -109,16 +113,19 @@
   function resetFilters() {
     keyword = '';
     reqKeyFilter = '';
+    componentFilter = '';
     verdictFilter = '';
     ciFilter = '';
     prFilter = '';
   }
 
   let reqOptions = $derived(extractReqOptions(rows));
+  let featureOptions = $derived(extractFeatureOptions(rows));
   let activeFilter = $derived(
     hasActiveMatrixFilter({
       keyword,
       reqKey: reqKeyFilter,
+      component: componentFilter,
       verdict: verdictFilter,
       ciStatus: ciFilter,
       prFilter,
@@ -128,6 +135,7 @@
     filterMatrixRows(rows, {
       keyword,
       reqKey: reqKeyFilter,
+      component: componentFilter,
       verdict: verdictFilter,
       ciStatus: ciFilter,
       prFilter,
@@ -158,10 +166,16 @@
       <input
         type="text"
         bind:value={keyword}
-        placeholder="キーワード検索 (SPEC / REQ / タイトル / コンポーネント)"
+        placeholder="キーワード検索 (SPEC / REQ / タイトル / 機能領域)"
         aria-label="キーワード検索"
       />
     </div>
+    <select bind:value={componentFilter} aria-label="機能領域絞り込み" data-testid="matrix-feature-filter">
+      <option value="">すべての機能領域</option>
+      {#each featureOptions as opt (opt.id)}
+        <option value={opt.id}>{opt.label}</option>
+      {/each}
+    </select>
     <select bind:value={reqKeyFilter} aria-label="要件絞り込み">
       <option value="">すべての要件 (REQ)</option>
       {#each reqOptions as opt (opt.key)}
@@ -221,10 +235,11 @@
 <!-- Desktop / Mid-width Table with horizontal scroll + sticky key column -->
 <div class="card table-card desktop-table-card">
   <div class="table-scroll">
-    <table class="matrix-table" style="width: {colWidths.spec + colWidths.req + colWidths.pr + colWidths.structural + colWidths.behavioral + colWidths.semantic + colWidths.overall}px">
+    <table class="matrix-table" style="width: {colWidths.spec + colWidths.req + colWidths.feature + colWidths.pr + colWidths.structural + colWidths.behavioral + colWidths.semantic + colWidths.overall}px">
       <colgroup>
         <col style="width: {colWidths.spec}px" />
         <col style="width: {colWidths.req}px" />
+        <col style="width: {colWidths.feature}px" />
         <col style="width: {colWidths.pr}px" />
         <col style="width: {colWidths.structural}px" />
         <col style="width: {colWidths.behavioral}px" />
@@ -250,6 +265,10 @@
             <span class="col-resizer" class:active={resizingCol === 'req'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('req', e)}></span>
           </th>
           <th class="resizable-th">
+            機能領域
+            <span class="col-resizer" class:active={resizingCol === 'feature'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('feature', e)}></span>
+          </th>
+          <th class="resizable-th">
             PR
             <span class="col-resizer" class:active={resizingCol === 'pr'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('pr', e)}></span>
           </th>
@@ -273,9 +292,9 @@
       </thead>
       <tbody>
         {#if rows.length === 0}
-          <tr><td colspan="7" class="muted">仕様がありません。</td></tr>
+          <tr><td colspan="8" class="muted">仕様がありません。</td></tr>
         {:else if filteredRows.length === 0}
-          <tr><td colspan="7" class="muted">現在のフィルタ条件に一致する仕様はありません。</td></tr>
+          <tr><td colspan="8" class="muted">現在のフィルタ条件に一致する仕様はありません。</td></tr>
         {:else}
           {#each filteredRows as r (r.spec_key)}
             {@const det = parseMatrixDetails(r)}
@@ -302,6 +321,7 @@
                 {/if}
               </td>
               <td><code>{r.req_key || '-'}</code></td>
+              <td><span class="badge neutral">{featureLabel(r.component)}</span></td>
               <td>
                 {#if r.pr_number}
                   <a class="pr-link" href={r.pr_url} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>

@@ -10,6 +10,7 @@
     type Item,
     type TriageResponse,
   } from '../lib/api';
+  import { FEATURE_CATALOG } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import EarsCardList from './EarsCardList.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -85,7 +86,7 @@
   }
 
   // --- Mode 2: Manual Direct Entry Form ---
-  const EARS_TEMPLATE = `## 受け入れ条件 (EARS)\n\n### AC-1 (Event-driven)\n- **When** [トリガー条件が発生したとき]\n- **The** [対象コンポーネント]\n- **Shall** [検証可能な応答・結果]\n`;
+  const EARS_TEMPLATE = `## 受け入れ条件 (EARS)\n\n### AC-1 (Event-driven)\n- **When** [トリガー条件が発生したとき]\n- **The** [機能領域]\n- **Shall** [検証可能な応答・結果]\n`;
   let newType = $state<'story' | 'req' | 'spec' | 'adr' | 'task'>('spec');
   let newComponent = $state('');
   let newStatus = $state('approved');
@@ -630,7 +631,7 @@
             ステップ 3: 仕様ドラフト確認・編集（一時ID）
           </h3>
           <p class="muted mt-0">
-            各カードのタイトル・対象コンポーネント・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
+            各カードのタイトル・機能領域・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
           </p>
 
           {#each draft.items as item (item.temp_id)}
@@ -651,12 +652,12 @@
                   />
                 </div>
                 <div class="field-group">
-                  <label class="field-label" for={`draft-comp-${item.temp_id}`}>対象コンポーネント</label>
+                  <label class="field-label" for={`draft-comp-${item.temp_id}`}>機能領域</label>
                   <input
                     id={`draft-comp-${item.temp_id}`}
                     type="text"
                     bind:value={item.component}
-                    placeholder="例: config, verify, web-ui"
+                    list="feature-area-options" placeholder="例: verify（品質検証・保証）, ui（UI・操作性）"
                   />
                 </div>
               </div>
@@ -722,8 +723,8 @@
             </select>
           </div>
           <div class="field-group">
-            <label class="field-label" for="manual-comp">対象コンポーネント</label>
-            <input id="manual-comp" type="text" bind:value={newComponent} placeholder="例: verify, config, web-ui" />
+            <label class="field-label" for="manual-comp">機能領域</label>
+            <input id="manual-comp" type="text" bind:value={newComponent} list="feature-area-options" placeholder="例: verify（品質検証・保証）, ui（UI・操作性）" />
           </div>
           <div class="field-group">
             <label class="field-label" for="manual-status">ステータス</label>
@@ -769,6 +770,11 @@
       </form>
     {/if}
   </div>
+  <datalist id="feature-area-options">
+    {#each FEATURE_CATALOG as fc (fc.id)}
+      <option value={fc.id}>{fc.label} — {fc.description}</option>
+    {/each}
+  </datalist>
 </div>
 
 <style>

@@ -2,7 +2,7 @@
 key: STORY-001
 item_type: story
 title: プロダクト方針から実測テストまでの6層品質保証チェーンを俯瞰し、統一語彙と快適なUIで品質を監査する
-component: assurance
+component: verify
 priority: 1
 status: approved
 ---

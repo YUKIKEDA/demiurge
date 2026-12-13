@@ -2,7 +2,7 @@
 key: SPEC-014
 item_type: spec
 title: ハイブリッド6層品質保証モデル（User Story層）の導入と6層グラフ・Storyインスペクタ
-component: assurance
+component: verify
 priority: 1
 status: approved
 links:

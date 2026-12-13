@@ -1,5 +1,6 @@
 // @relation(SPEC-015)
 import type { TraceMatrixRow, VerificationDetails } from './api';
+import { featureLabel } from './features';
 
 export type MatrixVerdictFilter = '' | 'consistent' | 'warning' | 'inconsistent' | 'unverified';
 export type MatrixCIFilter = '' | 'success' | 'failure' | 'pending' | 'unknown';
@@ -8,6 +9,7 @@ export type MatrixPRFilter = '' | 'has_pr' | 'local_only';
 export interface MatrixFilterState {
   keyword: string;
   reqKey: string;
+  component?: string;
   verdict: MatrixVerdictFilter;
   ciStatus: MatrixCIFilter;
   prFilter: MatrixPRFilter;
@@ -16,6 +18,7 @@ export interface MatrixFilterState {
 export const INITIAL_MATRIX_FILTER: MatrixFilterState = {
   keyword: '',
   reqKey: '',
+  component: '',
   verdict: '',
   ciStatus: '',
   prFilter: '',
@@ -83,10 +86,23 @@ export function extractReqOptions(rows: TraceMatrixRow[]): ReqFilterOption[] {
 /**
  * Returns true if any filter criterion is active.
  */
+export function extractFeatureOptions(rows: TraceMatrixRow[]): { id: string; label: string }[] {
+  const map = new Map<string, string>();
+  for (const r of rows) {
+    const c = (r.component || '').trim();
+    if (c && !map.has(c)) map.set(c, featureLabel(c));
+  }
+  const opts = Array.from(map.entries(), ([id, label]) => ({ id, label }));
+  // oxlint-disable-next-line unicorn/no-array-sort
+  opts.sort((a, b) => a.label.localeCompare(b.label, 'ja'));
+  return opts;
+}
+
 export function hasActiveMatrixFilter(filter: MatrixFilterState): boolean {
   return (
     filter.keyword.trim() !== '' ||
     filter.reqKey !== '' ||
+    (filter.component ?? '') !== '' ||
     filter.verdict !== '' ||
     filter.ciStatus !== '' ||
     filter.prFilter !== ''
@@ -106,6 +122,10 @@ export function filterMatrixRows(
       if (row.req_key) return false;
     } else if (filter.reqKey && row.req_key !== filter.reqKey) {
       return false;
+    }
+
+    if (filter.component) {
+      if ((row.component || '') !== filter.component) return false;
     }
 
     if (filter.verdict) {

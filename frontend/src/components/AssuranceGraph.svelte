@@ -535,10 +535,10 @@
   </div>
 
   {#if graph.features.length > 0}
-    <div class="feature-axis-bar" role="toolbar" aria-label="機能軸フィルタ" data-testid="graph-feature-filter">
+    <div class="feature-axis-bar" role="toolbar" aria-label="機能領域フィルタ" data-testid="graph-feature-filter">
       <span class="feature-axis-label">
         <Icon name="layers" size={12} class="ico-blue" />
-        機能軸:
+        機能領域:
       </span>
       <button
         type="button"

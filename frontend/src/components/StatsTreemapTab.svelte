@@ -1,6 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-017)
   import { apiFetch, type ComponentStat } from '../lib/api';
+  import { featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
@@ -100,10 +101,10 @@
     <div class="card">
       <h3 class="mt-0 section-h3">
         <Icon name="layers" size={15} class="ico-muted" />
-        コンポーネント別カバレッジ &amp; 健全性
+        機能領域別カバレッジ &amp; 健全性
       </h3>
       <p class="muted mt-0" style="font-size:12.5px;">
-        タイルの幅はアイテム数、バーは整合性検証の比率を表します。クリックで該当コンポーネントの仕様へ移動します。
+        タイルの幅はアイテム数、バーは整合性検証の比率を表します。クリックで該当する機能領域の仕様一覧へ移動します。
       </p>
       <div class="treemap">
         {#if stats.length === 0}
@@ -119,7 +120,7 @@
               <div class="tile-top">
                 <span class="tile-name">
                   <Icon name="folder" size={14} class="ico-muted" />
-                  {s.component}
+                  {featureLabel(s.component)}
                 </span>
                 <span class="tile-count">{s.total_items}件</span>
               </div>

@@ -34,7 +34,7 @@ describe('Ubiquitous Language glossary (SPEC-011)', () => {
   it('bans non-general internal jargon across all UI components (SPEC-011 / SPEC-020)', () => {
     const entries = Object.entries(componentSources);
     expect(entries.length).toBeGreaterThan(0);
-    const bannedTerms = ['ローカル実行型', 'GitHub委譲型'];
+    const bannedTerms = ['ローカル実行型', 'GitHub委譲型', 'コンポーネント別カバレッジ'];
     for (const [file, content] of entries) {
       for (const term of bannedTerms) {
         expect(content, `${file} must not contain banned jargon "${term}"`).not.toContain(term);

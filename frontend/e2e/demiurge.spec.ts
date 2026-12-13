@@ -67,13 +67,15 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
-    // 関連マトリクスタブ
+    // 関連マトリクスタブ（統一された「機能領域」フィルタ・列を確認）
     await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
+    await expect(page.getByTestId('matrix-feature-filter')).toBeVisible();
+    await expect(page.locator('th', { hasText: '機能領域' }).first()).toBeVisible();
 
     // カバレッジ分析タブ
     await page.getByRole('button', { name: 'カバレッジ分析' }).click();
-    await expect(page.getByText('コンポーネント別カバレッジ')).toBeVisible();
+    await expect(page.getByText('機能領域別カバレッジ')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -108,7 +110,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 2. カバレッジ分析タブへ遷移 -> コンポーネント絞り込みで仕様一覧へ遷移
     await page.getByRole('button', { name: 'カバレッジ分析' }).click();
     await expect(page).toHaveURL(/tab=stats/);
-    await page.locator('.tile', { hasText: 'verify' }).first().click();
+    await page.locator('.tile', { hasText: '品質検証・保証' }).first().click();
     await expect(page).toHaveURL(/tab=specs/);
     await expect(page).toHaveURL(/component=verify/);
 
@@ -755,7 +757,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('start-triage-btn')).toHaveCount(0);
     const firstDraftCard = page.getByTestId('draft-item-card').first();
     await expect(firstDraftCard.getByText('タイトル')).toBeVisible();
-    await expect(firstDraftCard.getByText('対象コンポーネント')).toBeVisible();
+    await expect(firstDraftCard.getByText('機能領域')).toBeVisible();
 
     // ステップ3 → ステップ2 → ステップ1 へ戻れること
     await page.getByTestId('back-to-step-2-btn').click();
@@ -790,6 +792,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.locator('[data-testid="specs-hierarchy-tree"]').getByText('SPEC-001').first().click();
     await expect(page.getByText('ローカル実行型')).toHaveCount(0);
     await expect(page.getByText('GitHub委譲型')).toHaveCount(0);
+    await expect(page.getByTestId('specs-feature-filter')).toBeVisible();
+    await expect(page.getByTestId('detail-meta-strip')).toContainText('機能領域:');
     await page.getByTestId('prompt-preview-btn').click();
     const promptBox = page.getByTestId('prompt-preview-box');
     await expect(promptBox).toBeVisible();

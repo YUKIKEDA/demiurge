@@ -1,6 +1,7 @@
 // @relation(SPEC-014)
 import type { AssuranceReport, ReqAssurance, SpecAssurance, StoryAssurance } from './api';
 import { formatDurationMS } from './ears';
+import { featureLabel } from './features';
 
 export type GraphLayer = 'product' | 'story' | 'req' | 'spec' | 'impl' | 'test';
 export type NodeHealth = 'ok' | 'warn' | 'ng' | 'muted';
@@ -16,23 +17,7 @@ export interface FeatureSummary {
   specCount: number;
 }
 
-export const FEATURE_LABEL_MAP: Record<string, string> = {
-  verify: '品質検証・自動保証',
-  db: '仕様検索・トレース',
-  ai: 'AI対話・ドラフト',
-  'web-ui': 'UI・可視化',
-  ui: 'UI・操作性',
-  config: '設定・運用基盤',
-  github: 'GitHub連携',
-  ops: '運用・デプロイ',
-  runner: '自動実装ランナー',
-};
-
-export function featureLabel(component?: string): string {
-  const key = (component || '').trim().toLowerCase();
-  if (!key) return '共通機能';
-  return FEATURE_LABEL_MAP[key] ?? component!.trim();
-}
+export { featureLabel } from './features';
 
 export interface GraphNode {
   id: string;
