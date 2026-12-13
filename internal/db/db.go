@@ -181,6 +181,8 @@ func KeyPrefix(itemType string) string {
 	switch itemType {
 	case "need":
 		return "NEED"
+	case "story":
+		return "STORY"
 	case "req":
 		return "REQ"
 	case "spec":

@@ -48,11 +48,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByRole('tooltip')).toContainText('go test -json');
     await page.keyboard.press('Escape');
 
-    // 起動時自動読込された 5階層全体グラフが表示され、新規 SPEC-011..013 も含まれること
+    // 起動時自動読込された 6層ハイブリッド全体グラフが表示され、STORY-001・SPEC-014..016 も含まれること
     await expect(page.getByText('1. Product Goal')).toBeVisible();
-    await expect(page.getByText('5. Verification')).toBeVisible();
+    await expect(page.getByText('2. User Story')).toBeVisible();
+    await expect(page.getByText('6. Verification')).toBeVisible();
+    await expect(page.getByText('STORY-001').first()).toBeVisible();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
-    await expect(page.getByText('SPEC-011').first()).toBeVisible();
+    await expect(page.getByText('SPEC-014').first()).toBeVisible();
 
     // リスト表示へ切り替えて構造化「受け入れ条件」カードを確認
     await page.getByRole('button', { name: 'リスト' }).click();
@@ -66,7 +68,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
     // 関連マトリクスタブ
-    await page.getByRole('button', { name: '関連マトリクス' }).click();
+    await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
 
     // カバレッジ分析タブ
@@ -340,5 +342,126 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.getByRole('button', { name: '承認して正式採番・保存' }).click();
     await expect(page.getByText(/正式採番・保存完了/)).toBeVisible();
+  });
+
+  test('supports 6-layer hybrid graph, 3-way perspective switcher, and Story inspector (SPEC-014)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('1. Product Goal')).toBeVisible();
+    await expect(page.getByText('2. User Story')).toBeVisible();
+    await expect(page.getByText('6. Verification')).toBeVisible();
+
+    // ユーザー視点へ切替 (Goal -> Story -> REQ -> SPEC)
+    await page.getByRole('tab', { name: 'ユーザー視点' }).click();
+    await expect(page.getByText('1. Product Goal')).toBeVisible();
+    await expect(page.getByText('2. User Story')).toBeVisible();
+    await expect(page.getByText('4. Specifications')).toBeVisible();
+    await expect(page.getByText('Realization')).toHaveCount(0);
+
+    // 開発・検証視点へ切替 (REQ -> SPEC -> Impl -> Test)
+    await page.getByRole('tab', { name: '開発・検証視点' }).click();
+    await expect(page.getByText('1. Requirements')).toBeVisible();
+    await expect(page.getByText('4. Verification')).toBeVisible();
+    await expect(page.getByText('User Story')).toHaveCount(0);
+
+    // 全体 (6層) に戻して STORY ノードをインスペクタで確認
+    await page.getByRole('tab', { name: '全体 (6層)' }).click();
+    const storyNode = page.locator('.g-node.layer-story').first();
+    await expect(storyNode).toBeVisible();
+    await storyNode.click();
+    await expect(page.locator('.inspector')).toBeVisible();
+    await expect(page.locator('.inspector').getByText('紐づく要件 (REQ)')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('filters trace matrix with multi-condition bar and switches to card layout under 860px (SPEC-015)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    const countBadge = page.getByTestId('matrix-count-badge');
+    await expect(countBadge).toHaveText(/^表示 (\d+) \/ \1 件$/);
+    const initialBadgeText = (await countBadge.innerText()).trim();
+    const totalMatch = initialBadgeText.match(/\/ (\d+) 件/);
+    const totalRows = totalMatch ? totalMatch[1] : '16';
+
+    // キーワード検索 + 要件絞り込み
+    await page.getByLabel('キーワード検索').fill('SPEC-015');
+    await expect(countBadge).toContainText(`表示 1 / ${totalRows} 件`);
+    await expect(page.locator('.desktop-table-card tbody tr')).toHaveCount(1);
+
+    // 条件リセットで全件へ復帰
+    await page.getByRole('button', { name: '条件リセット' }).click();
+    await expect(countBadge).toHaveText(initialBadgeText);
+
+    // REQ 絞り込み
+    await page.getByLabel('要件絞り込み').selectOption('REQ-006');
+    await expect(countBadge).toContainText(`表示 4 / ${totalRows} 件`);
+
+    // 狭幅画面 (760px <= 860px) でテーブルが非表示になりカードレイアウトへ切替わること
+    await page.setViewportSize({ width: 760, height: 900 });
+    await expect(page.locator('.desktop-table-card')).toBeHidden();
+    await expect(page.locator('.matrix-cards')).toBeVisible();
+    await expect(page.locator('.matrix-card')).toHaveCount(4);
+
+    // カードクリックで検証詳細ドロワーが開くこと
+    await page.locator('.matrix-card').first().click();
+    await expect(page.locator('.drawer')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('replaces disabled GitHub button with clickable setup modal showing reason and repo form (SPEC-016)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    // 旧 disabled ボタン「GitHub 未設定」が存在しないこと
+    await expect(page.getByText('GitHub 未設定')).toHaveCount(0);
+
+    // クリック可能な「GitHub 連携を設定」ボタンでモーダルを開く
+    const setupBtn = page.getByRole('button', { name: 'GitHub 連携を設定' });
+    await expect(setupBtn).toBeVisible();
+    await expect(setupBtn).toBeEnabled();
+    await setupBtn.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('GITHUB_TOKEN');
+    await expect(dialog).toContainText('.env');
+    await expect(dialog).toContainText('demi.yaml');
+
+    // モーダル内から監視リポジトリを登録できること
+    await dialog.getByLabel('GitHub オーナー').fill('YUKIKEDA');
+    await dialog.getByLabel('GitHub リポジトリ名').fill('demiurge');
+    await dialog.getByRole('button', { name: 'リポジトリを登録' }).click();
+    await expect(dialog.locator('.gh-repo-list')).toContainText('YUKIKEDA/demiurge');
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    expect(errors).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.1.0
 locale: ja-JP
 spec_key: SPEC-011
 identifier_rule: "本文および画面ラベルでは「仕様」に統一し、SPEC-xxx 形式は識別子のみで使用する。"
@@ -9,19 +9,19 @@ terms:
     deprecated:
       - Product & Assurance
     category: navigation
-    help: "プロダクト方針・要件・仕様・実装・テストの5層を一望し、全体の品質保証状況を確認する画面です。"
+    help: "プロダクト方針・ユーザーストーリー・要件・仕様・実装・テストの6層を一望し、全体の品質保証状況を確認する画面です。"
   - id: nav_specs
     preferred: 仕様一覧
     deprecated:
       - Specs & EARS
     category: navigation
-    help: "要件・仕様・設計判断(ADR)・タスクの検索、閲覧、編集、受け入れ条件の構文チェックを行う画面です。"
+    help: "ユーザーストーリー・要件・仕様・設計判断(ADR)・タスクの検索、閲覧、編集、受け入れ条件の構文チェックを行う画面です。"
   - id: nav_matrix
     preferred: 関連マトリクス
     deprecated:
       - Traceability
     category: navigation
-    help: "要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を一覧で確認する画面です。"
+    help: "要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。"
   - id: nav_intake
     preferred: 仕様作成（AI対話）
     deprecated:
@@ -42,6 +42,24 @@ terms:
       - Product Charter
     category: domain
     help: "specs/product.md に定義されたプロダクトの目的・対象ユーザー・設計原則・非目標です。"
+  - id: user_story
+    preferred: ユーザーストーリー
+    deprecated:
+      - User Journey Map
+    category: domain
+    help: "対象ユーザー（ペルソナ）ごとの具体的な利用目的と操作フローを定義し、機能要件とプロダクト方針を橋渡しする層です。"
+  - id: perspective_switch
+    preferred: 視点切替
+    deprecated:
+      - Layer Perspective Mode
+    category: action
+    help: "6層全体・ユーザー視点（方針→ストーリー→要件→仕様）・開発・検証視点（要件→仕様→実装→テスト）を切り替えます。"
+  - id: github_setup
+    preferred: GitHub 連携を設定
+    deprecated:
+      - GitHub 未設定
+    category: action
+    help: "現在の GitHub 接続状態と未設定理由を確認し、トークン設定手順および監視リポジトリ登録を行います。"
   - id: rerun_tests
     preferred: テストを再実行
     deprecated:
@@ -78,6 +96,7 @@ forbidden_ui_terms:
   - EARS 構文準拠
   - EARS 受け入れ条件
   - AI Grill
+  - GitHub 未設定
 ---
 
 # Demiurge ユビキタス言語辞書

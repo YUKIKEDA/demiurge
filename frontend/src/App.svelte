@@ -1,6 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-011)
   // @relation(SPEC-012)
+  // @relation(SPEC-016)
   import { onMount } from 'svelte';
   import { apiFetch, type HealthInfo } from './lib/api';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
@@ -25,6 +26,7 @@
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
   import IntakeGrillTab from './components/IntakeGrillTab.svelte';
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
+  import GitHubSetupModal from './components/GitHubSetupModal.svelte';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -65,6 +67,7 @@
   let historyMaxIndex = $state(0);
   let toast = $state('');
   let logModal = $state<{ title: string; text: string } | null>(null);
+  let showGitHubModal = $state(false);
 
   // Collapsible & resizable left sidebar state
   let sidebarWidth = $state(loadSidebarWidth());
@@ -217,10 +220,16 @@
     toastTimer = window.setTimeout(() => (toast = ''), 3400);
   }
 
+  async function loadHealth() {
+    try {
+      health = await apiFetch<HealthInfo>('/api/health');
+    } catch {
+      health = null;
+    }
+  }
+
   $effect(() => {
-    apiFetch<HealthInfo>('/api/health')
-      .then((h) => (health = h))
-      .catch(() => (health = null));
+    loadHealth();
   });
 
   async function syncGithub() {
@@ -301,16 +310,36 @@
       >
         <span class="dot {health?.status === 'ok' ? 'online' : 'offline'}"></span>
       </div>
-      <button
-        type="button"
-        class="btn secondary icon-only"
-        onclick={syncGithub}
-        disabled={!health?.github_configured}
-        title={health?.github_configured ? 'GitHub PR 状態を即時同期' : 'GITHUB_TOKEN 未設定'}
-        aria-label={health?.github_configured ? 'GitHub 同期' : 'GitHub 未設定'}
-      >
-        <Icon name="refresh" size={14} />
-      </button>
+      {#if health?.github_configured}
+        <button
+          type="button"
+          class="btn secondary icon-only"
+          onclick={syncGithub}
+          title="GitHub PR 状態を即時同期"
+          aria-label="GitHub 同期"
+        >
+          <Icon name="refresh" size={14} />
+        </button>
+        <button
+          type="button"
+          class="btn ghost icon-only"
+          onclick={() => (showGitHubModal = true)}
+          title={GLOSSARY.githubSetup.help}
+          aria-label="GitHub 連携設定を開く"
+        >
+          <Icon name="sliders" size={14} />
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="btn secondary icon-only gh-setup-btn"
+          onclick={() => (showGitHubModal = true)}
+          title={health?.github_reason || GLOSSARY.githubSetup.help}
+          aria-label={GLOSSARY.githubSetup.label}
+        >
+          <Icon name="sliders" size={14} />
+        </button>
+      {/if}
     {:else}
       <div class="sys-card">
         <div class="sys-row">
@@ -329,16 +358,38 @@
           </span>
         </div>
       </div>
-      <button
-        type="button"
-        class="btn secondary full"
-        onclick={syncGithub}
-        disabled={!health?.github_configured}
-        title={health?.github_configured ? 'GitHub PR 状態を即時同期' : 'GITHUB_TOKEN 未設定'}
-      >
-        <Icon name="refresh" size={14} />
-        <span>{health?.github_configured ? 'GitHub 同期' : 'GitHub 未設定'}</span>
-      </button>
+      {#if health?.github_configured}
+        <div class="gh-action-row">
+          <button
+            type="button"
+            class="btn secondary full"
+            onclick={syncGithub}
+            title="GitHub PR 状態を即時同期"
+          >
+            <Icon name="refresh" size={14} />
+            <span>GitHub 同期</span>
+          </button>
+          <button
+            type="button"
+            class="btn secondary icon-only"
+            onclick={() => (showGitHubModal = true)}
+            title="GitHub 連携設定・監視リポジトリを確認"
+            aria-label="GitHub 連携設定を開く"
+          >
+            <Icon name="sliders" size={14} />
+          </button>
+        </div>
+      {:else}
+        <button
+          type="button"
+          class="btn secondary full gh-setup-btn"
+          onclick={() => (showGitHubModal = true)}
+          title={health?.github_reason || GLOSSARY.githubSetup.help}
+        >
+          <Icon name="sliders" size={14} />
+          <span>{GLOSSARY.githubSetup.label}</span>
+        </button>
+      {/if}
     {/if}
   </div>
 </aside>
@@ -438,6 +489,16 @@
       <pre class="log-view">{logModal.text}</pre>
     </div>
   </div>
+{/if}
+
+{#if showGitHubModal}
+  <GitHubSetupModal
+    {health}
+    onClose={() => (showGitHubModal = false)}
+    onNotify={notify}
+    onRefreshHealth={loadHealth}
+    onSyncNow={syncGithub}
+  />
 {/if}
 
 {#if toast}
@@ -587,6 +648,20 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 6px;
+  }
+  .gh-action-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+  .gh-setup-btn {
+    border-color: rgba(245, 158, 11, 0.4);
+    color: #fcd34d;
+  }
+  .gh-setup-btn:hover {
+    border-color: rgba(245, 158, 11, 0.7);
+    background: rgba(245, 158, 11, 0.08);
   }
   .icon-only {
     width: 34px;

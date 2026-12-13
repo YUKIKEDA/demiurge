@@ -1,14 +1,16 @@
 <script lang="ts">
   // @relation(SPEC-013)
+  // @relation(SPEC-014)
   import { untrack } from 'svelte';
   import { GLOSSARY } from '../lib/glossary';
-  import type { AssuranceReport, CodeEvidence, ReqAssurance, SpecAssurance } from '../lib/api';
+  import type { AssuranceReport, CodeEvidence, ReqAssurance, SpecAssurance, StoryAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import {
     buildAssuranceGraph,
     collectLineage,
     type GraphLayer,
     type GraphNode,
+    type GraphPerspective,
     type NodeHealth,
   } from '../lib/graphLayout';
   import {
@@ -25,6 +27,7 @@
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -48,7 +51,10 @@
 
   let { report, requirements, unlinkedSpecs, onOpenSpec }: Props = $props();
 
-  let graph = $derived(buildAssuranceGraph(report, requirements, unlinkedSpecs));
+  let perspective = $state<GraphPerspective>('all');
+  let graph = $derived(
+    buildAssuranceGraph(report, requirements, unlinkedSpecs, perspective, report.stories, report.direct_requirements),
+  );
 
   let hoveredId = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
@@ -170,7 +176,7 @@
   // Initial & dimension-change auto-fit (strictly untracked so zoom/pan changes NEVER re-trigger fitToView)
   $effect(() => {
     const el = containerEl;
-    const sig = `${graph.width}x${graph.height}`;
+    const sig = `${perspective}:${graph.width}x${graph.height}`;
     if (!el) return;
 
     if (lastFitSignature !== sig) {
@@ -408,7 +414,21 @@
       .filter((item): item is { edge: (typeof graph.edges)[number]; path: string } => item !== null);
   });
 
+  // Clear selection if selected node disappears after perspective switch
+  $effect(() => {
+    if (selectedId && !graph.nodes.some((n) => n.id === selectedId)) {
+      selectedId = null;
+      inspectorCollapsed = false;
+    }
+  });
+
   // Lookup maps for inspector
+  let storyByKey = $derived.by(() => {
+    const m = new Map<string, StoryAssurance>();
+    for (const st of report.stories || []) m.set(st.story.key, st);
+    return m;
+  });
+
   let reqByKey = $derived.by(() => {
     const m = new Map<string, ReqAssurance>();
     for (const rq of requirements) m.set(rq.req.key, rq);
@@ -428,6 +448,8 @@
     switch (layer) {
       case 'product':
         return 'compass';
+      case 'story':
+        return 'users';
       case 'req':
         return 'target';
       case 'spec':
@@ -470,13 +492,47 @@
 
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
-    <div class="graph-hint">
-      <Icon name="network" size={14} class="ico-muted" />
-      {#if isMaximized}
-        <span>ドラッグで移動 · ホイールで拡大縮小 · Escで通常表示 · クリックで詳細</span>
-      {:else}
-        <span>ドラッグで移動 · Ctrl/Cmd+ホイールで拡大縮小 · クリックで詳細 · ダブルクリックで中央フォーカス</span>
-      {/if}
+    <div class="perspective-wrap">
+      <div class="segmented perspective-switch" role="tablist" aria-label={GLOSSARY.perspectiveSwitch.label}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={perspective === 'all'}
+          class="seg-btn {perspective === 'all' ? 'active' : ''}"
+          onclick={() => (perspective = 'all')}
+          title="Product Goal → User Story → REQ → SPEC → Impl → Test の6層全体を表示"
+        >
+          全体 (6層)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={perspective === 'user'}
+          class="seg-btn {perspective === 'user' ? 'active' : ''}"
+          onclick={() => (perspective = 'user')}
+          title="Goal → Story → REQ → SPEC のユーザー価値チェーンを表示"
+        >
+          ユーザー視点
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={perspective === 'dev'}
+          class="seg-btn {perspective === 'dev' ? 'active' : ''}"
+          onclick={() => (perspective = 'dev')}
+          title="REQ → SPEC → Impl → Test の開発・検証チェーンを表示"
+        >
+          開発・検証視点
+        </button>
+      </div>
+      <HelpTooltip text={GLOSSARY.perspectiveSwitch.help} label="視点切替の説明" align="left" />
+      <div class="graph-hint">
+        {#if isMaximized}
+          <span>ドラッグ移動 · ホイール拡縮 · Escで通常表示</span>
+        {:else}
+          <span>ドラッグ移動 · Ctrl/Cmd+ホイール拡縮 · クリック詳細</span>
+        {/if}
+      </div>
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
@@ -517,7 +573,7 @@
       class="graph-viewport"
       class:dragging
       role="application"
-      aria-label="5層トレーサビリティ・ノードグラフ"
+      aria-label="6層トレーサビリティ・ノードグラフ"
       tabindex="0"
       style="background-size: {gridStepPx}px {gridStepPx}px; background-position: {Math.round(panX)}px {Math.round(panY)}px;"
       bind:this={containerEl}
@@ -545,7 +601,7 @@
               stroke={edgeColor(pe.edge.status, isFocusEdge)}
               stroke-width={isFocusEdge ? Math.max(1.5, 2.2 * zoom) : Math.max(1, 1.4 * zoom)}
               stroke-opacity={isHighlighted ? (isFocusEdge ? 0.95 : 0.65) : 0.14}
-              stroke-dasharray={pe.edge.status === 'warn' ? '5 4' : undefined}
+              stroke-dasharray={pe.edge.status === 'warn' ? '5 4' : pe.edge.direct ? '6 3' : undefined}
             />
           {/each}
         </svg>
@@ -612,7 +668,7 @@
               </span>
             </div>
             <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
-            {#if typo.showSubtitle && (node.layer === 'product' || node.layer === 'req' || node.layer === 'spec')}
+            {#if typo.showSubtitle && (node.layer === 'product' || node.layer === 'story' || node.layer === 'req' || node.layer === 'spec')}
               <div class="g-node-sub" style="font-size:{typo.subFontPx}px;">{node.subtitle}</div>
             {/if}
           </button>
@@ -697,7 +753,7 @@
               <div class="insp-fulltitle">{selectedNode.fullTitle}</div>
             {/if}
 
-            {#if selectedNode.refKey && (selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
+            {#if selectedNode.refKey && (selectedNode.layer === 'story' || selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
               <div class="insp-actions">
                 <button type="button" class="btn secondary small" onclick={() => onOpenSpec(selectedNode!.refKey!)}>
                   <Icon name="external-link" size={12} />
@@ -733,6 +789,28 @@
                     {/each}
                   </ul>
                 </div>
+              </div>
+            {:else if selectedNode.layer === 'story' && selectedNode.refKey && storyByKey.get(selectedNode.refKey)}
+              {@const st = storyByKey.get(selectedNode.refKey)!}
+              {#if st.story.body_md}
+                <div class="md-rendered">
+                  {@html renderMarkdown(st.story.body_md)}
+                </div>
+              {/if}
+              <div class="insp-label mt-8"><Icon name="target" size={13} /> 紐づく要件 (REQ)</div>
+              <div class="insp-spec-links">
+                {#each st.requirements as rq (rq.req.key)}
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    onclick={() => {
+                      selectedId = `req:${rq.req.key}`;
+                    }}
+                  >
+                    <Icon name="target" size={12} />
+                    {rq.req.key}: {rq.req.title}
+                  </button>
+                {/each}
               </div>
             {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
               {@const rq = reqByKey.get(selectedNode.refKey)!}
@@ -822,6 +900,39 @@
     gap: 10px;
     flex-wrap: wrap;
     flex-shrink: 0;
+  }
+  .perspective-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .perspective-switch {
+    display: inline-flex;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .perspective-switch .seg-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 4px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .perspective-switch .seg-btn:hover {
+    color: var(--text);
+  }
+  .perspective-switch .seg-btn.active {
+    background: var(--panel-2);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .graph-hint {
     display: flex;

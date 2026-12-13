@@ -1,8 +1,8 @@
--- コアグラフ: 要件(req) / 仕様(spec) / ADR(adr) / タスク(task) / 任意要求(need)
+-- コアグラフ: ユーザーストーリー(story) / 要件(req) / 仕様(spec) / ADR(adr) / タスク(task) / 任意要求(need)
 CREATE TABLE IF NOT EXISTS items (
     id            TEXT PRIMARY KEY,
     key           TEXT NOT NULL UNIQUE,
-    item_type     TEXT NOT NULL CHECK (item_type IN ('need', 'req', 'spec', 'adr', 'task')),
+    item_type     TEXT NOT NULL CHECK (item_type IN ('need', 'story', 'req', 'spec', 'adr', 'task')),
     title         TEXT NOT NULL,
     body_md       TEXT NOT NULL DEFAULT '',
     status        TEXT NOT NULL CHECK (status IN ('intake', 'grilling', 'draft', 'approved', 'in_progress', 'done', 'deprecated')),
@@ -22,13 +22,14 @@ CREATE INDEX IF NOT EXISTS idx_items_component ON items(component);
 
 -- 正式キー採番シーケンス（REQ-001, SPEC-001 等をトランザクション内で安全に連番採番）
 CREATE TABLE IF NOT EXISTS key_sequences (
-    item_type TEXT PRIMARY KEY CHECK (item_type IN ('need', 'req', 'spec', 'adr', 'task')),
+    item_type TEXT PRIMARY KEY CHECK (item_type IN ('need', 'story', 'req', 'spec', 'adr', 'task')),
     next_val  INTEGER NOT NULL DEFAULT 1
 );
 
 INSERT OR IGNORE INTO key_sequences(item_type, next_val) VALUES
-    ('need', 1),
-    ('req',  1),
+    ('need',  1),
+    ('story', 1),
+    ('req',   1),
     ('spec', 1),
     ('adr',  1),
     ('task', 1);

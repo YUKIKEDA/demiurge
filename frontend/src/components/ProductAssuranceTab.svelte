@@ -171,7 +171,7 @@
       <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
     <div class="muted subtitle">
-      {GLOSSARY.fiveLayerChain.label} (<code>go test -json</code>)
+      {GLOSSARY.sixLayerChain.label} (<code>go test -json</code>)
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
@@ -292,7 +292,7 @@
         ></div>
       </div>
       <div class="kpi-sub">
-        要件 {report.summary.total_reqs} · 仕様 {report.summary.total_specs} · ADR {report.summary.total_adrs}
+        ストーリー {report.summary.total_stories} · 要件 {report.summary.total_reqs} · 仕様 {report.summary.total_specs} · ADR {report.summary.total_adrs}
       </div>
     </div>
 
@@ -382,7 +382,7 @@
       <input
         type="text"
         bind:value={searchText}
-        placeholder="REQ / SPEC キー・タイトル・コンポーネントで絞り込み..."
+        placeholder="STORY / REQ / SPEC キー・タイトル・コンポーネントで絞り込み..."
       />
     </div>
     <div class="toolbar-right">

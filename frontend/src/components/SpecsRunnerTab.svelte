@@ -55,7 +55,7 @@
   let promptPreview = $state('');
 
   let showNewForm = $state(false);
-  let newType = $state<'req' | 'spec' | 'adr' | 'task'>('spec');
+  let newType = $state<'story' | 'req' | 'spec' | 'adr' | 'task'>('spec');
   let newComponent = $state('');
   let newStatus = $state('approved');
   let newTitle = $state('');
@@ -88,6 +88,8 @@
 
   function typeIcon(t: string): IconName {
     switch (t) {
+      case 'story':
+        return 'users';
       case 'req':
         return 'target';
       case 'spec':
@@ -305,6 +307,7 @@
   </div>
   <select bind:value={filterType} onchange={loadItems}>
     <option value="">全種別</option>
+    <option value="story">story (ユーザーストーリー)</option>
     <option value="req">req (要件)</option>
     <option value="spec">spec (外部仕様)</option>
     <option value="adr">adr (意思決定)</option>
@@ -342,6 +345,7 @@
     </div>
     <div class="grid-3 mt-8">
       <select bind:value={newType} onchange={scheduleNewLint}>
+        <option value="story">story</option>
         <option value="req">req</option>
         <option value="spec">spec</option>
         <option value="adr">adr</option>

@@ -90,3 +90,101 @@ func TestGraphInspectorAndViewportContract(t *testing.T) {
 		t.Errorf("graphViewport.ts missing @relation(SPEC-013)")
 	}
 }
+
+// @relation(SPEC-014)
+func TestSixLayerPerspectiveGraphContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+
+	layoutBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "lib", "graphLayout.ts"))
+	if err != nil {
+		t.Fatalf("read graphLayout.ts: %v", err)
+	}
+	layoutSrc := string(layoutBytes)
+	for _, token := range []string{"@relation(SPEC-014)", "GraphPerspective", "User Story", "story:"} {
+		if !strings.Contains(layoutSrc, token) {
+			t.Errorf("graphLayout.ts missing required 6-layer token %q", token)
+		}
+	}
+
+	graphBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "AssuranceGraph.svelte"))
+	if err != nil {
+		t.Fatalf("read AssuranceGraph.svelte: %v", err)
+	}
+	graphSrc := string(graphBytes)
+	for _, token := range []string{"@relation(SPEC-014)", "全体 (6層)", "ユーザー視点", "開発・検証視点", "perspectiveSwitch"} {
+		if !strings.Contains(graphSrc, token) {
+			t.Errorf("AssuranceGraph.svelte missing required perspective token %q", token)
+		}
+	}
+}
+
+// @relation(SPEC-015)
+func TestTraceMatrixFilterAndResponsiveContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+
+	filterBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "lib", "matrixFilter.ts"))
+	if err != nil {
+		t.Fatalf("read matrixFilter.ts: %v", err)
+	}
+	if !strings.Contains(string(filterBytes), "@relation(SPEC-015)") {
+		t.Errorf("matrixFilter.ts missing @relation(SPEC-015)")
+	}
+
+	matrixBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "TraceMatrixTab.svelte"))
+	if err != nil {
+		t.Fatalf("read TraceMatrixTab.svelte: %v", err)
+	}
+	matrixSrc := string(matrixBytes)
+	for _, token := range []string{
+		"@relation(SPEC-015)",
+		"matrix-filter-bar",
+		"条件リセット",
+		"sticky-col",
+		"position: sticky",
+		"@media (max-width: 860px)",
+		"matrix-cards",
+	} {
+		if !strings.Contains(matrixSrc, token) {
+			t.Errorf("TraceMatrixTab.svelte missing required token %q", token)
+		}
+	}
+}
+
+// @relation(SPEC-016)
+func TestGitHubSetupModalAndSidebarContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+
+	appBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "App.svelte"))
+	if err != nil {
+		t.Fatalf("read App.svelte: %v", err)
+	}
+	appSrc := string(appBytes)
+	if strings.Contains(appSrc, "GitHub 未設定") {
+		t.Errorf("App.svelte must not contain legacy disabled label 'GitHub 未設定'")
+	}
+	for _, token := range []string{"@relation(SPEC-016)", "GitHubSetupModal", "githubSetup"} {
+		if !strings.Contains(appSrc, token) {
+			t.Errorf("App.svelte missing required GitHub setup token %q", token)
+		}
+	}
+
+	modalBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "GitHubSetupModal.svelte"))
+	if err != nil {
+		t.Fatalf("read GitHubSetupModal.svelte: %v", err)
+	}
+	modalSrc := string(modalBytes)
+	for _, token := range []string{"@relation(SPEC-016)", "GITHUB_TOKEN", ".env", "demi.yaml", "/api/github/repos", "github_reason"} {
+		if !strings.Contains(modalSrc, token) {
+			t.Errorf("GitHubSetupModal.svelte missing required token %q", token)
+		}
+	}
+}

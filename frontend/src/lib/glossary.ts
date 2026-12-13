@@ -17,15 +17,15 @@ export interface GlossaryEntry {
 export const GLOSSARY = {
   navAssurance: {
     label: '品質ダッシュボード',
-    help: 'プロダクト方針・要件・仕様・実装・テストの5層を一望し、全体の品質保証状況を確認する画面です。',
+    help: 'プロダクト方針・ユーザーストーリー・要件・仕様・実装・テストの6層を一望し、全体の品質保証状況を確認する画面です。',
   },
   navSpecs: {
     label: '仕様一覧',
-    help: '要件・仕様・設計判断(ADR)・タスクの検索、閲覧、編集、受け入れ条件の構文チェックを行う画面です。',
+    help: 'ユーザーストーリー・要件・仕様・設計判断(ADR)・タスクの検索、閲覧、編集、受け入れ条件の構文チェックを行う画面です。',
   },
   navMatrix: {
     label: '関連マトリクス',
-    help: '要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を一覧で確認する画面です。',
+    help: '要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。',
   },
   navIntake: {
     label: '仕様作成（AI対話）',
@@ -38,6 +38,18 @@ export const GLOSSARY = {
   productCharter: {
     label: 'プロダクト方針',
     help: 'specs/product.md に定義されたプロダクトの目的・対象ユーザー・設計原則・非目標です。',
+  },
+  userStory: {
+    label: 'ユーザーストーリー',
+    help: '対象ユーザー（ペルソナ）ごとの具体的な利用目的と操作フローを定義し、機能要件とプロダクト方針を橋渡しする層です。',
+  },
+  perspectiveSwitch: {
+    label: '視点切替',
+    help: '6層全体・ユーザー視点（方針→ストーリー→要件→仕様）・開発・検証視点（要件→仕様→実装→テスト）を切り替えます。',
+  },
+  githubSetup: {
+    label: 'GitHub 連携を設定',
+    help: '現在の GitHub 接続状態と未設定理由を確認し、トークン設定手順および監視リポジトリ登録を行います。',
   },
   rerunTests: {
     label: 'テストを再実行',
@@ -63,9 +75,9 @@ export const GLOSSARY = {
     label: 'テスト実測保証',
     help: '仕様に紐づく自動テストが直近の実行で PASS した件数と実行時間(ms)を示します。',
   },
-  fiveLayerChain: {
-    label: 'プロダクト方針 → 要件 → 仕様 → 実装証跡 (AST) → テスト保証',
-    help: 'プロダクト方針から要件・仕様・実装コード・テスト結果までの追跡チェーンです。',
+  sixLayerChain: {
+    label: 'プロダクト方針 → ユーザーストーリー → 要件 → 仕様 → 実装証跡 (AST) → テスト保証',
+    help: 'プロダクト方針からユーザーストーリー・要件・仕様・実装コード・テスト結果までのハイブリッド6層追跡チェーンです。',
   },
 } as const satisfies Record<string, GlossaryEntry>;
 

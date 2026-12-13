@@ -105,3 +105,74 @@ func TestEvidenceEngine_ScanASTAndParseGoTestJSON(t *testing.T) {
 		t.Fatalf("SPEC-009 not found in Requirements chain")
 	}
 }
+
+// @relation(SPEC-014)
+func TestHybridSixLayerAssuranceModel(t *testing.T) {
+	repoRoot := filepath.Join("..", "..")
+	specsDir := filepath.Join(repoRoot, "specs")
+
+	st, err := db.Open(filepath.Join(t.TempDir(), "six_layer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+
+	if _, bootErr := BootstrapFromDir(ctx, st, specsDir); bootErr != nil {
+		t.Fatalf("BootstrapFromDir: %v", bootErr)
+	}
+
+	// Verify story auto-sequencing creates STORY-005 after STORY-001..004
+	created, err := st.CreateItem(ctx, db.Item{
+		ItemType:  "story",
+		Title:     "一時テスト用ユーザーストーリー",
+		Component: "assurance",
+		Status:    "draft",
+		CreatedBy: "test",
+	})
+	if err != nil {
+		t.Fatalf("CreateItem(story): %v", err)
+	}
+	if created.Key != "STORY-005" {
+		t.Fatalf("expected STORY-005, got %s", created.Key)
+	}
+	if delErr := st.DeleteItem(ctx, created.Key); delErr != nil {
+		t.Fatalf("DeleteItem(STORY-005): %v", err)
+	}
+
+	// Verify ExportToDir writes specs/story/STORY-001.md
+	exportDir := filepath.Join(t.TempDir(), "exported")
+	if _, expErr := ExportToDir(ctx, st, exportDir); expErr != nil {
+		t.Fatalf("ExportToDir: %v", expErr)
+	}
+
+	eng := NewAssuranceEngine(st, specsDir, repoRoot)
+	if scanErr := eng.ScanStatic(); scanErr != nil {
+		t.Fatalf("ScanStatic: %v", scanErr)
+	}
+	rep, err := eng.BuildReport(ctx)
+	if err != nil {
+		t.Fatalf("BuildReport: %v", err)
+	}
+
+	if rep.Summary.TotalStories != 4 {
+		t.Fatalf("expected total_stories=4, got %d", rep.Summary.TotalStories)
+	}
+	if len(rep.Stories) != 4 {
+		t.Fatalf("expected 4 StoryAssurance groups, got %d", len(rep.Stories))
+	}
+
+	// Functional REQs (REQ-001, 002, 003, 005, 006) must be grouped under STORY-001..004
+	storyReqCount := 0
+	for _, stNode := range rep.Stories {
+		storyReqCount += len(stNode.Requirements)
+	}
+	if storyReqCount != 5 {
+		t.Fatalf("expected 5 functional REQs under stories, got %d", storyReqCount)
+	}
+
+	// Pure non-functional constraint REQ-004 must connect directly from Product Goal
+	if len(rep.DirectRequirements) != 1 || rep.DirectRequirements[0].Req.Key != "REQ-004" {
+		t.Fatalf("expected direct_requirements=[REQ-004], got %+v", rep.DirectRequirements)
+	}
+}

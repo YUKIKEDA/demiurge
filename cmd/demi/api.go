@@ -78,11 +78,39 @@ func currentUser(r *http.Request) string {
 	return "demiurge-operator"
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+// @relation(SPEC-016)
+// evaluateGitHubHealth returns whether GitHub polling is ready and a concrete Japanese reason when unconfigured.
+func evaluateGitHubHealth(tokenSet bool, repoCount int) (configured bool, reason string) {
+	switch {
+	case !tokenSet && repoCount == 0:
+		return false, "環境変数 GITHUB_TOKEN（または .env / demi.yaml の github_token）が未検出で、監視リポジトリも未登録です"
+	case !tokenSet:
+		return false, "環境変数 GITHUB_TOKEN（または .env / demi.yaml の github_token）が未検出です"
+	case repoCount == 0:
+		return false, "監視対象リポジトリが未登録です（設定モーダルからリポジトリを追加してください）"
+	default:
+		return true, ""
+	}
+}
+
+// @relation(SPEC-016)
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	repoCount := 0
+	if s.Store != nil {
+		if repos, err := s.Store.ListGitHubRepos(r.Context()); err == nil {
+			repoCount = len(repos)
+		}
+	}
+	tokenSet := strings.TrimSpace(s.GHToken) != ""
+	ghConfigured, ghReason := evaluateGitHubHealth(tokenSet, repoCount)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":            "ok",
 		"ai_provider":       s.AI.Name(),
-		"github_configured": s.GHToken != "",
+		"github_configured": ghConfigured,
+		"github_token_set":  tokenSet,
+		"github_repo_count": repoCount,
+		"github_reason":     ghReason,
 		"specs_dir":         s.SpecsDir,
 		"specs_loaded":      s.SpecsLoaded,
 		"repo_root":         s.RepoRoot,

@@ -2,6 +2,9 @@ export interface HealthInfo {
   status: string;
   ai_provider: string;
   github_configured: boolean;
+  github_token_set?: boolean;
+  github_repo_count?: number;
+  github_reason?: string;
   specs_dir?: string;
   specs_loaded?: boolean;
   repo_root?: string;
@@ -77,7 +80,7 @@ export interface CodeEvidence {
 export interface Item {
   id: string;
   key: string;
-  item_type: 'need' | 'req' | 'spec' | 'adr' | 'task';
+  item_type: 'need' | 'story' | 'req' | 'spec' | 'adr' | 'task';
   title: string;
   body_md: string;
   status: string;
@@ -135,6 +138,7 @@ export interface SpecAssurance {
 
 export interface ReqAssurance {
   req: Item;
+  story_keys?: string[];
   specs: SpecAssurance[];
   adrs: Item[];
   passed_specs: number;
@@ -142,7 +146,16 @@ export interface ReqAssurance {
   health_status: 'verified' | 'static_ok' | 'warning' | 'failed';
 }
 
+export interface StoryAssurance {
+  story: Item;
+  requirements: ReqAssurance[];
+  passed_specs: number;
+  total_specs: number;
+  health_status: 'verified' | 'static_ok' | 'warning' | 'failed';
+}
+
 export interface AssuranceSummary {
+  total_stories: number;
   total_reqs: number;
   total_specs: number;
   total_adrs: number;
@@ -158,6 +171,8 @@ export interface AssuranceSummary {
 export interface AssuranceReport {
   product: ProductCharter;
   summary: AssuranceSummary;
+  stories: StoryAssurance[];
+  direct_requirements: ReqAssurance[];
   requirements: ReqAssurance[];
   unlinked_specs: SpecAssurance[];
   orphan_keys: string[];

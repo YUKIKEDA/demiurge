@@ -4,12 +4,12 @@ tagline: Mechanical Software Engineering & Quality Assurance Platform
 version: 1.0.0
 repo_url: https://github.com/YUKIKEDA/demiurge
 purpose: >
-  要件 (REQ)・厳格な EARS 外部仕様 (SPEC)・アーキテクチャ決定記録 (ADR)・実装コード・実測テスト証跡を
+  プロダクト方針・ユーザーストーリー (STORY)・要件 (REQ)・厳格な EARS 外部仕様 (SPEC)・アーキテクチャ決定記録 (ADR)・実装コード・実測テスト証跡を
   単一バイナリ上で機械的に接続・検証・可視化し、「仕様と実装の乖離」と「検証不能な曖昧仕様」をゼロにする
   商用レベルのソフトウェア開発・品質保証基盤。
 personas:
   - role: "Product Owner / Tech Lead"
-    goal: "プロダクトの目的と非目標を明文化し、全要件が厳格な仕様と実測テストで保証されているかを一目で把握する。"
+    goal: "プロダクトの目的と非目標を明文化し、ユーザーストーリーと全要件が厳格な仕様と実測テストで保証されているかを一目で把握する。"
   - role: "QA / Quality Assurance Engineer"
     goal: "全 SPEC の EARS 構文準拠・曖昧表現排除・実装箇所・テスト合否と実行時間(ms)を証拠付きで監査する。"
   - role: "Software Engineer"
@@ -30,7 +30,7 @@ non_goals:
 ---
 
 ## Product Mission
-Demiurge は単なる仕様書 CRUD ツールではなく、**Product Charter → REQ → EARS SPEC → ADR → 実装コード証跡 → 実測テスト保証** の 6 層を一貫した機械検証チェーンとして管理・可視化する品質保証基盤です。
+Demiurge は単なる仕様書 CRUD ツールではなく、**Product Goal → User Story (STORY) → 要件 (REQ) → 外部仕様 (SPEC) → 実装コード証跡 → 実測テスト保証** のハイブリッド 6 層を一貫した機械検証チェーンとして管理・可視化する品質保証基盤です。
 
 ## Why Demiurge Exists
 - 仕様書が自然言語の箇条書きに留まると、実装者・テスター・AIエージェント間で解釈が割れ、回帰や抜け漏れが発生します。

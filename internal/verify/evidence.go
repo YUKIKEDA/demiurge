@@ -143,6 +143,7 @@ type SpecAssurance struct {
 // ReqAssurance groups SPECs and ADRs under one Product Requirement (REQ).
 type ReqAssurance struct {
 	Req          db.Item         `json:"req"`
+	StoryKeys    []string        `json:"story_keys,omitempty"`
 	Specs        []SpecAssurance `json:"specs"`
 	ADRs         []db.Item       `json:"adrs"`
 	PassedSpecs  int             `json:"passed_specs"`
@@ -150,8 +151,18 @@ type ReqAssurance struct {
 	HealthStatus string          `json:"health_status"` // verified | static_ok | warning | failed
 }
 
+// StoryAssurance groups functional Requirements (REQ) under one User Story (STORY).
+type StoryAssurance struct {
+	Story        db.Item        `json:"story"`
+	Requirements []ReqAssurance `json:"requirements"`
+	PassedSpecs  int            `json:"passed_specs"`
+	TotalSpecs   int            `json:"total_specs"`
+	HealthStatus string         `json:"health_status"` // verified | static_ok | warning | failed
+}
+
 // AssuranceSummary holds top-level commercial KPI metrics for the landing dashboard.
 type AssuranceSummary struct {
+	TotalStories    int     `json:"total_stories"`
 	TotalReqs       int     `json:"total_reqs"`
 	TotalSpecs      int     `json:"total_specs"`
 	TotalADRs       int     `json:"total_adrs"`
@@ -164,20 +175,22 @@ type AssuranceSummary struct {
 	AssuranceScore  float64 `json:"assurance_score"`
 }
 
-// AssuranceReport is the complete Product -> REQ -> EARS SPEC -> Impl -> Test payload.
+// AssuranceReport is the complete hybrid 6-layer Product -> Story -> REQ -> EARS SPEC -> Impl -> Test payload.
 type AssuranceReport struct {
-	Product           ProductCharter   `json:"product"`
-	Summary           AssuranceSummary `json:"summary"`
-	Requirements      []ReqAssurance   `json:"requirements"`
-	UnlinkedSpecs     []SpecAssurance  `json:"unlinked_specs"`
-	OrphanKeys        []string         `json:"orphan_keys"`
-	RepoRoot          string           `json:"repo_root"`
-	SpecsDir          string           `json:"specs_dir"`
-	LastStaticScanAt  string           `json:"last_static_scan_at"`
-	LastLiveRunAt     string           `json:"last_live_run_at,omitempty"`
-	LiveRunStatus     string           `json:"live_run_status"` // idle | running | passed | failed | unavailable
-	LiveRunDurationMS float64          `json:"live_run_duration_ms"`
-	LiveRunError      string           `json:"live_run_error,omitempty"`
+	Product            ProductCharter   `json:"product"`
+	Summary            AssuranceSummary `json:"summary"`
+	Stories            []StoryAssurance `json:"stories"`
+	DirectRequirements []ReqAssurance   `json:"direct_requirements"`
+	Requirements       []ReqAssurance   `json:"requirements"`
+	UnlinkedSpecs      []SpecAssurance  `json:"unlinked_specs"`
+	OrphanKeys         []string         `json:"orphan_keys"`
+	RepoRoot           string           `json:"repo_root"`
+	SpecsDir           string           `json:"specs_dir"`
+	LastStaticScanAt   string           `json:"last_static_scan_at"`
+	LastLiveRunAt      string           `json:"last_live_run_at,omitempty"`
+	LiveRunStatus      string           `json:"live_run_status"` // idle | running | passed | failed | unavailable
+	LiveRunDurationMS  float64          `json:"live_run_duration_ms"`
+	LiveRunError       string           `json:"live_run_error,omitempty"`
 }
 
 var (
@@ -617,10 +630,12 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	}
 
 	itemByKey := make(map[string]db.Item, len(allItems))
-	var reqs, specs, adrs []db.Item
+	var stories, reqs, specs, adrs []db.Item
 	for _, it := range allItems {
 		itemByKey[it.Key] = it
 		switch it.ItemType {
+		case "story":
+			stories = append(stories, it)
 		case "req":
 			reqs = append(reqs, it)
 		case "spec":
@@ -629,6 +644,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			adrs = append(adrs, it)
 		}
 	}
+	sort.Slice(stories, func(i, j int) bool { return stories[i].Key < stories[j].Key })
 	sort.Slice(reqs, func(i, j int) bool { return reqs[i].Key < reqs[j].Key })
 	sort.Slice(specs, func(i, j int) bool { return specs[i].Key < specs[j].Key })
 	sort.Slice(adrs, func(i, j int) bool { return adrs[i].Key < adrs[j].Key })
@@ -674,6 +690,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	unlinkedSpecs := make([]SpecAssurance, 0)
 
 	var summary AssuranceSummary
+	summary.TotalStories = len(stories)
 	summary.TotalReqs = len(reqs)
 	summary.TotalSpecs = len(specs)
 	summary.TotalADRs = len(adrs)
@@ -786,6 +803,8 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	}
 
 	reqNodes := make([]ReqAssurance, 0, len(reqs))
+	reqsByStory := make(map[string][]ReqAssurance)
+	directReqs := make([]ReqAssurance, 0)
 	for _, rq := range reqs {
 		childSpecs := specsByReq[rq.Key]
 		if childSpecs == nil {
@@ -796,6 +815,17 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			adrList = append(adrList, a)
 		}
 		sort.Slice(adrList, func(i, j int) bool { return adrList[i].Key < adrList[j].Key })
+
+		reqLinks, _ := e.Store.ListLinksForItem(ctx, rq.ID)
+		storyKeys := make([]string, 0)
+		for _, l := range reqLinks {
+			if l.SourceID == rq.ID && l.LinkType == "derives_from" {
+				if target, ok := itemByKey[l.TargetKey]; ok && target.ItemType == "story" {
+					storyKeys = appendUnique(storyKeys, target.Key)
+				}
+			}
+		}
+		sort.Strings(storyKeys)
 
 		passed := 0
 		anyFail := false
@@ -829,15 +859,26 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			health = "static_ok"
 		}
 
-		reqNodes = append(reqNodes, ReqAssurance{
+		rn := ReqAssurance{
 			Req:          rq,
+			StoryKeys:    storyKeys,
 			Specs:        childSpecs,
 			ADRs:         adrList,
 			PassedSpecs:  passed,
 			TotalSpecs:   len(childSpecs),
 			HealthStatus: health,
-		})
+		}
+		reqNodes = append(reqNodes, rn)
+		if len(storyKeys) == 0 {
+			directReqs = append(directReqs, rn)
+		} else {
+			for _, sk := range storyKeys {
+				reqsByStory[sk] = append(reqsByStory[sk], rn)
+			}
+		}
 	}
+
+	storyNodes := buildStoryAssurances(stories, reqsByStory)
 
 	if summary.TotalSpecs > 0 {
 		// Weighted score across EARS validity, impl coverage, test coverage, and live test pass rate.
@@ -851,16 +892,18 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	}
 
 	rep := AssuranceReport{
-		Product:           product,
-		Summary:           summary,
-		Requirements:      reqNodes,
-		UnlinkedSpecs:     unlinkedSpecs,
-		OrphanKeys:        orphanKeys,
-		RepoRoot:          filepath.ToSlash(e.RepoRoot),
-		SpecsDir:          filepath.ToSlash(e.SpecsDir),
-		LiveRunStatus:     liveStatus,
-		LiveRunDurationMS: liveDur,
-		LiveRunError:      liveErr,
+		Product:            product,
+		Summary:            summary,
+		Stories:            storyNodes,
+		DirectRequirements: directReqs,
+		Requirements:       reqNodes,
+		UnlinkedSpecs:      unlinkedSpecs,
+		OrphanKeys:         orphanKeys,
+		RepoRoot:           filepath.ToSlash(e.RepoRoot),
+		SpecsDir:           filepath.ToSlash(e.SpecsDir),
+		LiveRunStatus:      liveStatus,
+		LiveRunDurationMS:  liveDur,
+		LiveRunError:       liveErr,
 	}
 	if !lastStatic.IsZero() {
 		rep.LastStaticScanAt = lastStatic.Format(time.RFC3339)
@@ -869,6 +912,58 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		rep.LastLiveRunAt = lastLive.Format(time.RFC3339)
 	}
 	return rep, nil
+}
+
+// @relation(SPEC-014)
+// buildStoryAssurances aggregates child Requirements (REQ) under each User Story (STORY)
+// for the hybrid 6-layer assurance model.
+func buildStoryAssurances(stories []db.Item, reqsByStory map[string][]ReqAssurance) []StoryAssurance {
+	storyNodes := make([]StoryAssurance, 0, len(stories))
+	for _, st := range stories {
+		childReqs := reqsByStory[st.Key]
+		if childReqs == nil {
+			childReqs = []ReqAssurance{}
+		}
+		passed := 0
+		total := 0
+		anyFail := false
+		anyWarn := false
+		allVerified := len(childReqs) > 0
+		for _, cr := range childReqs {
+			passed += cr.PassedSpecs
+			total += cr.TotalSpecs
+			switch cr.HealthStatus {
+			case "verified":
+			case "static_ok":
+				allVerified = false
+			case "failed":
+				anyFail = true
+				allVerified = false
+			default:
+				anyWarn = true
+				allVerified = false
+			}
+		}
+		var health string
+		switch {
+		case anyFail:
+			health = "failed"
+		case len(childReqs) == 0 || anyWarn:
+			health = "warning"
+		case allVerified:
+			health = "verified"
+		default:
+			health = "static_ok"
+		}
+		storyNodes = append(storyNodes, StoryAssurance{
+			Story:        st,
+			Requirements: childReqs,
+			PassedSpecs:  passed,
+			TotalSpecs:   total,
+			HealthStatus: health,
+		})
+	}
+	return storyNodes
 }
 
 // EnrichComponentStats fills in local assurance status for components that have no PR-based checks yet,
