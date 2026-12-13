@@ -143,7 +143,69 @@
   );
 
   let drawerDetails = $derived(selectedRow ? parseMatrixDetails(selectedRow) : {});
+  let drawerVerdict = $derived(selectedRow ? resolveRowVerdict(selectedRow) : 'unverified');
+  let drawerCI = $derived(selectedRow ? resolveRowCIStatus(selectedRow) : 'unknown');
+
+  function verdictJa(v?: string): string {
+    switch (v) {
+      case 'consistent':
+        return '整合済';
+      case 'inconsistent':
+        return '不整合';
+      case 'warning':
+        return '要確認';
+      default:
+        return '未検証';
+    }
+  }
+
+  function verdictClass(v?: string): string {
+    switch (v) {
+      case 'consistent':
+        return 'ok';
+      case 'inconsistent':
+        return 'ng';
+      case 'warning':
+        return 'warn';
+      default:
+        return 'neutral';
+    }
+  }
+
+  function verdictIcon(v?: string): 'check-circle' | 'x-circle' | 'alert-triangle' | 'circle-dot' {
+    switch (v) {
+      case 'consistent':
+        return 'check-circle';
+      case 'inconsistent':
+        return 'x-circle';
+      case 'warning':
+        return 'alert-triangle';
+      default:
+        return 'circle-dot';
+    }
+  }
+
+  function ciLabel(ci: string): string {
+    switch (ci) {
+      case 'success':
+        return 'PASS';
+      case 'failure':
+        return 'FAIL';
+      case 'pending':
+        return 'Pending';
+      default:
+        return '未実行';
+    }
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && selectedRow) {
+      selectedRow = null;
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <div class="matrix-shell">
 <div class="header matrix-header">
@@ -355,8 +417,8 @@
               </td>
               <td>
                 {#if sem}
-                  <span class="badge {sem.verdict === 'consistent' ? 'ok' : sem.verdict === 'inconsistent' ? 'ng' : 'warn'}">
-                    {sem.verdict}
+                  <span class="badge {verdictClass(sem.verdict)}">
+                    {verdictJa(sem.verdict)}
                   </span>
                 {:else}
                   <span class="muted">-</span>
@@ -410,7 +472,7 @@
               <code class="req-pill">{r.req_key}</code>
             {/if}
             {#if r.component}
-              <span class="badge neutral">{r.component}</span>
+              <span class="badge neutral">{featureLabel(r.component)}</span>
             {/if}
           </div>
           <span class="badge {v === 'consistent' ? 'ok' : v === 'inconsistent' ? 'ng' : v === 'warning' ? 'warn' : 'neutral'}">
@@ -439,7 +501,7 @@
           </div>
           <div class="mc-item">
             <span class="mc-lbl">③ AI照合</span>
-            <span>{sem ? sem.verdict : '-'}</span>
+            <span>{sem ? verdictJa(sem.verdict) : '-'}</span>
           </div>
         </div>
         {#if onOpenSpec}
@@ -465,68 +527,274 @@
 </div>
 
 {#if selectedRow}
+  {@const implFiles = drawerDetails.structural?.impl_files || []}
+  {@const testFiles = drawerDetails.structural?.test_files || []}
   <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
-  <div class="drawer">
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer">
     <div class="drawer-header">
-      <h3 class="mt-0 mb-0">{selectedRow.spec_key} 整合性検証詳細</h3>
-      <button class="btn ghost small" onclick={() => (selectedRow = null)}>
-        <Icon name="x" size={14} />
-        閉じる
-      </button>
+      <div class="drawer-title-group">
+        <span class="drawer-key-chip">{selectedRow.spec_key}</span>
+        <span class="badge {verdictClass(drawerVerdict)}" data-testid="drawer-verdict-badge">
+          <Icon name={verdictIcon(drawerVerdict)} size={12} />
+          {verdictJa(drawerVerdict)}
+        </span>
+        <h3 class="drawer-heading">整合性検証詳細</h3>
+      </div>
+      <div class="drawer-header-actions">
+        {#if onOpenSpec}
+          <button
+            type="button"
+            class="btn secondary small"
+            data-testid="drawer-open-spec-btn"
+            onclick={() => {
+              const k = selectedRow?.spec_key;
+              selectedRow = null;
+              if (k) onOpenSpec(k);
+            }}
+          >
+            <Icon name="external-link" size={13} />
+            仕様詳細を開く
+          </button>
+        {/if}
+        <button type="button" class="btn ghost small icon-only-btn" aria-label="閉じる" onclick={() => (selectedRow = null)}>
+          <Icon name="x" size={15} />
+        </button>
+      </div>
     </div>
+
     <div class="drawer-body">
-      {#if !selectedRow.latest_check}
-        <p class="muted">この仕様に紐づく検証結果はまだありません。</p>
-      {:else}
-        <p><strong>対象仕様:</strong> {selectedRow.spec_key} — {selectedRow.spec_title}</p>
-        <p>
-          <strong>検証SHA:</strong> <code>{selectedRow.latest_check.checked_sha}</code> /
-          <strong>総合判定:</strong>
-          <span class="badge {selectedRow.latest_check.verdict === 'consistent' ? 'ok' : selectedRow.latest_check.verdict === 'inconsistent' ? 'ng' : 'warn'}">
-            {selectedRow.latest_check.verdict}
+      <!-- Hero summary card -->
+      <section class="drawer-hero">
+        <div class="drawer-spec-title">{selectedRow.spec_title}</div>
+        <div class="drawer-meta-strip">
+          <span class="meta-pill">
+            <span class="meta-pill-lbl">機能領域</span>
+            <strong data-testid="drawer-feature-label">{featureLabel(selectedRow.component)}</strong>
           </span>
-        </p>
-        <p>{selectedRow.latest_check.summary}</p>
-
-        {#if drawerDetails.structural}
-          <h4>① 構造検証 (@relation)</h4>
-          <p>{drawerDetails.structural.summary}</p>
-          <p class="muted" style="font-size:12px;">
-            実装: {(drawerDetails.structural.impl_files || []).join(', ') || 'なし'}<br />
-            テスト: {(drawerDetails.structural.test_files || []).join(', ') || 'なし'}
-          </p>
-        {/if}
-
-        {#if drawerDetails.behavioral}
-          <h4>② 振る舞い検証 (テスト / CI)</h4>
-          <p>{drawerDetails.behavioral.summary}</p>
-          {#if drawerDetails.behavioral.checks?.length}
-            <ul>
-              {#each drawerDetails.behavioral.checks as c (c.name)}
-                <li>{c.name}: <strong>{c.conclusion || c.status}</strong></li>
-              {/each}
-            </ul>
+          {#if selectedRow.req_key}
+            <span class="meta-pill">
+              <span class="meta-pill-lbl">要件</span>
+              <code>{selectedRow.req_key}</code>
+            </span>
           {/if}
-        {/if}
+          {#if selectedRow.pr_number}
+            <a class="meta-pill meta-pill-link" href={selectedRow.pr_url} target="_blank" rel="noreferrer">
+              <Icon name="git-pull-request" size={12} />
+              PR #{selectedRow.pr_number}
+            </a>
+          {:else}
+            <span class="meta-pill">
+              <span class="meta-pill-lbl">実行環境</span>
+              <strong>ローカル検証</strong>
+            </span>
+          {/if}
+          {#if selectedRow.latest_check?.checked_sha && selectedRow.latest_check.checked_sha !== 'local'}
+            <span class="meta-pill">
+              <span class="meta-pill-lbl">コミット</span>
+              <code>{selectedRow.latest_check.checked_sha.slice(0, 8)}</code>
+            </span>
+          {/if}
+        </div>
 
-        {#if drawerDetails.semantic}
-          <h4>③ 意味的検証 (AI エビデンス照合)</h4>
-          {#each drawerDetails.semantic.ac_checks || [] as ac (ac.ac_id)}
-            <div class="q-block">
-              <div><strong>{ac.ac_id}</strong> <span class="badge {ac.status === 'pass' ? 'ok' : 'ng'}">{ac.status}</span></div>
-              <div class="muted" style="font-size:12px;">根拠: <code>{ac.file}:{ac.line || 0}</code> / テスト: <code>{ac.test_func || '-'}</code></div>
-              <div style="margin-top:4px;">{ac.reason}</div>
+        <!-- 3-stage KPI strip -->
+        <div class="drawer-kpi-row">
+          <div class="drawer-kpi">
+            <span class="drawer-kpi-lbl">① 構造検証</span>
+            <div class="drawer-kpi-val {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'ico-ok' : 'ico-warn') : 'muted'}">
+              <Icon name={drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'check-circle' : 'alert-triangle') : 'circle-dot'} size={14} />
+              {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'OK' : '警告') : '未検証'}
             </div>
-          {/each}
-          {#if drawerDetails.semantic.undocumented_changes?.length}
-            <h4>仕様未記載の変更検知（逆方向チェック）</h4>
-            <ul>
-              {#each drawerDetails.semantic.undocumented_changes as u, idx (idx)}
-                <li><span class="badge warn">未記載</span> {u}</li>
-              {/each}
-            </ul>
+            <span class="drawer-kpi-sub">実装 {implFiles.length}件・テスト {testFiles.length}件</span>
+          </div>
+          <div class="drawer-kpi">
+            <span class="drawer-kpi-lbl">② 振る舞い</span>
+            <div class="drawer-kpi-val {drawerCI === 'success' ? 'ico-ok' : drawerCI === 'failure' ? 'ico-ng' : drawerCI === 'pending' ? 'ico-warn' : 'muted'}">
+              <Icon name={drawerCI === 'success' ? 'check-circle' : drawerCI === 'failure' ? 'x-circle' : drawerCI === 'pending' ? 'clock' : 'circle-dot'} size={14} />
+              {ciLabel(drawerCI)}
+            </div>
+            <span class="drawer-kpi-sub">{selectedRow.pr_number ? 'GitHub CI' : 'ローカルテスト'}</span>
+          </div>
+          <div class="drawer-kpi">
+            <span class="drawer-kpi-lbl">③ AI 照合</span>
+            <div class="drawer-kpi-val {drawerDetails.semantic ? (drawerDetails.semantic.verdict === 'consistent' ? 'ico-ok' : drawerDetails.semantic.verdict === 'inconsistent' ? 'ico-ng' : 'ico-warn') : 'muted'}">
+              <Icon name={drawerDetails.semantic ? verdictIcon(drawerDetails.semantic.verdict) : 'circle-dot'} size={14} />
+              {drawerDetails.semantic ? verdictJa(drawerDetails.semantic.verdict) : '未実行'}
+            </div>
+            <span class="drawer-kpi-sub">{drawerDetails.semantic ? `${drawerDetails.semantic.ac_checks?.length || 0}件のACを照合` : 'PR/AI検証時に実行'}</span>
+          </div>
+        </div>
+      </section>
+
+      {#if !selectedRow.latest_check}
+        <div class="stage-card stage-neutral">
+          <div class="stage-empty">この仕様に紐づく検証結果はまだありません。</div>
+        </div>
+      {:else}
+        <!-- Stage 1: Structural -->
+        <section
+          class="stage-card {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'stage-ok' : 'stage-warn') : 'stage-neutral'}"
+          data-testid="drawer-stage-structural"
+        >
+          <div class="stage-head">
+            <div class="stage-title">
+              <Icon name="code" size={15} class="ico-muted" />
+              <span>① 構造検証（@relation / EARS）</span>
+            </div>
+            {#if drawerDetails.structural}
+              <span class="badge {drawerDetails.structural.status === 'ok' ? 'ok' : 'warn'}">
+                {drawerDetails.structural.status === 'ok' ? 'OK' : '警告'}
+              </span>
+            {:else}
+              <span class="badge neutral">未検証</span>
+            {/if}
+          </div>
+
+          {#if drawerDetails.structural}
+            <div class="stage-summary">{drawerDetails.structural.summary}</div>
+
+            <div class="evidence-group">
+              <div class="evidence-group-head">
+                <span>実装ファイル</span>
+                <span class="evidence-count">{implFiles.length}件</span>
+              </div>
+              {#if implFiles.length === 0}
+                <div class="stage-empty-inline">紐づく実装ファイルが見つかりません</div>
+              {:else}
+                <ul class="file-list">
+                  {#each implFiles as file (file)}
+                    <li class="file-row" data-testid="drawer-file-row">
+                      <Icon name="file-code" size={13} class="file-row-ico" />
+                      <code class="file-path">{file}</code>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+
+            <div class="evidence-group">
+              <div class="evidence-group-head">
+                <span>テストファイル</span>
+                <span class="evidence-count">{testFiles.length}件</span>
+              </div>
+              {#if testFiles.length === 0}
+                <div class="stage-empty-inline">紐づくテストファイルが見つかりません</div>
+              {:else}
+                <ul class="file-list">
+                  {#each testFiles as file (file)}
+                    <li class="file-row" data-testid="drawer-file-row">
+                      <Icon name="flask" size={13} class="file-row-ico file-row-ico-test" />
+                      <code class="file-path">{file}</code>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          {:else}
+            <div class="stage-empty">構造検証データがありません。</div>
           {/if}
-        {/if}
+        </section>
+
+        <!-- Stage 2: Behavioral -->
+        <section
+          class="stage-card {drawerCI === 'success' ? 'stage-ok' : drawerCI === 'failure' ? 'stage-ng' : drawerCI === 'pending' ? 'stage-warn' : 'stage-neutral'}"
+          data-testid="drawer-stage-behavioral"
+        >
+          <div class="stage-head">
+            <div class="stage-title">
+              <Icon name="flask" size={15} class="ico-muted" />
+              <span>② 振る舞い検証（テスト / CI）</span>
+            </div>
+            <span class="badge {drawerCI === 'success' ? 'ok' : drawerCI === 'failure' ? 'ng' : drawerCI === 'pending' ? 'warn' : 'neutral'}">
+              {ciLabel(drawerCI)}
+            </span>
+          </div>
+
+          {#if drawerDetails.behavioral}
+            <div class="stage-summary">{drawerDetails.behavioral.summary}</div>
+            {#if drawerDetails.behavioral.checks?.length}
+              <ul class="check-run-list">
+                {#each drawerDetails.behavioral.checks as c (c.name)}
+                  {@const st = (c.conclusion || c.status || '').toLowerCase()}
+                  <li class="check-run-row">
+                    <span class="check-run-name">
+                      <Icon
+                        name={st === 'success' || st === 'pass' ? 'check-circle' : st === 'failure' || st === 'fail' ? 'x-circle' : 'clock'}
+                        size={13}
+                        class={st === 'success' || st === 'pass' ? 'ico-ok' : st === 'failure' || st === 'fail' ? 'ico-ng' : 'ico-warn'}
+                      />
+                      {c.name}
+                    </span>
+                    <span class="badge {st === 'success' || st === 'pass' ? 'ok' : st === 'failure' || st === 'fail' ? 'ng' : 'warn'}">
+                      {c.conclusion || c.status}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {:else}
+            <div class="stage-empty">テストまたは CI の実行結果がありません。</div>
+          {/if}
+        </section>
+
+        <!-- Stage 3: Semantic -->
+        <section
+          class="stage-card {drawerDetails.semantic ? `stage-${verdictClass(drawerDetails.semantic.verdict)}` : 'stage-neutral'}"
+          data-testid="drawer-stage-semantic"
+        >
+          <div class="stage-head">
+            <div class="stage-title">
+              <Icon name="sparkles" size={15} class="ico-muted" />
+              <span>③ 意味的検証（AI エビデンス照合）</span>
+            </div>
+            <span class="badge {drawerDetails.semantic ? verdictClass(drawerDetails.semantic.verdict) : 'neutral'}">
+              {drawerDetails.semantic ? verdictJa(drawerDetails.semantic.verdict) : '未実行'}
+            </span>
+          </div>
+
+          {#if drawerDetails.semantic}
+            {#if drawerDetails.semantic.ac_checks?.length}
+              <div class="ac-check-list">
+                {#each drawerDetails.semantic.ac_checks as ac (ac.ac_id)}
+                  <div class="ac-check-card">
+                    <div class="ac-check-head">
+                      <code class="ac-id-pill">{ac.ac_id}</code>
+                      <span class="badge {ac.status === 'pass' ? 'ok' : 'ng'}">
+                        {ac.status === 'pass' ? 'PASS' : 'FAIL'}
+                      </span>
+                    </div>
+                    <div class="ac-check-reason">{ac.reason}</div>
+                    <div class="ac-check-meta">
+                      <span>根拠: <code>{ac.file}:{ac.line || 0}</code></span>
+                      {#if ac.test_func}
+                        <span>テスト: <code>{ac.test_func}</code></span>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <div class="stage-empty">受け入れ条件ごとの詳細照合はありません。</div>
+            {/if}
+
+            {#if drawerDetails.semantic.undocumented_changes?.length}
+              <div class="undoc-box">
+                <div class="undoc-title">
+                  <Icon name="alert-triangle" size={14} class="ico-warn" />
+                  仕様未記載の変更検知（逆方向チェック）
+                </div>
+                <ul class="undoc-list">
+                  {#each drawerDetails.semantic.undocumented_changes as u, idx (idx)}
+                    <li>{u}</li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          {:else}
+            <div class="stage-empty">
+              ローカル静的・テスト検証のみ完了しています。GitHub PR 連携または AI 検証を実行すると、受け入れ条件（AC）単位のコード根拠照合がここに表示されます。
+            </div>
+          {/if}
+        </section>
       {/if}
     </div>
   </div>
@@ -558,7 +826,7 @@
   }
   .matrix-filter-grid {
     display: grid;
-    grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(180px, 1.5fr) repeat(5, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
     min-width: 0;
@@ -567,9 +835,9 @@
     min-width: 0;
     max-width: 100%;
   }
-  @media (max-width: 1280px) {
+  @media (max-width: 1360px) {
     .matrix-filter-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .matrix-filter-grid .search-wrap {
       grid-column: 1 / -1;
@@ -775,31 +1043,359 @@
   .drawer-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: rgba(5, 8, 13, 0.64);
+    backdrop-filter: blur(2px);
     z-index: 40;
   }
   .drawer {
     position: fixed;
     top: 0;
     right: 0;
-    width: min(560px, 92vw);
-    height: 100vh;
+    width: min(600px, 94vw);
+    height: 100dvh;
     background: var(--panel);
-    border-left: 1px solid var(--border);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
     z-index: 50;
     display: flex;
     flex-direction: column;
   }
   .drawer-header {
-    padding: 16px 20px;
+    padding: 14px 18px;
     border-bottom: 1px solid var(--border);
+    background: var(--bg-elev);
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .drawer-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .drawer-key-chip {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: rgba(240, 180, 41, 0.12);
+    border: 1px solid rgba(240, 180, 41, 0.35);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .drawer-heading {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .drawer-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .icon-only-btn {
+    padding: 5px 7px;
   }
   .drawer-body {
-    padding: 20px;
+    padding: 16px 18px 24px;
     overflow-y: auto;
     flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .drawer-hero {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .drawer-spec-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .drawer-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .meta-pill-lbl {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .meta-pill code {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+  }
+  .meta-pill-link {
+    color: var(--info);
+    text-decoration: none;
+  }
+  .meta-pill-link:hover {
+    border-color: var(--info);
+  }
+  .drawer-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .drawer-kpi {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .drawer-kpi-lbl {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .drawer-kpi-val {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .drawer-kpi-sub {
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stage-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .stage-card.stage-ok {
+    border-left-color: var(--ok);
+  }
+  .stage-card.stage-warn {
+    border-left-color: var(--warn);
+  }
+  .stage-card.stage-ng {
+    border-left-color: var(--ng);
+  }
+  .stage-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .stage-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .stage-summary {
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    line-height: 1.5;
+  }
+  .stage-empty {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .stage-empty-inline {
+    font-size: 11.5px;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .evidence-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .evidence-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .file-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    min-width: 0;
+  }
+  .file-row :global(.file-row-ico) {
+    color: var(--info);
+    flex-shrink: 0;
+  }
+  .file-row :global(.file-row-ico-test) {
+    color: var(--ok);
+  }
+  .file-path {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .check-run-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .check-run-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .check-run-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ac-check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ac-check-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ac-check-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .ac-id-pill {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .ac-check-reason {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+  .ac-check-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .ac-check-meta code {
+    font-family: var(--mono);
+    color: var(--text);
+  }
+  .undoc-box {
+    background: rgba(210, 153, 34, 0.08);
+    border: 1px solid rgba(210, 153, 34, 0.3);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .undoc-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--warn);
+  }
+  .undoc-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+  @media (max-width: 560px) {
+    .drawer-kpi-row {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

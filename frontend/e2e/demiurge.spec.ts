@@ -67,11 +67,25 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
-    // 関連マトリクスタブ（統一された「機能領域」フィルタ・列を確認）
+    // 関連マトリクスタブ（統一された「機能領域」フィルタ・列＋構造化された検証詳細ドロワーを確認）
     await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await expect(page.getByTestId('matrix-feature-filter')).toBeVisible();
     await expect(page.locator('th', { hasText: '機能領域' }).first()).toBeVisible();
+
+    // 行クリックで検証詳細ドロワーが開き、日本語判定・機能領域・3段階カード・個別ファイル行が表示されること
+    const spec20Row = page.locator('tbody tr', { hasText: 'SPEC-020' }).first();
+    await spec20Row.locator('td').nth(2).click();
+    const drawer = page.getByTestId('matrix-detail-drawer');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済/);
+    await expect(drawer.getByTestId('drawer-feature-label')).toHaveText('UI・操作性');
+    await expect(drawer.getByTestId('drawer-stage-structural')).toBeVisible();
+    await expect(drawer.getByTestId('drawer-stage-behavioral')).toBeVisible();
+    await expect(drawer.getByTestId('drawer-stage-semantic')).toBeVisible();
+    expect(await drawer.getByTestId('drawer-file-row').count()).toBeGreaterThanOrEqual(2);
+    await drawer.getByRole('button', { name: '閉じる' }).click();
+    await expect(drawer).toHaveCount(0);
 
     // カバレッジ分析タブ
     await page.getByRole('button', { name: 'カバレッジ分析' }).click();
