@@ -10,5 +10,5 @@ links:
     type: derives_from
 ---
 
-## 受け入れ条件 (EARS記法)
-- **AC-1 (Event-driven):** 一時ID（`T1`, `T2`等）付きドラフトが承認されたとき、システムは単一SQLiteトランザクション内で `REQ-001`・`SPEC-001` 等の正式キーを連番採番し、リンクを解決して保存すること。
+## 受け入れ条件 (Strict EARS)
+- **AC-1 (Event-driven):** WHEN a draft containing temporary IDs such as `T1` and `T2` is approved, THE Demiurge Grill engine SHALL allocate sequential formal keys (`REQ-xxx`, `SPEC-xxx`) and resolve all links inside a single SQLite transaction.

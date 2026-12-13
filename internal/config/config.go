@@ -22,6 +22,8 @@ type RepoConfig struct {
 type Config struct {
 	Addr            string `yaml:"addr"`
 	DBPath          string `yaml:"db_path"`
+	SpecsDir        string `yaml:"specs_dir"`
+	RepoRoot        string `yaml:"repo_root"`
 	PollIntervalSec int    `yaml:"poll_interval_sec"`
 
 	GitHub struct {
@@ -51,6 +53,8 @@ func Default() Config {
 	var c Config
 	c.Addr = "127.0.0.1:8080"
 	c.DBPath = "demiurge.db"
+	c.SpecsDir = "./specs"
+	c.RepoRoot = "."
 	c.PollIntervalSec = 120
 	c.AI.Provider = "auto"
 	c.AI.Model = "gpt-5"
@@ -122,6 +126,12 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("DEMI_DB"); v != "" {
 		cfg.DBPath = v
+	}
+	if v := os.Getenv("DEMI_SPECS_DIR"); v != "" {
+		cfg.SpecsDir = v
+	}
+	if v := os.Getenv("DEMI_REPO_ROOT"); v != "" {
+		cfg.RepoRoot = v
 	}
 	if v := os.Getenv("DEMI_POLL_SEC"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {

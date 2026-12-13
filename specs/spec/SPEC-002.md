@@ -10,6 +10,6 @@ links:
     type: derives_from
 ---
 
-## 受け入れ条件 (EARS記法)
-- **AC-1 (Unwanted behavior):** 自己参照または循環を発生させる `derives_from` リンク作成が要求されたとき、システムは `ErrCycleDetected` を返してリンク作成を拒否すること。
-- **AC-2 (Event-driven):** 親キーに対して `TraceDown` が呼ばれたとき、システムは深さ上限（20）と訪問済みガード付きで配下ノードを返却すること。
+## 受け入れ条件 (Strict EARS)
+- **AC-1 (Unwanted behavior):** IF a caller requests a `derives_from` link that introduces a self-reference or directed cycle, THEN THE Demiurge graph store SHALL reject the operation and return `ErrCycleDetected`.
+- **AC-2 (Event-driven):** WHEN `TraceDown` is invoked for a parent key, THE Demiurge graph store SHALL return descendant nodes with a maximum depth limit of 20 and a visited-node guard.

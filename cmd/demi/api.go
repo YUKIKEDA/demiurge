@@ -16,17 +16,26 @@ import (
 )
 
 type Server struct {
-	Store    *db.Store
-	AI       ai.Client
-	Grill    *ai.GrillEngine
-	Poller   *github.Poller
-	Verifier *verify.Pipeline
-	Runner   *runner.HybridRunner
-	GHToken  string
+	Store       *db.Store
+	AI          ai.Client
+	Grill       *ai.GrillEngine
+	Poller      *github.Poller
+	Verifier    *verify.Pipeline
+	Assurance   *verify.AssuranceEngine
+	Runner      *runner.HybridRunner
+	GHToken     string
+	SpecsDir    string
+	SpecsLoaded bool
+	RepoRoot    string
 }
 
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+
+	// Product Charter, Strict EARS & Live Assurance Evidence Chain
+	mux.HandleFunc("GET /api/assurance", s.handleGetAssurance)
+	mux.HandleFunc("POST /api/assurance/verify", s.handleRunAssuranceVerify)
+	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
 	mux.HandleFunc("GET /api/items", s.handleListItems)
@@ -38,7 +47,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
 
-	// Task 1: AI Grill 3-Phase API
+	// AI Grill 3-Phase API
 	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
 	mux.HandleFunc("POST /api/grill/triage", s.handleGrillTriage)
 	mux.HandleFunc("GET /api/grill/sessions/{id}", s.handleGetGrillSession)
@@ -46,19 +55,19 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/grill/sessions/{id}/draft", s.handleGrillDraft)
 	mux.HandleFunc("POST /api/grill/sessions/{id}/approve", s.handleGrillApprove)
 
-	// Task 2: Traceability Matrix, Verification & GitHub Polling
+	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
 	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("POST /api/github/sync", s.handleSyncGitHub)
 
-	// Task 3: Hybrid Implementation Runner
+	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
 
-	// Demo seed helper
+	// Optional API-only demo seed endpoint (excluded from production UI navigation)
 	mux.HandleFunc("POST /api/demo/seed", s.handleDemoSeed)
 }
 
@@ -66,7 +75,7 @@ func currentUser(r *http.Request) string {
 	if u := strings.TrimSpace(r.Header.Get("X-Demi-User")); u != "" {
 		return u
 	}
-	return "dev-user"
+	return "demiurge-operator"
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -74,7 +83,52 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"status":            "ok",
 		"ai_provider":       s.AI.Name(),
 		"github_configured": s.GHToken != "",
+		"specs_dir":         s.SpecsDir,
+		"specs_loaded":      s.SpecsLoaded,
+		"repo_root":         s.RepoRoot,
 	})
+}
+
+func (s *Server) handleGetAssurance(w http.ResponseWriter, r *http.Request) {
+	if s.Assurance == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("assurance engine not initialized"))
+		return
+	}
+	rep, err := s.Assurance.BuildReport(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleRunAssuranceVerify(w http.ResponseWriter, r *http.Request) {
+	if s.Assurance == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("assurance engine not initialized"))
+		return
+	}
+	if err := s.Assurance.RunLiveVerification(r.Context()); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	rep, err := s.Assurance.BuildReport(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleLintEARS(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SpecKey string `json:"spec_key"`
+		BodyMD  string `json:"body_md"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, verify.ParseAndLintEARS(req.SpecKey, req.BodyMD))
 }
 
 func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
@@ -133,11 +187,21 @@ func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 	}
 	links, _ := s.Store.ListLinksForItem(r.Context(), it.ID)
 	checks, _ := s.Store.ListConsistencyChecksForItem(r.Context(), it.ID)
-	writeJSON(w, http.StatusOK, map[string]any{
+
+	resp := map[string]any{
 		"item":   it,
 		"links":  links,
 		"checks": checks,
-	})
+	}
+	if it.ItemType == "spec" {
+		resp["ears"] = verify.ParseAndLintEARS(it.Key, it.BodyMD)
+		if s.Assurance != nil {
+			impls, tests := s.Assurance.GetSpecEvidence(it.Key)
+			resp["implementations"] = impls
+			resp["tests"] = tests
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +476,7 @@ func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, job)
 }
 
-// handleDemoSeed は動作確認用にサンプルのREQ/SPEC/ADR/PR/3段階検証結果を投入する
+// handleDemoSeed はAPIテスト用シードエンドポイント（UIメインナビからは除外）
 func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := currentUser(r)
@@ -427,7 +491,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	}
 	spec1, err := s.Store.CreateItem(ctx, db.Item{
 		ItemType: "spec", Title: "設定ファイル読み込みとリトライ制御", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
-		BodyMD: "## 受け入れ条件 (EARS記法)\n- **AC-1:** 起動時にローカルの config.json が存在するとき、システムは設定値を適用すること。\n- **AC-2:** 読み込みがタイムアウトしたとき、システムは最大3回リトライし、すべて失敗した場合は終了コード1で終了すること。",
+		BodyMD: "## 受け入れ条件 (Strict EARS)\n- **AC-1 (Event-driven):** WHEN the application starts with a local `config.json`, THE config loader SHALL apply the file values.\n- **AC-2 (Unwanted behavior):** IF loading times out after 5 seconds, THEN THE config loader SHALL retry up to 3 times and exit with status code 1 on exhaustion.",
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -440,17 +504,6 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.CreateLink(ctx, spec1.ID, req1.ID, "derives_from", user)
 	_ = s.Store.CreateLink(ctx, spec1.ID, adr1.ID, "decided_by", user)
 
-	req2, _ := s.Store.CreateItem(ctx, db.Item{
-		ItemType: "req", Title: "管理者設定APIのアクセス制御", Component: "auth", Priority: 1, Status: "approved", CreatedBy: user,
-		BodyMD: "設定変更エンドポイントを管理者ロールのみに制限する。",
-	})
-	spec2, _ := s.Store.CreateItem(ctx, db.Item{
-		ItemType: "spec", Title: "管理者ロールによる変更APIガード", Component: "auth", Priority: 1, Status: "approved", CreatedBy: user,
-		BodyMD: "## 受け入れ条件 (EARS記法)\n- **AC-1:** 管理者ロール以外のユーザーが設定変更を要求した状態では、システムはHTTP 403を返却すること。",
-	})
-	_ = s.Store.CreateLink(ctx, spec2.ID, req2.ID, "derives_from", user)
-
-	// サンプルPRと3段階整合性検証結果を投入
 	repo, _ := s.Store.UpsertGitHubRepo(ctx, "example-org", "demiurge-demo", "main", "")
 	now := time.Now().UTC()
 	res1, _ := s.Store.DB.ExecContext(ctx, `
@@ -479,32 +532,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	res2, _ := s.Store.DB.ExecContext(ctx, `
-		INSERT OR IGNORE INTO github_pull_requests (repo_id, pr_number, title, body, html_url, state, head_sha, ci_status, updated_at_gh)
-		VALUES (?, 102, 'feat(auth): admin guard', ?, 'https://github.com/example-org/demiurge-demo/pull/102', 'merged', 'f6e5d4c3b2a1', 'success', ?)`,
-		repo.ID, "Implements: "+spec2.Key, now)
-	pr2ID, _ := res2.LastInsertId()
-	if pr2ID > 0 {
-		_ = s.Store.LinkItemPR(ctx, spec2.ID, pr2ID, "pr_body")
-		det2, _ := json.Marshal(verify.VerificationDetails{
-			Structural: verify.StructuralResult{Status: "ok", Summary: "実装 1件 + テスト 1件 に @relation(" + spec2.Key + ") 確認済", ImplFiles: []string{"internal/auth/guard.go"}, TestFiles: []string{"internal/auth/guard_test.go"}},
-			Behavioral: verify.BehavioralResult{Status: "success", Summary: "全CIパス (2件)", Checks: []github.CheckDetail{{Name: "go test", Status: "completed", Conclusion: "success"}}},
-			Semantic: &ai.SemanticVerifyOutput{
-				Verdict: "consistent",
-				Summary: "全ACが実装・テストと整合しています。",
-				ACChecks: []ai.SemanticACCheck{
-					{ACID: "AC-1", Status: "pass", File: "internal/auth/guard.go", Line: 18, TestFunc: "TestAdminGuard_Forbidden", Reason: "非管理者リクエストに403を返却"},
-				},
-				UndocumentedChanges: []string{},
-			},
-		})
-		_, _ = s.Store.SaveConsistencyCheck(ctx, db.ConsistencyCheck{
-			ItemID: spec2.ID, PRID: pr2ID, CheckedSHA: "f6e5d4c3b2a1", Verdict: "consistent",
-			Summary: "全ACが実装・テストと整合しています。", DetailsJSON: string(det2),
-		})
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key, spec2.Key}})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

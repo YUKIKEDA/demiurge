@@ -2,6 +2,80 @@ export interface HealthInfo {
   status: string;
   ai_provider: string;
   github_configured: boolean;
+  specs_dir?: string;
+  specs_loaded?: boolean;
+  repo_root?: string;
+}
+
+export interface ProductPersona {
+  role: string;
+  goal: string;
+}
+
+export interface ProductCharter {
+  loaded: boolean;
+  source_file: string;
+  name: string;
+  tagline: string;
+  version: string;
+  repo_url: string;
+  purpose: string;
+  personas: ProductPersona[];
+  principles: string[];
+  non_goals: string[];
+  body_md: string;
+}
+
+export type EARSPattern =
+  | 'ubiquitous'
+  | 'event_driven'
+  | 'state_driven'
+  | 'unwanted_behavior'
+  | 'optional_feature'
+  | 'invalid';
+
+export interface EARSLintIssue {
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+}
+
+export interface EARSClause {
+  id: string;
+  declared_type?: string;
+  pattern: EARSPattern;
+  raw: string;
+  keyword?: string;
+  condition?: string;
+  then_keyword?: string;
+  system?: string;
+  modal?: string;
+  response?: string;
+  valid: boolean;
+  issues: EARSLintIssue[];
+}
+
+export interface EARSSpecLint {
+  spec_key: string;
+  clauses: EARSClause[];
+  valid: boolean;
+  error_count: number;
+  warning_count: number;
+  summary: string;
+}
+
+export interface CodeEvidence {
+  spec_key: string;
+  file: string;
+  line: number;
+  symbol: string;
+  package?: string;
+  start_line: number;
+  snippet: string;
+  is_test: boolean;
+  status?: 'pass' | 'fail' | 'skip' | 'not_run';
+  duration_ms?: number;
+  output?: string;
 }
 
 export interface Item {
@@ -27,6 +101,77 @@ export interface ItemLink {
   target_key: string;
   link_type: string;
   created_by: string;
+}
+
+export interface ConsistencyCheck {
+  id: number;
+  item_id: string;
+  item_key?: string;
+  pr_id: number;
+  pr_number?: number;
+  pr_url?: string;
+  checked_sha: string;
+  verdict: 'consistent' | 'warning' | 'inconsistent';
+  summary: string;
+  details_json: string;
+  checked_at: string;
+}
+
+export interface ItemDetailResponse {
+  item: Item;
+  links: ItemLink[];
+  checks: ConsistencyCheck[];
+  ears?: EARSSpecLint;
+  implementations?: CodeEvidence[];
+  tests?: CodeEvidence[];
+}
+
+export interface SpecAssurance {
+  spec: Item;
+  req_keys: string[];
+  adr_keys: string[];
+  ears: EARSSpecLint;
+  implementations: CodeEvidence[];
+  tests: CodeEvidence[];
+  latest_pr_check?: ConsistencyCheck;
+  assurance_status: 'verified' | 'static_ok' | 'warning' | 'failed';
+}
+
+export interface ReqAssurance {
+  req: Item;
+  specs: SpecAssurance[];
+  adrs: Item[];
+  passed_specs: number;
+  total_specs: number;
+  health_status: 'verified' | 'static_ok' | 'warning' | 'failed';
+}
+
+export interface AssuranceSummary {
+  total_reqs: number;
+  total_specs: number;
+  total_adrs: number;
+  ears_valid_specs: number;
+  impl_covered: number;
+  test_covered: number;
+  live_tests_total: number;
+  live_tests_passed: number;
+  live_tests_failed: number;
+  assurance_score: number;
+}
+
+export interface AssuranceReport {
+  product: ProductCharter;
+  summary: AssuranceSummary;
+  requirements: ReqAssurance[];
+  unlinked_specs: SpecAssurance[];
+  orphan_keys: string[];
+  repo_root: string;
+  specs_dir: string;
+  last_static_scan_at: string;
+  last_live_run_at?: string;
+  live_run_status: 'idle' | 'running' | 'passed' | 'failed' | 'unavailable';
+  live_run_duration_ms: number;
+  live_run_error?: string;
 }
 
 export interface GrillQuestion {
@@ -104,20 +249,6 @@ export interface VerificationDetails {
   };
 }
 
-export interface ConsistencyCheck {
-  id: number;
-  item_id: string;
-  item_key?: string;
-  pr_id: number;
-  pr_number?: number;
-  pr_url?: string;
-  checked_sha: string;
-  verdict: 'consistent' | 'warning' | 'inconsistent';
-  summary: string;
-  details_json: string;
-  checked_at: string;
-}
-
 export interface TraceMatrixRow {
   req_key: string;
   req_title: string;
@@ -166,21 +297,9 @@ export interface ImplJob {
   created_at: string;
 }
 
-let currentOperator = localStorage.getItem('demi_user') || 'dev-user';
-
-export function getOperator(): string {
-  return currentOperator;
-}
-
-export function setOperator(name: string): void {
-  currentOperator = name.trim() || 'dev-user';
-  localStorage.setItem('demi_user', currentOperator);
-}
-
 export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Demi-User': currentOperator,
     ...(opts.headers as Record<string, string> | undefined),
   };
   const res = await fetch(path, { ...opts, headers });

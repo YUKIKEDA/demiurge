@@ -12,6 +12,6 @@ links:
     type: decided_by
 ---
 
-## 受け入れ条件 (EARS記法)
-- **AC-1 (Event-driven):** 設定読み込み時、システムは CLIフラグ ＞ 環境変数 ＞ `.env` ＞ `demi.yaml` ＞ デフォルト の優先順位で設定値をマージすること。
-- **AC-2 (Event-driven):** `.env` に記載されたキーがプロセス環境変数に既に存在するとき、システムは既存の環境変数を上書きしないこと。
+## 受け入れ条件 (Strict EARS)
+- **AC-1 (Ubiquitous):** THE Demiurge configuration loader SHALL merge settings in strict precedence order: CLI flags, process environment variables, `.env` file, `demi.yaml`, and built-in defaults.
+- **AC-2 (State-driven):** WHILE a key defined in `.env` is already set in the process environment, THE Demiurge configuration loader SHALL preserve the existing process environment variable without overwriting it.

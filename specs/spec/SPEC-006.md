@@ -10,7 +10,7 @@ links:
     type: derives_from
 ---
 
-## 受け入れ条件 (EARS記法)
-- **AC-1 (Event-driven):** PR本文の `Implements: SPEC-xxx` と差分ファイル内の `@relation(SPEC-xxx)` を走査し、実装側とテスト側の紐付け有無を構造検証結果として記録すること。
-- **AC-2 (Unwanted behavior):** Stage 2 のCIステータスが `failure` のとき、システムはAI意味的検証をスキップして即座に `inconsistent` 判定を保存すること。
-- **AC-3 (Event-driven):** Stage 2 がパスしたとき、システムはCopilot SDKによりACごとの根拠引用と仕様未記載変更の逆方向チェックを実施すること。
+## 受け入れ条件 (Strict EARS)
+- **AC-1 (Event-driven):** WHEN a pull request verification starts, THE Demiurge verification pipeline SHALL scan `Implements: SPEC-xxx` references and `@relation(SPEC-xxx)` code annotations to record implementation and test file coverage.
+- **AC-2 (Unwanted behavior):** IF Stage 2 CI status is `failure`, THEN THE Demiurge verification pipeline SHALL skip Stage 3 AI semantic verification and immediately persist an `inconsistent` verdict.
+- **AC-3 (Event-driven):** WHEN Stage 2 CI status passes, THE Demiurge verification pipeline SHALL invoke the AI semantic verifier to produce per-AC evidence citations and reverse-check undocumented changes.

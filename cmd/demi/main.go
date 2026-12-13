@@ -31,11 +31,12 @@ func main() {
 	svcCmd := flag.String("svc", "", "Windows service control: install, uninstall, start, stop")
 	addrFlag := flag.String("addr", "", "HTTP listen address (overrides config)")
 	dbFlag := flag.String("db", "", "SQLite database file path (overrides config)")
+	specsFlag := flag.String("specs", "", "Specs directory for startup auto-bootstrap and Product Charter (default ./specs)")
 	pollFlag := flag.Int("poll", 0, "GitHub polling interval in seconds (overrides config)")
 	bootstrapPath := flag.String("bootstrap", "", "Bootstrap specs/ directory (Markdown + YAML Frontmatter) into DB")
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
-	selfCheck := flag.Bool("self-check", false, "Run structural @relation self-verification against local repo and exit")
-	repoRoot := flag.String("repo-root", ".", "Repository root directory for -self-check")
+	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
+	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
 	flag.Parse()
 
 	if *svcCmd != "" {
@@ -55,12 +56,18 @@ func main() {
 	if *dbFlag != "" {
 		cfg.DBPath = *dbFlag
 	}
+	if *specsFlag != "" {
+		cfg.SpecsDir = *specsFlag
+	}
+	if *repoRoot != "" {
+		cfg.RepoRoot = *repoRoot
+	}
 	if *pollFlag > 0 {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
 	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *repoRoot)
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.RepoRoot)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -98,6 +105,37 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	}
 	defer func() { _ = store.Close() }()
 
+	// 起動時に ./specs ディレクトリが存在する場合は自動読込して空画面を防ぐ
+	specsLoaded := false
+	if cfg.SpecsDir != "" {
+		if st, statErr := os.Stat(cfg.SpecsDir); statErr == nil && st.IsDir() {
+			n, bootErr := verify.BootstrapFromDir(ctx, store, cfg.SpecsDir)
+			if bootErr != nil {
+				log.Printf("[bootstrap] auto-load %s warning: %v", cfg.SpecsDir, bootErr)
+			} else {
+				specsLoaded = true
+				log.Printf("[bootstrap] auto-synced %s (newly created: %d)", cfg.SpecsDir, n)
+			}
+		}
+	}
+
+	// Product Charter + 厳格EARS + ローカルコード証跡の初回静的検証を実行
+	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	if scanErr := assurance.ScanStatic(); scanErr != nil {
+		log.Printf("[assurance] initial static scan warning: %v", scanErr)
+	} else {
+		log.Printf("[assurance] initial static scan completed (specs=%s, repo=%s)", cfg.SpecsDir, cfg.RepoRoot)
+	}
+
+	// バックグラウンドで初回ライブテスト検証 (go test -json) を1回実行
+	if os.Getenv("DEMI_SKIP_STARTUP_LIVE_TEST") != "1" {
+		go func() {
+			if err := assurance.RunLiveVerification(ctx); err != nil {
+				log.Printf("[assurance] background live verification note: %v", err)
+			}
+		}()
+	}
+
 	// demi.yaml に定義されたリポジトリを起動時に同期登録
 	for _, r := range cfg.GitHub.Repos {
 		if r.Owner != "" && r.Repo != "" {
@@ -134,13 +172,17 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	}
 
 	srvApp := &Server{
-		Store:    store,
-		AI:       aiClient,
-		Grill:    ai.NewGrillEngine(store, aiClient),
-		Poller:   poller,
-		Verifier: verifier,
-		Runner:   implRunner,
-		GHToken:  cfg.GitHub.Token,
+		Store:       store,
+		AI:          aiClient,
+		Grill:       ai.NewGrillEngine(store, aiClient),
+		Poller:      poller,
+		Verifier:    verifier,
+		Assurance:   assurance,
+		Runner:      implRunner,
+		GHToken:     cfg.GitHub.Token,
+		SpecsDir:    cfg.SpecsDir,
+		SpecsLoaded: specsLoaded,
+		RepoRoot:    cfg.RepoRoot,
 	}
 
 	mux := http.NewServeMux()
@@ -152,7 +194,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 	srv := &http.Server{Addr: cfg.Addr, Handler: mux}
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("Demiurge listening on http://%s (db=%s, ai=%s)", cfg.Addr, cfg.DBPath, aiClient.Name())
+		log.Printf("Demiurge listening on http://%s (db=%s, specs=%s, ai=%s)", cfg.Addr, cfg.DBPath, cfg.SpecsDir, aiClient.Name())
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
@@ -259,7 +301,7 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		if !rep.AllPassed {
 			return 1, nil
 		}
-		fmt.Printf("Self-check passed: %d/%d specs verified.\n", len(rep.Specs), len(rep.Specs))
+		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
 	}
 	return 0, nil
 }

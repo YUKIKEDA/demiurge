@@ -1,30 +1,46 @@
 <script lang="ts">
-  import { apiFetch, type ImplJob, type Item, type ItemLink } from '../lib/api';
+  import {
+    apiFetch,
+    type CodeEvidence,
+    type EARSSpecLint,
+    type ImplJob,
+    type Item,
+    type ItemDetailResponse,
+    type ItemLink,
+  } from '../lib/api';
   import { renderMarkdown } from '../lib/markdown';
   import DagGraph from './DagGraph.svelte';
+  import EarsCardList from './EarsCardList.svelte';
+  import EvidencePanel from './EvidencePanel.svelte';
 
   interface Props {
     initialComponent?: string;
+    initialKey?: string;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
   }
 
-  let { initialComponent = '', onNotify, onOpenLog }: Props = $props();
+  let { initialComponent = '', initialKey = '', onNotify, onOpenLog }: Props = $props();
 
   let items = $state<Item[]>([]);
   let jobs = $state<ImplJob[]>([]);
   let searchQuery = $state('');
   let filterType = $state('');
   let filterStatus = $state('');
-  let filterComponent = $state("");
+  let filterComponent = $state('');
 
   let selectedItem = $state<Item | null>(null);
   let selectedLinks = $state<ItemLink[]>([]);
+  let selectedEARS = $state<EARSSpecLint | null>(null);
+  let selectedImpls = $state<CodeEvidence[]>([]);
+  let selectedTests = $state<CodeEvidence[]>([]);
+
   let editMode = $state(false);
   let editTitle = $state('');
   let editBody = $state('');
   let editStatus = $state('');
   let editComponent = $state('');
+  let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
 
   let showNewForm = $state(false);
@@ -38,6 +54,9 @@
     filterComponent = initialComponent;
     loadItems();
     loadJobs();
+    if (initialKey) {
+      selectItem(initialKey);
+    }
   });
 
   export async function loadItems() {
@@ -59,22 +78,40 @@
   export async function loadJobs() {
     try {
       jobs = await apiFetch<ImplJob[]>('/api/runner/jobs');
-    } catch { /* noop */ }
+    } catch {
+      /* noop */
+    }
   }
 
   async function selectItem(key: string) {
     try {
-      const res = await apiFetch<{ item: Item; links: ItemLink[] }>(`/api/items/${encodeURIComponent(key)}`);
+      const res = await apiFetch<ItemDetailResponse>(`/api/items/${encodeURIComponent(key)}`);
       selectedItem = res.item;
       selectedLinks = res.links || [];
+      selectedEARS = res.ears || null;
+      selectedImpls = res.implementations || [];
+      selectedTests = res.tests || [];
       editMode = false;
       promptPreview = '';
       editTitle = res.item.title;
       editBody = res.item.body_md;
       editStatus = res.item.status;
       editComponent = res.item.component;
+      liveLintPreview = res.ears || null;
     } catch (e) {
       onNotify('詳細取得エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function lintEditBody() {
+    if (!selectedItem || selectedItem.item_type !== 'spec') return;
+    try {
+      liveLintPreview = await apiFetch<EARSSpecLint>('/api/ears/lint', {
+        method: 'POST',
+        body: JSON.stringify({ spec_key: selectedItem.key, body_md: editBody }),
+      });
+    } catch {
+      /* noop */
     }
   }
 
@@ -91,9 +128,8 @@
           change_note: 'UIから更新',
         }),
       });
-      selectedItem = updated;
-      editMode = false;
       onNotify(`${updated.key} を更新しました`);
+      await selectItem(updated.key);
       loadItems();
     } catch (e) {
       onNotify('更新エラー: ' + (e as Error).message);
@@ -106,6 +142,7 @@
       await apiFetch(`/api/items/${encodeURIComponent(selectedItem.key)}`, { method: 'DELETE' });
       onNotify(`${selectedItem.key} を削除しました`);
       selectedItem = null;
+      selectedEARS = null;
       loadItems();
     } catch (e) {
       onNotify('削除エラー: ' + (e as Error).message);
@@ -136,7 +173,7 @@
     }
   }
 
-  async function runImpl(mode: 'local' | 'github') {
+  async function startRunner(mode: 'local' | 'github') {
     if (!selectedItem) return;
     try {
       const job = await apiFetch<ImplJob>('/api/runner/start', {
@@ -154,8 +191,8 @@
   async function loadPromptPreview() {
     if (!selectedItem) return;
     try {
-      const res = await apiFetch<{ prompt: string }>(`/api/runner/prompt/${encodeURIComponent(selectedItem.key)}`);
-      promptPreview = res.prompt;
+      const r = await apiFetch<{ prompt: string }>(`/api/runner/prompt/${encodeURIComponent(selectedItem.key)}`);
+      promptPreview = r.prompt;
     } catch (e) {
       onNotify('プロンプト取得失敗: ' + (e as Error).message);
     }
@@ -163,12 +200,17 @@
 </script>
 
 <div class="header">
-  <h2>要件・仕様 &amp; ハイブリッド実装</h2>
+  <h2>Specs &amp; EARS カタログ</h2>
   <button class="btn" onclick={() => (showNewForm = !showNewForm)}>+ 新規アイテム</button>
 </div>
 
 <div class="card filter-bar">
-  <input type="text" bind:value={searchQuery} placeholder="FTS5検索 (例: リトライ / SPEC-001)" onkeydown={(e) => e.key === 'Enter' && loadItems()} />
+  <input
+    type="text"
+    bind:value={searchQuery}
+    placeholder="FTS5検索 (例: リトライ / SPEC-001)"
+    onkeydown={(e) => e.key === 'Enter' && loadItems()}
+  />
   <select bind:value={filterType} onchange={loadItems}>
     <option value="">全種別</option>
     <option value="req">req (要件)</option>
@@ -183,7 +225,12 @@
     <option value="in_progress">in_progress</option>
     <option value="done">done</option>
   </select>
-  <input type="text" bind:value={filterComponent} placeholder="コンポーネント" onkeydown={(e) => e.key === 'Enter' && loadItems()} />
+  <input
+    type="text"
+    bind:value={filterComponent}
+    placeholder="コンポーネント"
+    onkeydown={(e) => e.key === 'Enter' && loadItems()}
+  />
   <button class="btn secondary" onclick={loadItems}>検索</button>
 </div>
 
@@ -197,14 +244,18 @@
         <option value="adr">adr</option>
         <option value="task">task</option>
       </select>
-      <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: config)" />
+      <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: verify)" />
       <select bind:value={newStatus}>
         <option value="draft">draft</option>
         <option value="approved">approved</option>
       </select>
     </div>
     <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
-    <textarea class="mt-8" bind:value={newBody} placeholder="Markdown本文（specはEARS記法のAC-1, AC-2...を推奨）"></textarea>
+    <textarea
+      class="mt-8"
+      bind:value={newBody}
+      placeholder="Markdown本文（specは厳格EARS記法: - **AC-1 (Event-driven):** WHEN ..., THE <system> SHALL ...）"
+    ></textarea>
     <div class="row-actions">
       <button class="btn" onclick={createNewItem}>保存（自動採番）</button>
       <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
@@ -216,13 +267,16 @@
   <div class="card list-pane">
     <h3 class="mt-0">アイテム一覧 ({items.length})</h3>
     {#if items.length === 0}
-      <p class="muted">アイテムがありません。「Intake &amp; AI Grill」または「サンプルデータ投入」から作成できます。</p>
+      <p class="muted">条件に一致するアイテムがありません。「+ 新規アイテム」または「Intake &amp; AI Grill」から追加できます。</p>
     {:else}
-      {#each items as it}
+      {#each items as it (it.key)}
         <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
           <div class="item-row-top">
             <span class="item-key">{it.key}</span>
-            <span><span class="badge info">{it.item_type}</span> <span class="badge neutral">{it.status}</span></span>
+            <span>
+              <span class="badge info">{it.item_type}</span>
+              <span class="badge neutral">{it.status}</span>
+            </span>
           </div>
           <div class="item-title">{it.title}</div>
           <div class="muted" style="font-size:12px;">{it.component || '(未分類)'}</div>
@@ -233,19 +287,25 @@
 
   <div class="card">
     {#if !selectedItem}
-      <p class="muted">左の一覧からアイテムを選択してください。</p>
+      <p class="muted">左の一覧から要件・仕様・ADR を選択してください。</p>
     {:else}
       <div class="item-row-top">
         <h3 class="mt-0 mb-0"><span class="item-key">{selectedItem.key}</span> {selectedItem.title}</h3>
         <div class="row-actions" style="margin-top:0;">
-          <button class="btn secondary small" onclick={() => (editMode = !editMode)}>
+          <button
+            class="btn secondary small"
+            onclick={() => {
+              editMode = !editMode;
+              if (editMode) lintEditBody();
+            }}
+          >
             {editMode ? 'プレビューへ戻る' : 'Markdown編集'}
           </button>
           <button class="btn danger small" onclick={deleteSelected}>削除</button>
         </div>
       </div>
       <p class="muted" style="font-size:12px;">
-        種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'} / 作成: {selectedItem.created_by}
+        種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'}
       </p>
 
       <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
@@ -263,20 +323,29 @@
           </select>
         </div>
         <div class="md-split mt-8">
-          <textarea bind:value={editBody} style="min-height:220px;"></textarea>
-          <div class="md-rendered">{@html renderMarkdown(editBody)}</div>
+          <textarea bind:value={editBody} oninput={lintEditBody} style="min-height:240px;"></textarea>
+          {#if selectedItem.item_type === 'spec' && liveLintPreview}
+            <div class="lint-pane">
+              <EarsCardList lint={liveLintPreview} compact={true} />
+            </div>
+          {:else}
+            <div class="md-rendered">{@html renderMarkdown(editBody)}</div>
+          {/if}
         </div>
         <div class="row-actions">
           <button class="btn" onclick={saveEdit}>変更を保存（リビジョン記録）</button>
         </div>
+      {:else if selectedItem.item_type === 'spec' && selectedEARS}
+        <EarsCardList lint={selectedEARS} />
+        <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
       {:else}
         <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
       {/if}
 
       {#if selectedItem.item_type === 'spec'}
         <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
-          <button class="btn" onclick={() => runImpl('local')}>ローカル実行型で実装 (Worktree + Copilot SDK)</button>
-          <button class="btn secondary" onclick={() => runImpl('github')}>GitHub委譲型で実装 (Issue)</button>
+          <button class="btn" onclick={() => startRunner('local')}>ローカル実行型で実装 (Worktree + Copilot SDK)</button>
+          <button class="btn secondary" onclick={() => startRunner('github')}>GitHub委譲型で実装 (Issue)</button>
           <button class="btn ghost" onclick={loadPromptPreview}>実装プロンプト確認</button>
         </div>
       {/if}
@@ -293,21 +362,34 @@
   <h3 class="mt-0">ハイブリッド実装ジョブ履歴</h3>
   <table>
     <thead>
-      <tr><th>仕様</th><th>方式</th><th>ステータス</th><th>ブランチ / リンク</th><th>実行者</th><th>詳細</th></tr>
+      <tr>
+        <th>仕様</th>
+        <th>方式</th>
+        <th>ステータス</th>
+        <th>ブランチ / リンク</th>
+        <th>実行者</th>
+        <th>詳細</th>
+      </tr>
     </thead>
     <tbody>
       {#if jobs.length === 0}
         <tr><td colspan="6" class="muted">まだ実行履歴はありません。</td></tr>
       {:else}
-        {#each jobs as j}
+        {#each jobs as j (j.id)}
           <tr>
             <td><code>{j.item_key}</code></td>
             <td>{j.mode}</td>
-            <td><span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span></td>
             <td>
-              {#if j.pr_url}<a href={j.pr_url} target="_blank">PR</a>
-              {:else if j.issue_url}<a href={j.issue_url} target="_blank">Issue</a>
-              {:else}{j.branch_name || '-'}{/if}
+              <span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span>
+            </td>
+            <td>
+              {#if j.pr_url}
+                <a href={j.pr_url} target="_blank" rel="noreferrer">PR</a>
+              {:else if j.issue_url}
+                <a href={j.issue_url} target="_blank" rel="noreferrer">Issue</a>
+              {:else}
+                {j.branch_name || '-'}
+              {/if}
             </td>
             <td>{j.started_by}</td>
             <td><button class="btn secondary small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>ログ</button></td>
@@ -319,24 +401,61 @@
 </div>
 
 <style>
-  .filter-bar { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 8px; align-items: center; }
-  .split-layout { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
-  .list-pane { max-height: 580px; overflow-y: auto; }
+  .filter-bar {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .split-layout {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  .list-pane {
+    max-height: 68vh;
+    overflow-y: auto;
+  }
   .item-row {
     width: 100%;
     text-align: left;
-    color: var(--text);
-    padding: 10px;
+    background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 7px;
+    padding: 10px 12px;
     margin-bottom: 8px;
     cursor: pointer;
-    background: var(--panel-2);
-    display: block;
+    color: var(--text);
   }
-  .item-row:hover, .item-row.selected { border-color: var(--amber); }
-  .item-row-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
-  .item-key { font-family: ui-monospace, Consolas, monospace; font-weight: 700; color: var(--amber); font-size: 13px; }
-  .item-title { font-size: 14px; font-weight: 600; }
-  .md-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .item-row:hover,
+  .item-row.selected {
+    border-color: var(--amber);
+    background: var(--panel-2);
+  }
+  .item-row-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .item-key {
+    font-weight: 700;
+    color: var(--amber);
+    font-family: var(--mono);
+  }
+  .item-title {
+    margin: 4px 0 2px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .md-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .lint-pane {
+    max-height: 360px;
+    overflow-y: auto;
+  }
 </style>

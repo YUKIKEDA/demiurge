@@ -66,6 +66,7 @@ func ParseMarkdownSpec(raw []byte) (SpecFrontmatter, string, error) {
 	return fm, body, nil
 }
 
+// @relation(SPEC-008)
 // BootstrapFromDir は specs/ 配下の Markdown(Frontmatter) ファイルを再帰走査してSQLiteへ冪等に取り込む
 func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (int, error) {
 	var docs []parsedDoc
@@ -74,6 +75,10 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 			return walkErr
 		}
 		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+			return nil
+		}
+		// product.md は Product Charter 定義ファイルのため通常アイテム取り込みから除外する
+		if strings.EqualFold(d.Name(), "product.md") {
 			return nil
 		}
 		raw, err := os.ReadFile(path)
@@ -203,61 +208,45 @@ func ExportToDir(ctx context.Context, store *db.Store, specsDir string) (int, er
 
 // SelfCheckSpecResult はローカルリポジトリ自己検証における1仕様分の結果
 type SelfCheckSpecResult struct {
-	SpecKey   string   `json:"spec_key"`
-	Title     string   `json:"title"`
-	ImplFiles []string `json:"impl_files"`
-	TestFiles []string `json:"test_files"`
-	Passed    bool     `json:"passed"`
-	Reason    string   `json:"reason"`
+	SpecKey     string   `json:"spec_key"`
+	Title       string   `json:"title"`
+	ImplFiles   []string `json:"impl_files"`
+	TestFiles   []string `json:"test_files"`
+	EARSValid   bool     `json:"ears_valid"`
+	EARSSummary string   `json:"ears_summary"`
+	Passed      bool     `json:"passed"`
+	Reason      string   `json:"reason"`
 }
 
-// SelfCheckReport はローカルリポジトリ全体の構造整合性レポート
+// SelfCheckReport はローカルリポジトリ全体の構造＋EARS整合性レポート
 type SelfCheckReport struct {
 	Specs      []SelfCheckSpecResult `json:"specs"`
 	OrphanKeys []string              `json:"orphan_keys"`
 	AllPassed  bool                  `json:"all_passed"`
 }
 
-// CheckLocalRepo はローカルリポジトリ全体を走査し、承認済み全SPECが実装・テスト両方に @relation を持つか検証する
+// @relation(SPEC-009)
+// CheckLocalRepo はローカルリポジトリ全体を走査し、承認済み全SPECの厳格EARS準拠と実装・テスト両方の @relation を検証する
 func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (SelfCheckReport, error) {
+	implEvByKey, testEvByKey, err := ScanRepoEvidence(repoRoot)
+	if err != nil {
+		return SelfCheckReport{}, err
+	}
+
 	implByKey := make(map[string][]string)
 	testByKey := make(map[string][]string)
 	foundKeys := make(map[string]struct{})
-
-	err := filepath.WalkDir(repoRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	for k, evs := range implEvByKey {
+		foundKeys[k] = struct{}{}
+		for _, ev := range evs {
+			implByKey[k] = appendUnique(implByKey[k], ev.File)
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == "dist" || name == "tmp" {
-				return filepath.SkipDir
-			}
-			return nil
+	}
+	for k, evs := range testEvByKey {
+		foundKeys[k] = struct{}{}
+		for _, ev := range evs {
+			testByKey[k] = appendUnique(testByKey[k], ev.File)
 		}
-		if !isScannableSource(d.Name()) {
-			return nil
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(repoRoot, path)
-		rel = filepath.ToSlash(rel)
-		keys := extractUniqueKeys(reRelation, string(b))
-		isTest := isTestFile(rel)
-		for _, k := range keys {
-			foundKeys[k] = struct{}{}
-			if isTest {
-				testByKey[k] = appendUnique(testByKey[k], rel)
-			} else {
-				implByKey[k] = appendUnique(implByKey[k], rel)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return SelfCheckReport{}, err
 	}
 
 	specs, err := store.ListItems(ctx, "spec", "", "")
@@ -292,14 +281,20 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		}
 		impls := implByKey[sp.Key]
 		tests := testByKey[sp.Key]
+		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
+
 		res := SelfCheckSpecResult{
-			SpecKey:   sp.Key,
-			Title:     sp.Title,
-			ImplFiles: impls,
-			TestFiles: tests,
-			Passed:    len(impls) > 0 && len(tests) > 0,
+			SpecKey:     sp.Key,
+			Title:       sp.Title,
+			ImplFiles:   impls,
+			TestFiles:   tests,
+			EARSValid:   earsLint.Valid,
+			EARSSummary: earsLint.Summary,
+			Passed:      len(impls) > 0 && len(tests) > 0 && earsLint.Valid,
 		}
 		switch {
+		case !earsLint.Valid:
+			res.Reason = "EARS Lint 違反: " + earsLint.Summary
 		case len(impls) == 0 && len(tests) == 0:
 			res.Reason = "実装・テストの両方に @relation(" + sp.Key + ") がありません"
 		case len(impls) == 0:
@@ -307,7 +302,7 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		case len(tests) == 0:
 			res.Reason = "テスト側に @relation(" + sp.Key + ") がありません"
 		default:
-			res.Reason = fmt.Sprintf("OK (impl:%d, test:%d)", len(impls), len(tests))
+			res.Reason = fmt.Sprintf("OK (EARS:%d clauses, impl:%d, test:%d)", len(earsLint.Clauses), len(impls), len(tests))
 		}
 		if !res.Passed {
 			report.AllPassed = false

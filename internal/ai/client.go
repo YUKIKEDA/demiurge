@@ -269,10 +269,10 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 					Title:     topic + "（外部仕様・AC）",
 					Component: comp,
 					Priority:  2,
-					BodyMD: "## 受け入れ条件 (EARS記法)\n" +
-						"- **AC-1 (Event-driven):** 対象処理を開始したとき、システムは設定されたパラメータを検証して適用すること。\n" +
-						"- **AC-2 (Unwanted behavior):** 処理がタイムアウト（5秒）したとき、システムは最大3回リトライし、すべて失敗した場合はエラーログを出力して終了コード1で終了すること。\n" +
-						"- **AC-3 (State-driven):** 管理者以外のユーザーが変更操作を要求した状態では、システムはHTTP 403で拒否すること。",
+					BodyMD: "## 受け入れ条件 (Strict EARS)\n" +
+						"- **AC-1 (Event-driven):** WHEN the target operation starts, THE Demiurge service SHALL validate and apply all configured parameters.\n" +
+						"- **AC-2 (Unwanted behavior):** IF the operation times out after 5 seconds, THEN THE Demiurge service SHALL retry up to 3 times and exit with status code 1 on exhaustion.\n" +
+						"- **AC-3 (State-driven):** WHILE the requester lacks administrator privileges, THE Demiurge service SHALL reject configuration updates with HTTP 403.",
 				},
 				{
 					TempID:    "T3",
