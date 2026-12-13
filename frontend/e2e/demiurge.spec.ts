@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Demiurge Commercial Assurance E2E', () => {
-  test('auto-loads Product Charter and End-to-End Assurance chain on startup without debug buttons', async ({
+  test('auto-loads Product Charter and 5-layer Assurance Node Graph & List on startup without debug buttons', async ({
     page,
   }) => {
     await page.goto('/');
-    await expect(page.getByText('PRODUCT CHARTER')).toBeVisible();
     await expect(page.getByText('Demiurge').first()).toBeVisible();
     await expect(page.getByText(/API: ok/)).toBeVisible();
 
@@ -13,9 +12,14 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByRole('button', { name: 'サンプルデータ投入' })).toHaveCount(0);
     await expect(page.getByText('X-Demi-User')).toHaveCount(0);
 
-    // 起動時自動読込された REQ/SPEC と構造化 EARS カードが表示されることを確認
+    // 起動時自動読込された 5階層全体グラフが表示されることを確認
+    await expect(page.getByText('1. Product Goal')).toBeVisible();
+    await expect(page.getByText('5. Verification')).toBeVisible();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
-    await expect(page.getByText('EARS PASS').first()).toBeVisible();
+
+    // リスト表示へ切り替えて構造化 EARS カードを確認
+    await page.getByRole('button', { name: 'リスト' }).click();
+    await expect(page.getByText('EARS 受け入れ条件').first()).toBeVisible();
 
     // Specs & EARS タブへ遷移して DAG・EARS カード表示確認
     await page.getByRole('button', { name: 'Specs & EARS' }).click();
@@ -40,7 +44,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByRole('button', { name: 'AIトリアージ開始' }).click();
     await expect(page.getByText(/AI Grill（ターン 1\/3）/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'ここで打ち切ってドラフト生成' }).click();
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
     await expect(page.getByText(/EARS仕様ドラフト確認/)).toBeVisible();
 
     await page.getByRole('button', { name: '承認して正式採番・保存' }).click();

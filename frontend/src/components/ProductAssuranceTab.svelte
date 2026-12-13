@@ -2,6 +2,7 @@
   import { apiFetch, type AssuranceReport, type SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import { renderMarkdown } from '../lib/markdown';
+  import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import Icon, { type IconName } from './Icon.svelte';
@@ -16,6 +17,7 @@
   let report = $state<AssuranceReport | null>(null);
   let loading = $state(true);
   let runningLive = $state(false);
+  let viewMode = $state<'graph' | 'list'>('graph');
   let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed'>('all');
   let searchText = $state('');
   let charterExpanded = $state(false);
@@ -395,19 +397,44 @@
           </button>
         {/each}
       </div>
-      <div class="expand-controls">
-        <button class="btn ghost small" onclick={() => setAllExpanded(true)}>
-          <Icon name="chevrons-up-down" size={13} />
-          展開
+      <div class="segmented" role="tablist" aria-label="表示切替">
+        <button
+          class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}"
+          onclick={() => (viewMode = 'graph')}
+        >
+          <Icon name="network" size={13} />
+          全体グラフ
         </button>
-        <button class="btn ghost small" onclick={() => setAllExpanded(false)}>折りたたむ</button>
+        <button
+          class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}"
+          onclick={() => (viewMode = 'list')}
+        >
+          <Icon name="list" size={13} />
+          リスト
+        </button>
       </div>
+      {#if viewMode === 'list'}
+        <div class="expand-controls">
+          <button class="btn ghost small" onclick={() => setAllExpanded(true)}>
+            <Icon name="chevrons-up-down" size={13} />
+            展開
+          </button>
+          <button class="btn ghost small" onclick={() => setAllExpanded(false)}>折りたたむ</button>
+        </div>
+      {/if}
     </div>
   </div>
 
-  <!-- End-to-End Assurance Chain (Flat Hairline Groups like Linear / GitHub Checks) -->
+  <!-- End-to-End Assurance Chain: Bird's-Eye Node Graph OR Flat List -->
   {#if filteredReqs.length === 0 && filteredUnlinked.length === 0}
     <div class="card muted">条件に一致する要件・仕様はありません。</div>
+  {:else if viewMode === 'graph'}
+    <AssuranceGraph
+      {report}
+      requirements={filteredReqs}
+      unlinkedSpecs={filteredUnlinked}
+      {onOpenSpec}
+    />
   {:else}
     {#each filteredReqs as rq (rq.req.key)}
       {@const rqIcon = statusIcon(rq.health_status)}
@@ -770,6 +797,11 @@
   .seg-btn.active {
     background: var(--panel-2);
     color: var(--text);
+  }
+  .seg-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
   .expand-controls {
     display: flex;
