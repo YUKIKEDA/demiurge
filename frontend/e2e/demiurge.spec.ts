@@ -897,4 +897,49 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(msCards.nth(0)).toContainText('100%');
     await expect(msCards.nth(1)).toContainText('機能先行');
   });
+
+  test('supports 1-click offline GitHub Mock Mode for Issues, Projects v2, Milestones, Draft Release, and PR/AI Matrix', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+
+    // 1. 未連携カードからワンクリックで GitHub モックモードを有効化
+    await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
+    await page.getByTestId('enable-github-mock-btn').click();
+    await expect(page.getByTestId('github-mock-banner')).toBeVisible();
+    await expect(page.getByTestId('issue-card').first()).toBeVisible();
+
+    // 2. 新規 Issue をモック上で作成し一覧に反映されること
+    await page.getByTestId('new-issue-btn').click();
+    const issueDialog = page.getByRole('dialog', { name: '新規 Issue 作成' });
+    await expect(issueDialog).toBeVisible();
+    await issueDialog.locator('#issue-title-input').fill('[SPEC-021] モック動作確認用Issue');
+    await issueDialog.getByRole('button', { name: 'Issue を作成' }).click();
+    await expect(page.getByTestId('tasks-releases-tab')).toContainText('[SPEC-021] モック動作確認用Issue');
+
+    // 3. リリース計画サブビューで 計画線先行 / 機能先行マイルストーンとリリースノート生成を確認
+    await page.getByTestId('subview-releases-btn').click();
+    const msCards = page.getByTestId('milestone-card');
+    await expect(msCards).toHaveCount(2);
+    await expect(msCards.nth(0)).toContainText('計画線先行');
+    await expect(msCards.nth(1)).toContainText('機能先行');
+
+    // 4. 関連マトリクスへ移動し、モック PR #42 の AI 照合結果が表示されること
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.matrix-table')).toContainText('#42');
+
+    // 5. タスク・リリースに戻ってモックを終了すると未連携状態へクリーンに戻ること
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('disable-github-mock-btn').click();
+    await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });

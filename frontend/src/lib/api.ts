@@ -6,6 +6,7 @@ export interface HealthInfo {
   ai_login?: string;
   ai_reason?: string;
   github_configured: boolean;
+  github_mock_mode?: boolean;
   github_token_set?: boolean;
   github_repo_count?: number;
   github_reason?: string;
@@ -525,6 +526,7 @@ export interface GitHubWorkspaceRepo {
 
 export interface GitHubWorkspaceOverview {
   configured: boolean;
+  mock_mode?: boolean;
   reason?: string;
   repos: GitHubWorkspaceRepo[];
   active_repo?: GitHubWorkspaceRepo;

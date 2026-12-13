@@ -34,8 +34,9 @@
     onOpenSpec?: (key: string) => void;
     githubConfigured?: boolean;
     onOpenGitHubSetup?: () => void;
+    onEnableGitHubMock?: () => void;
   }
-  let { onNotify, onOpenSpec, githubConfigured = false, onOpenGitHubSetup }: Props = $props();
+  let { onNotify, onOpenSpec, githubConfigured = false, onOpenGitHubSetup, onEnableGitHubMock }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
   let specAssuranceMap = $state<Record<string, SpecAssurance>>({});
@@ -109,6 +110,7 @@
   let prFilter = $state<MatrixPRFilter>(INITIAL_MATRIX_FILTER.prFilter);
 
   $effect(() => {
+    void githubConfigured;
     loadMatrix();
   });
 
@@ -263,10 +265,23 @@
       <Icon name="git-branch" size={14} class="ico-muted" />
       GitHub 未連携のためローカル検証結果のみ表示しています。PR / CI 結果を紐づけるには設定を行ってください。
     </span>
-    <button type="button" class="btn ghost small" onclick={onOpenGitHubSetup}>
-      <Icon name="sliders" size={13} />
-      {GLOSSARY.githubSetup.label}
-    </button>
+    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+      {#if onEnableGitHubMock}
+        <button
+          type="button"
+          class="btn secondary small"
+          data-testid="matrix-enable-github-mock-btn"
+          onclick={onEnableGitHubMock}
+        >
+          <Icon name="flask" size={13} />
+          モックで PR/AI 照合を試す
+        </button>
+      {/if}
+      <button type="button" class="btn ghost small" onclick={onOpenGitHubSetup}>
+        <Icon name="sliders" size={13} />
+        {GLOSSARY.githubSetup.label}
+      </button>
+    </div>
   </div>
 {/if}
 

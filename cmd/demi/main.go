@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,6 +40,7 @@ func main() {
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
+	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
 	flag.Parse()
 
 	if *svcCmd != "" {
@@ -82,8 +84,9 @@ func main() {
 		}
 	}
 
+	enableGHMock := *githubMock || strings.EqualFold(strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")), "true") || strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")) == "1"
 	runServer := func(ctx context.Context) error {
-		return startDemiurge(ctx, cfg)
+		return startDemiurge(ctx, cfg, enableGHMock)
 	}
 
 	if isRunningAsService() {
@@ -101,7 +104,7 @@ func main() {
 	}
 }
 
-func startDemiurge(ctx context.Context, cfg config.Config) error {
+func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) error {
 	store, err := db.Open(cfg.DBPath)
 	if err != nil {
 		return err
@@ -196,6 +199,10 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 		SpecsDir:    cfg.SpecsDir,
 		SpecsLoaded: specsLoaded,
 		RepoRoot:    cfg.RepoRoot,
+	}
+
+	if enableGHMock {
+		srvApp.setGitHubMockMode(true, false)
 	}
 
 	mux := http.NewServeMux()

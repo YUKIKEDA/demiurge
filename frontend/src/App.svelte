@@ -273,9 +273,22 @@
   async function syncGithub() {
     try {
       await apiFetch('/api/github/sync', { method: 'POST' });
-      notify('GitHub Polling 同期を開始しました');
+      notify(health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました');
     } catch (e) {
       notify('同期エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function enableGitHubMockQuick() {
+    try {
+      await apiFetch('/api/github/mock', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: true }),
+      });
+      await loadHealth();
+      notify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+    } catch (e) {
+      notify('モックモード切替エラー: ' + (e as Error).message);
     }
   }
 
@@ -429,8 +442,8 @@
             onclick={syncGithub}
             title="GitHub PR 状態を即時同期"
           >
-            <Icon name="refresh" size={14} />
-            <span>GitHub 同期</span>
+            <Icon name={health?.github_mock_mode ? 'flask' : 'refresh'} size={14} />
+            <span>{health?.github_mock_mode ? 'GitHub モック中' : 'GitHub 同期'}</span>
           </button>
           <button
             type="button"
@@ -564,12 +577,15 @@
         onOpenSpec={openSpecFromAssurance}
         githubConfigured={health?.github_configured ?? false}
         onOpenGitHubSetup={() => (showGitHubModal = true)}
+        onEnableGitHubMock={enableGitHubMockQuick}
       />
     {:else if activeTab === 'tasks'}
       <TasksReleasesTab
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         onOpenGitHubSetup={() => openSettingsModal('github')}
+        githubMockMode={health?.github_mock_mode ?? false}
+        onHealthChanged={loadHealth}
         prefillSpecKey={prefillIssueSpecKey}
         onConsumedPrefill={() => (prefillIssueSpecKey = '')}
       />

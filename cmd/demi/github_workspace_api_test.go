@@ -169,3 +169,92 @@ func TestGitHubWorkspaceAPIOverviewReadinessAndReleaseDraft(t *testing.T) {
 		t.Fatalf("expected 201 and default draft=true, got %d draft=%v", relRec.Code, stub.lastDraft)
 	}
 }
+
+func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-021", ItemType: "spec", Title: "Issue連携", Status: "approved", Component: "ops"})
+	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-015", ItemType: "spec", Title: "同期検証", Status: "approved", Component: "verify"})
+
+	srv := &Server{Store: st}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Default: mock mode is OFF and GitHub is unconfigured
+	ovOffRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovOffRec, httptest.NewRequest(http.MethodGet, "/api/github/workspace/overview", nil))
+	var ovOff GitHubWorkspaceOverview
+	_ = json.Unmarshal(ovOffRec.Body.Bytes(), &ovOff)
+	if ovOff.Configured || ovOff.MockMode {
+		t.Fatalf("expected unconfigured & mock_mode=false by default, got %+v", ovOff)
+	}
+
+	// 2. Toggle mock mode ON via POST /api/github/mock
+	onRec := httptest.NewRecorder()
+	mux.ServeHTTP(onRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true}`)))
+	if onRec.Code != http.StatusOK {
+		t.Fatalf("enable mock status=%d body=%s", onRec.Code, onRec.Body.String())
+	}
+
+	// 3. Health reports github_mock_mode=true & github_configured=true
+	hRec := httptest.NewRecorder()
+	mux.ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	if !strings.Contains(hRec.Body.String(), `"github_mock_mode":true`) || !strings.Contains(hRec.Body.String(), `"github_configured":true`) {
+		t.Fatalf("unexpected health in mock mode: %s", hRec.Body.String())
+	}
+
+	// 4. Overview returns seeded issues, projects, milestones, releases
+	ovOnRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovOnRec, httptest.NewRequest(http.MethodGet, "/api/github/workspace/overview", nil))
+	var ovOn GitHubWorkspaceOverview
+	_ = json.Unmarshal(ovOnRec.Body.Bytes(), &ovOn)
+	if !ovOn.Configured || !ovOn.MockMode || !ovOn.ProjectsAvailable || len(ovOn.Issues) < 5 || len(ovOn.Milestones) < 2 {
+		t.Fatalf("unexpected mock overview: configured=%v mock=%v proj=%v issues=%d ms=%d", ovOn.Configured, ovOn.MockMode, ovOn.ProjectsAvailable, len(ovOn.Issues), len(ovOn.Milestones))
+	}
+
+	// 5. Create an issue in mock mode, then reset and verify count returns to seed
+	seedCount := len(ovOn.Issues)
+	createRec := httptest.NewRecorder()
+	mux.ServeHTTP(createRec, httptest.NewRequest(http.MethodPost, "/api/github/issues", bytes.NewBufferString(`{"title":"[SPEC-021] モック新規タスク","body":"テスト"}`)))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create mock issue status=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	resetRec := httptest.NewRecorder()
+	mux.ServeHTTP(resetRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true,"reset":true}`)))
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("reset mock status=%d", resetRec.Code)
+	}
+	ovResetRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovResetRec, httptest.NewRequest(http.MethodGet, "/api/github/workspace/overview", nil))
+	var ovReset GitHubWorkspaceOverview
+	_ = json.Unmarshal(ovResetRec.Body.Bytes(), &ovReset)
+	if len(ovReset.Issues) != seedCount {
+		t.Fatalf("expected issue count %d after reset, got %d", seedCount, len(ovReset.Issues))
+	}
+
+	// 6. Matrix overlays mock PR #42 on SPEC-021 and PR #43 warning on SPEC-015
+	matRec := httptest.NewRecorder()
+	mux.ServeHTTP(matRec, httptest.NewRequest(http.MethodGet, "/api/matrix", nil))
+	matBody := matRec.Body.String()
+	if !strings.Contains(matBody, `"pr_number":42`) || !strings.Contains(matBody, `"pr_number":43`) {
+		t.Fatalf("expected mock PR #42 and #43 in matrix, got %s", matBody)
+	}
+
+	// 7. Turn mock mode OFF and verify clean return
+	offRec := httptest.NewRecorder()
+	mux.ServeHTTP(offRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":false}`)))
+	if offRec.Code != http.StatusOK {
+		t.Fatalf("disable mock status=%d", offRec.Code)
+	}
+	ovAfterRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovAfterRec, httptest.NewRequest(http.MethodGet, "/api/github/workspace/overview", nil))
+	var ovAfter GitHubWorkspaceOverview
+	_ = json.Unmarshal(ovAfterRec.Body.Bytes(), &ovAfter)
+	if ovAfter.Configured || ovAfter.MockMode {
+		t.Fatalf("expected unconfigured after disabling mock, got %+v", ovAfter)
+	}
+}

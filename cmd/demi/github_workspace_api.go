@@ -63,6 +63,7 @@ type MilestoneReadiness struct {
 
 type GitHubWorkspaceOverview struct {
 	Configured        bool                   `json:"configured"`
+	MockMode          bool                   `json:"mock_mode"`
 	Reason            string                 `json:"reason,omitempty"`
 	Repos             []db.GitHubRepo        `json:"repos"`
 	ActiveRepo        *db.GitHubRepo         `json:"active_repo,omitempty"`
@@ -76,6 +77,9 @@ type GitHubWorkspaceOverview struct {
 }
 
 func (s *Server) ghWorkspaceClient() github.WorkspaceAPI {
+	if s.isGitHubMockMode() {
+		return s.ensureMockWorkspaceClient()
+	}
 	if s.GHWorkspace != nil {
 		return s.GHWorkspace
 	}
@@ -94,7 +98,15 @@ func (s *Server) resolveTargetRepo(ctx context.Context, ownerParam, repoParam st
 	if repos == nil {
 		repos = []db.GitHubRepo{}
 	}
-	tokenSet := strings.TrimSpace(s.GHToken) != "" || s.GHWorkspace != nil
+	if s.isGitHubMockMode() && len(repos) == 0 {
+		repos = []db.GitHubRepo{{
+			ID:            0,
+			Owner:         github.MockDefaultOwner,
+			Repo:          github.MockDefaultRepo,
+			DefaultBranch: "main",
+		}}
+	}
+	tokenSet := strings.TrimSpace(s.GHToken) != "" || s.GHWorkspace != nil || s.isGitHubMockMode()
 	configured, reason = evaluateGitHubHealth(tokenSet, len(repos))
 	if !configured {
 		return "", "", repos, nil, false, reason
@@ -289,6 +301,7 @@ func (s *Server) handleGitHubWorkspaceOverview(w http.ResponseWriter, r *http.Re
 	owner, repo, repos, active, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
 	ov := GitHubWorkspaceOverview{
 		Configured: configured,
+		MockMode:   s.isGitHubMockMode(),
 		Reason:     reason,
 		Repos:      repos,
 		ActiveRepo: active,

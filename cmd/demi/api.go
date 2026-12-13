@@ -27,8 +27,11 @@ type Server struct {
 	Verifier    *verify.Pipeline
 	Assurance   *verify.AssuranceEngine
 	Runner      *runner.HybridRunner
-	GHToken     string
-	GHWorkspace github.WorkspaceAPI
+	GHToken      string
+	GHWorkspace  github.WorkspaceAPI
+	ghMockMu     sync.RWMutex
+	ghMockMode   bool
+	ghMockClient *github.MockWorkspaceClient
 	Admin       *AdminAuth
 	SpecsDir    string
 	SpecsLoaded bool
@@ -72,6 +75,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)
 	mux.HandleFunc("POST /api/github/sync", s.handleSyncGitHub)
+	mux.HandleFunc("POST /api/github/mock", s.handleToggleGitHubMock)
 
 	// GitHub Workspace: Issues, Projects v2, Milestones, Releases (SPEC-021, SPEC-022)
 	mux.HandleFunc("GET /api/github/workspace/overview", s.handleGitHubWorkspaceOverview)
@@ -148,8 +152,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			repoCount = len(repos)
 		}
 	}
-	tokenSet := strings.TrimSpace(s.GHToken) != ""
-	ghConfigured, ghReason := evaluateGitHubHealth(tokenSet, repoCount)
+	mockMode := s.isGitHubMockMode()
+	tokenSet := strings.TrimSpace(s.GHToken) != "" || mockMode
+	effectiveRepoCount := repoCount
+	if mockMode && effectiveRepoCount == 0 {
+		effectiveRepoCount = 1
+	}
+	ghConfigured, ghReason := evaluateGitHubHealth(tokenSet, effectiveRepoCount)
+	if mockMode {
+		ghReason = "モックモードで動作中（" + github.MockDefaultOwner + "/" + github.MockDefaultRepo + "）"
+	}
 
 	sess := s.buildAISessionStatus(r)
 	aiConfigured := sess.EffectiveScope == "personal" || sess.EffectiveScope == "team"
@@ -169,8 +181,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ai_login":          sess.Login,
 		"ai_reason":         aiReason,
 		"github_configured": ghConfigured,
+		"github_mock_mode":  mockMode,
 		"github_token_set":  tokenSet,
-		"github_repo_count": repoCount,
+		"github_repo_count": effectiveRepoCount,
 		"github_reason":     ghReason,
 		"specs_dir":         s.SpecsDir,
 		"specs_loaded":      s.SpecsLoaded,
@@ -481,6 +494,9 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 	if s.Assurance != nil {
 		rows = s.Assurance.EnrichTraceMatrix(r.Context(), rows)
 	}
+	if s.isGitHubMockMode() {
+		rows = enrichMatrixWithMockPRs(rows)
+	}
 	writeJSON(w, http.StatusOK, rows)
 }
 
@@ -555,7 +571,13 @@ func (s *Server) handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncGitHub(w http.ResponseWriter, _ *http.Request) {
-	go s.Poller.PollAll(context.Background())
+	if s.isGitHubMockMode() {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started", "mode": "mock"})
+		return
+	}
+	if s.Poller != nil {
+		go s.Poller.PollAll(context.Background())
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started"})
 }
 

@@ -20,6 +20,8 @@
     onNotify: (msg: string) => void;
     onOpenSpec?: (key: string) => void;
     onOpenGitHubSetup?: () => void;
+    githubMockMode?: boolean;
+    onHealthChanged?: () => Promise<void> | void;
     prefillSpecKey?: string;
     onConsumedPrefill?: () => void;
   }
@@ -28,12 +30,15 @@
     onNotify,
     onOpenSpec,
     onOpenGitHubSetup,
+    githubMockMode = false,
+    onHealthChanged,
     prefillSpecKey = '',
     onConsumedPrefill,
   }: Props = $props();
 
   let subView = $state<'tasks' | 'releases'>('tasks');
   let loading = $state(false);
+  let togglingMock = $state(false);
   let overview = $state<GitHubWorkspaceOverview | null>(null);
   let demiItems = $state<Item[]>([]);
   let selectedRepoKey = $state('');
@@ -113,7 +118,31 @@
     }
   }
 
+  async function setGitHubMock(enabled: boolean, reset = false) {
+    togglingMock = true;
+    try {
+      await apiFetch('/api/github/mock', {
+        method: 'POST',
+        body: JSON.stringify({ enabled, reset }),
+      });
+      selectedRepoKey = '';
+      await Promise.all([loadAll(), Promise.resolve(onHealthChanged?.())]);
+      if (reset) {
+        onNotify('GitHub モックデータを初期状態に戻しました');
+      } else if (enabled) {
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+      } else {
+        onNotify('GitHub モックモードを終了しました');
+      }
+    } catch (e) {
+      onNotify('モックモード切替に失敗しました: ' + (e as Error).message);
+    } finally {
+      togglingMock = false;
+    }
+  }
+
   $effect(() => {
+    void githubMockMode;
     loadAll();
   });
 
@@ -619,6 +648,39 @@
     </div>
   </div>
 
+  {#if overview?.mock_mode}
+    <div class="mock-banner" role="status" data-testid="github-mock-banner">
+      <div class="mock-banner-info">
+        <Icon name="flask" size={14} class="ico-warn" />
+        <span>
+          <strong>GitHub モックモード動作中</strong>
+          <span class="muted">（<code>demo-org/demiurge</code> のサンプルデータで Issues / Projects v2 / マイルストーン / Draft Release / PR・AI 照合を操作できます）</span>
+        </span>
+      </div>
+      <div class="mock-banner-actions">
+        <button
+          type="button"
+          class="btn ghost small"
+          data-testid="reset-github-mock-btn"
+          disabled={togglingMock}
+          onclick={() => setGitHubMock(true, true)}
+        >
+          <Icon name="refresh" size={13} />
+          初期データに戻す
+        </button>
+        <button
+          type="button"
+          class="btn secondary small"
+          data-testid="disable-github-mock-btn"
+          disabled={togglingMock}
+          onclick={() => setGitHubMock(false)}
+        >
+          モック終了
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if !overview}
     <div class="card empty-state">読み込み中...</div>
   {:else if !overview.configured}
@@ -635,14 +697,24 @@
           <div class="unconf-pill"><Icon name="target" size={13} /> Milestones 計画線/機能先行管理</div>
           <div class="unconf-pill"><Icon name="sparkles" size={13} /> 検証済仕様からの Draft Release 生成</div>
         </div>
-        {#if onOpenGitHubSetup}
-          <div style="margin-top: 14px;">
-            <button type="button" class="btn primary" data-testid="tasks-open-gh-setup-btn" onclick={onOpenGitHubSetup}>
+        <div class="unconf-actions">
+          <button
+            type="button"
+            class="btn primary"
+            data-testid="enable-github-mock-btn"
+            disabled={togglingMock}
+            onclick={() => setGitHubMock(true)}
+          >
+            <Icon name="flask" size={14} />
+            {togglingMock ? '切替中...' : 'モックモードで動作確認する'}
+          </button>
+          {#if onOpenGitHubSetup}
+            <button type="button" class="btn secondary" data-testid="tasks-open-gh-setup-btn" onclick={onOpenGitHubSetup}>
               <Icon name="sliders" size={14} />
               {GLOSSARY.githubSetup.label}
             </button>
-          </div>
-        {/if}
+          {/if}
+        </div>
       </div>
     </div>
   {:else if subView === 'tasks'}
@@ -1321,6 +1393,39 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .mock-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 0.84rem;
+  }
+  .mock-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 240px;
+    line-height: 1.45;
+  }
+  .mock-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .unconf-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 14px;
   }
   .unconf-pill {
     display: inline-flex;

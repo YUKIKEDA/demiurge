@@ -61,6 +61,7 @@
   let savingRepo = $state(false);
   let deletingRepoId = $state<number | null>(null);
   let rechecking = $state(false);
+  let mockBusy = $state(false);
 
   let owner = $state('');
   let repo = $state('');
@@ -395,6 +396,29 @@
     }
   }
 
+  async function toggleGitHubMock(enabled: boolean, reset = false) {
+    mockBusy = true;
+    try {
+      await apiFetch('/api/github/mock', {
+        method: 'POST',
+        body: JSON.stringify({ enabled, reset }),
+      });
+      await Promise.all([onRefreshHealth(), loadRepos()]);
+      if (reset) {
+        onNotify('GitHub モックデータを初期状態に戻しました');
+      } else if (enabled) {
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+      } else {
+        onNotify('GitHub モックモードを終了しました');
+      }
+    } catch (err) {
+      onNotify('モックモード切替失敗: ' + (err as Error).message);
+    } finally {
+      mockBusy = false;
+    }
+  }
+
+  let mockMode = $derived(health?.github_mock_mode ?? false);
   let tokenSet = $derived(health?.github_token_set ?? false);
   let repoCount = $derived(health?.github_repo_count ?? repos.length);
   let configured = $derived(health?.github_configured ?? false);
@@ -523,25 +547,78 @@
         <div class="gh-status-grid">
           <div class="gh-stat-item">
             <span class="gh-stat-label">サーバー GitHub 認証</span>
-            <span class="gh-stat-val {tokenSet ? 'ico-ok' : 'ico-warn'}">
-              <Icon name={tokenSet ? 'check-circle' : 'alert-triangle'} size={13} />
-              {tokenSet ? '設定済' : '未設定（サーバー管理者設定）'}
+            <span class="gh-stat-val {tokenSet || mockMode ? 'ico-ok' : 'ico-warn'}">
+              <Icon name={tokenSet || mockMode ? 'check-circle' : 'alert-triangle'} size={13} />
+              {mockMode ? 'モックモード有効' : tokenSet ? '設定済' : '未設定（サーバー管理者設定）'}
             </span>
           </div>
           <div class="gh-stat-item">
             <span class="gh-stat-label">監視リポジトリ</span>
-            <span class="gh-stat-val {repoCount > 0 ? 'ico-ok' : 'ico-warn'}">
-              <Icon name={repoCount > 0 ? 'check-circle' : 'alert-triangle'} size={13} />
-              {repoCount} 件登録済
+            <span class="gh-stat-val {repoCount > 0 || mockMode ? 'ico-ok' : 'ico-warn'}">
+              <Icon name={repoCount > 0 || mockMode ? 'check-circle' : 'alert-triangle'} size={13} />
+              {mockMode ? 'demo-org/demiurge (モック)' : `${repoCount} 件登録済`}
             </span>
           </div>
         </div>
-        {#if configured}
+        {#if mockMode}
+          <div class="gh-banner mock">
+            <Icon name="flask" size={14} />
+            <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / Draft Release / PR・AI 照合を確認できます。</span>
+          </div>
+        {:else if configured}
           <div class="gh-banner ok">
             <Icon name="check-circle" size={14} />
             <span>GitHub PR / CI 自動同期が有効です。</span>
           </div>
         {/if}
+      </section>
+
+      <!-- Offline GitHub Mock Mode (compact inline row to keep modal scroll-free) -->
+      <section class="gh-section gh-mock-card" data-testid="github-mock-section">
+        <div class="gh-mock-row">
+          <div class="gh-mock-text">
+            <Icon name="flask" size={13} class="ico-warn" />
+            <span>
+              <strong>オフライン動作確認（GitHub モック）</strong>
+              <span class="muted"> — トークンなしで Issues / Projects / リリース / PR・AI 照合を操作</span>
+            </span>
+          </div>
+          <div class="gh-mock-actions">
+            {#if mockMode}
+              <span class="badge warn" data-testid="modal-mock-active-badge">動作中</span>
+              <button
+                type="button"
+                class="btn secondary small"
+                data-testid="modal-reset-github-mock-btn"
+                disabled={mockBusy}
+                onclick={() => toggleGitHubMock(true, true)}
+              >
+                <Icon name="refresh" size={12} />
+                初期化
+              </button>
+              <button
+                type="button"
+                class="btn ghost small"
+                data-testid="modal-disable-github-mock-btn"
+                disabled={mockBusy}
+                onclick={() => toggleGitHubMock(false)}
+              >
+                終了
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="btn secondary small"
+                data-testid="modal-enable-github-mock-btn"
+                disabled={mockBusy}
+                onclick={() => toggleGitHubMock(true)}
+              >
+                <Icon name="flask" size={12} />
+                {mockBusy ? '切替中...' : 'モック有効化'}
+              </button>
+            {/if}
+          </div>
+        </div>
       </section>
 
       <!-- Watched Repositories (Read-only for regular users; runtime add/delete for admins) -->
@@ -1096,6 +1173,44 @@
     background: rgba(245, 158, 11, 0.1);
     border: 1px solid rgba(245, 158, 11, 0.35);
     color: #fcd34d;
+  }
+  .gh-banner.mock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    color: var(--text);
+    font-size: 0.82rem;
+  }
+  .gh-mock-card {
+    padding: 9px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .gh-mock-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .gh-mock-text {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.8rem;
+    flex: 1;
+    min-width: 240px;
+  }
+  .gh-mock-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
   .gh-banner.ok {
     background: rgba(63, 185, 80, 0.1);
