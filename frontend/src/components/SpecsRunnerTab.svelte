@@ -24,11 +24,12 @@
     initialKey?: string;
     onSelectItem?: (key: string) => void;
     onCreateNew?: () => void;
+    onCreateIssue?: (key: string) => void;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
   }
 
-  let { initialComponent = '', initialKey = '', onSelectItem, onCreateNew, onNotify, onOpenLog }: Props = $props();
+  let { initialComponent = '', initialKey = '', onSelectItem, onCreateNew, onCreateIssue, onNotify, onOpenLog }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
 
@@ -540,6 +541,17 @@
               <button class="btn ghost small" onclick={insertTemplateForEdit}>
                 <Icon name="file-plus" size={13} />
                 テンプレート挿入
+              </button>
+            {/if}
+            {#if !editMode && onCreateIssue && (selectedItem.item_type === 'spec' || selectedItem.item_type === 'story' || selectedItem.item_type === 'req')}
+              <button
+                type="button"
+                class="btn secondary small"
+                data-testid="spec-create-issue-btn"
+                onclick={() => selectedItem && onCreateIssue(selectedItem.key)}
+              >
+                <Icon name="git-branch" size={13} />
+                Issue 起票
               </button>
             {/if}
             <button

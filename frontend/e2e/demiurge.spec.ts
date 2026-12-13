@@ -87,6 +87,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await drawer.getByRole('button', { name: '閉じる' }).click();
     await expect(drawer).toHaveCount(0);
 
+    // タスク・リリースタブ（GitHub未連携時の案内カードと設定モーダル導線を確認）
+    await page.getByRole('button', { name: 'タスク・リリース', exact: true }).click();
+    await expect(page.getByTestId('tasks-releases-tab')).toBeVisible();
+    await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
+
     // カバレッジ分析タブ
     await page.getByRole('button', { name: 'カバレッジ分析' }).click();
     await expect(page.getByText('機能領域別カバレッジ')).toBeVisible();
@@ -818,5 +823,74 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     }
 
     expect(errors).toEqual([]);
+  });
+
+  test('SPEC-021 & SPEC-022: タスク・リリース画面でIssues/Projects/Milestones/Draft ReleaseのUIが機能すること', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/github/workspace/overview*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          configured: true,
+          repos: [{ id: 1, owner: 'acme', repo: 'demiurge', default_branch: 'main' }],
+          active_repo: { id: 1, owner: 'acme', repo: 'demiurge', default_branch: 'main' },
+          projects_available: false,
+          projects_reason: 'GitHub トークンに Projects v2 のアクセス権限（project / read:project）がありません（Issues・Milestones・Releases はこのまま利用できます）',
+          projects: [],
+          issues: [
+            {
+              number: 42,
+              node_id: 'I_42',
+              title: '[SPEC-021] GitHub Issues CRUD連携',
+              body: 'SPEC-021 実装タスク',
+              state: 'open',
+              html_url: 'https://github.com/acme/demiurge/issues/42',
+              labels: ['ops'],
+              assignees: ['dev1'],
+              milestone: { number: 1, title: 'v0.5.0', state: 'open', due_on: '2026-06-30T00:00:00Z' },
+              comments: 0,
+              created_at: '2026-06-01T00:00:00Z',
+              updated_at: '2026-06-02T00:00:00Z',
+              linked_keys: ['SPEC-021'],
+              feature_component: 'ops',
+              linked_specs: [{ key: 'SPEC-021', item_type: 'spec', title: 'GitHub Issues連携', component: 'ops', verdict: 'consistent' }],
+            },
+          ],
+          milestones: [
+            { number: 1, title: 'v0.5.0', description: '計画線先行リリース', state: 'open', due_on: '2026-06-30T00:00:00Z', planning_mode: 'time_boxed', open_issues: 1, closed_issues: 1, html_url: 'https://github.com/acme/demiurge/milestone/1', updated_at: '2026-06-02T00:00:00Z' },
+            { number: 2, title: '認証基盤刷新', description: '機能先行リリース', state: 'open', planning_mode: 'scope_boxed', open_issues: 2, closed_issues: 0, html_url: 'https://github.com/acme/demiurge/milestone/2', updated_at: '2026-06-02T00:00:00Z' },
+          ],
+          readiness: [
+            { milestone_number: 1, title: 'v0.5.0', description: '計画線先行リリース', state: 'open', due_on: '2026-06-30', planning_mode: 'time_boxed', html_url: 'https://github.com/acme/demiurge/milestone/1', open_issues: 1, closed_issues: 1, total_issues: 2, issue_completion_pct: 50, linked_specs_total: 1, linked_specs_passed: 1, spec_pass_pct: 100, linked_stories: [], linked_specs: [{ key: 'SPEC-021', item_type: 'spec', title: 'GitHub Issues連携', component: 'ops', verdict: 'consistent' }] },
+            { milestone_number: 2, title: '認証基盤刷新', description: '機能先行リリース', state: 'open', planning_mode: 'scope_boxed', html_url: 'https://github.com/acme/demiurge/milestone/2', open_issues: 2, closed_issues: 0, total_issues: 2, issue_completion_pct: 0, linked_specs_total: 0, linked_specs_passed: 0, spec_pass_pct: 0, linked_stories: [], linked_specs: [] },
+          ],
+          releases: [
+            { id: 1, tag_name: 'v0.4.0', name: 'v0.4.0', body: '', draft: true, prerelease: false, html_url: 'https://github.com/acme/demiurge/releases/tag/v0.4.0', created_at: '2026-06-01T00:00:00Z' },
+          ],
+        }),
+      });
+    });
+
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('tasks-releases-tab')).toBeVisible();
+    await expect(page.getByTestId('projects-scope-notice')).toBeVisible();
+    await expect(page.getByTestId('issue-card').first()).toContainText('#42');
+    await expect(page.getByTestId('issue-card').first()).toContainText('運用・設定基盤');
+
+    // 新規 Issue モーダルが開くこと
+    await page.getByTestId('new-issue-btn').click();
+    await expect(page.getByRole('dialog', { name: '新規 Issue 作成' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // リリース計画サブビューへ切替し、計画線先行・機能先行の両マイルストーンとDraft Releaseを確認
+    await page.getByTestId('subview-releases-btn').click();
+    const msCards = page.getByTestId('milestone-card');
+    await expect(msCards).toHaveCount(2);
+    await expect(msCards.nth(0)).toContainText('計画線先行');
+    await expect(msCards.nth(0)).toContainText('100%');
+    await expect(msCards.nth(1)).toContainText('機能先行');
   });
 });

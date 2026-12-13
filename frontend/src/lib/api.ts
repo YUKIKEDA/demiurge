@@ -399,3 +399,148 @@ export interface AIModelsResponse {
   note?: string;
   error?: string;
 }
+
+export interface LinkedSpecSummary {
+  key: string;
+  item_type: string;
+  title: string;
+  component: string;
+  verdict?: string;
+}
+
+export interface IssueProjectBinding {
+  project_id: string;
+  project_title: string;
+  item_id: string;
+  status_field_id?: string;
+  status_id?: string;
+  status_name?: string;
+}
+
+export interface GitHubMilestoneRef {
+  number: number;
+  title: string;
+  state: string;
+  due_on?: string;
+}
+
+export interface GitHubWorkspaceIssue {
+  number: number;
+  node_id: string;
+  title: string;
+  body: string;
+  state: string;
+  state_reason?: string;
+  html_url: string;
+  labels: string[];
+  assignees: string[];
+  milestone?: GitHubMilestoneRef;
+  comments: number;
+  created_at: string;
+  updated_at: string;
+  linked_keys: string[];
+  feature_component?: string;
+  linked_specs: LinkedSpecSummary[];
+  project_item?: IssueProjectBinding;
+}
+
+export interface GitHubMilestone {
+  number: number;
+  title: string;
+  description: string;
+  state: string;
+  due_on?: string;
+  planning_mode: 'time_boxed' | 'scope_boxed';
+  open_issues: number;
+  closed_issues: number;
+  html_url: string;
+  updated_at: string;
+}
+
+export interface MilestoneReadiness {
+  milestone_number: number;
+  title: string;
+  description: string;
+  state: string;
+  due_on?: string;
+  planning_mode: 'time_boxed' | 'scope_boxed';
+  html_url: string;
+  open_issues: number;
+  closed_issues: number;
+  total_issues: number;
+  issue_completion_pct: number;
+  linked_specs_total: number;
+  linked_specs_passed: number;
+  spec_pass_pct: number;
+  linked_stories: LinkedSpecSummary[];
+  linked_specs: LinkedSpecSummary[];
+}
+
+export interface GitHubRelease {
+  id: number;
+  tag_name: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  html_url: string;
+  created_at: string;
+  published_at?: string;
+}
+
+export interface GitHubProjectStatusOption {
+  id: string;
+  name: string;
+}
+
+export interface GitHubProjectV2Item {
+  item_id: string;
+  content_type: string;
+  issue_number?: number;
+  title: string;
+  state?: string;
+  url?: string;
+  status_id?: string;
+  status_name?: string;
+  repo_owner?: string;
+  repo_name?: string;
+}
+
+export interface GitHubProjectV2 {
+  id: string;
+  number: number;
+  title: string;
+  url: string;
+  status_field_id?: string;
+  status_options: GitHubProjectStatusOption[];
+  items: GitHubProjectV2Item[];
+}
+
+export interface GitHubWorkspaceRepo {
+  id: number;
+  owner: string;
+  repo: string;
+  default_branch: string;
+}
+
+export interface GitHubWorkspaceOverview {
+  configured: boolean;
+  reason?: string;
+  repos: GitHubWorkspaceRepo[];
+  active_repo?: GitHubWorkspaceRepo;
+  issues: GitHubWorkspaceIssue[];
+  milestones: GitHubMilestone[];
+  releases: GitHubRelease[];
+  projects: GitHubProjectV2[];
+  projects_available: boolean;
+  projects_reason?: string;
+  readiness: MilestoneReadiness[];
+}
+
+export interface ReleaseNotesPreview {
+  suggested_name: string;
+  markdown: string;
+  closed_count: number;
+  open_count: number;
+  spec_count: number;
+}

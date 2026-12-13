@@ -6,6 +6,7 @@
   // @relation(SPEC-018)
   import { onMount } from 'svelte';
   import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
+  import { featureLabel } from './lib/features';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
@@ -26,6 +27,7 @@
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
+  import TasksReleasesTab from './components/TasksReleasesTab.svelte';
   import IntakeGrillTab from './components/IntakeGrillTab.svelte';
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
   import GitHubSetupModal from './components/GitHubSetupModal.svelte';
@@ -56,6 +58,7 @@
     { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
     { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
     { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
+    { id: 'tasks', label: GLOSSARY.navTasks.label, help: GLOSSARY.navTasks.help, icon: 'check-square' },
     { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
     { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
   ];
@@ -75,6 +78,12 @@
   let focusAdminLogin = $state(false);
   let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
+  let prefillIssueSpecKey = $state('');
+
+  function openIssueCreatorForSpec(key: string) {
+    prefillIssueSpecKey = key;
+    navigate({ tab: 'tasks', item: '', component: '' });
+  }
 
   function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
     githubModalTab = tab;
@@ -513,7 +522,7 @@
       <span class="crumb-current">{TAB_LABEL_BY_ID[activeTab]}</span>
       {#if activeTab === 'specs' && selectedComponent}
         <Icon name="chevron-right" size={12} class="ico-muted" />
-        <span class="crumb-tag">{selectedComponent}</span>
+        <span class="crumb-tag">{featureLabel(selectedComponent)}</span>
       {/if}
       {#if activeTab === 'specs' && selectedItemKey}
         <Icon name="chevron-right" size={12} class="ico-muted" />
@@ -545,6 +554,7 @@
         initialKey={selectedItemKey}
         onSelectItem={handleSelectSpecItem}
         onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
+        onCreateIssue={openIssueCreatorForSpec}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
       />
@@ -554,6 +564,14 @@
         onOpenSpec={openSpecFromAssurance}
         githubConfigured={health?.github_configured ?? false}
         onOpenGitHubSetup={() => (showGitHubModal = true)}
+      />
+    {:else if activeTab === 'tasks'}
+      <TasksReleasesTab
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+        onOpenGitHubSetup={() => openSettingsModal('github')}
+        prefillSpecKey={prefillIssueSpecKey}
+        onConsumedPrefill={() => (prefillIssueSpecKey = '')}
       />
     {:else if activeTab === 'intake'}
       <IntakeGrillTab

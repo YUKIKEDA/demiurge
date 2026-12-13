@@ -5,7 +5,7 @@
  * Body prose uses 「仕様」; SPEC-xxx format is reserved strictly for item identifiers.
  */
 
-export type NavTabId = 'assurance' | 'specs' | 'matrix' | 'intake' | 'stats';
+export type NavTabId = 'assurance' | 'specs' | 'matrix' | 'tasks' | 'intake' | 'stats';
 
 export interface GlossaryEntry {
   /** Canonical Japanese UI label. */
@@ -26,6 +26,10 @@ export const GLOSSARY = {
   navMatrix: {
     label: '関連マトリクス',
     help: '要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。',
+  },
+  navTasks: {
+    label: 'タスク・リリース',
+    help: 'GitHub Issues / Projects v2 のタスク操作と、Milestones によるリリース計画・品質準備率確認・Draft Release 生成を行う画面です。',
   },
   navIntake: {
     label: '要件・仕様作成',
@@ -89,6 +93,7 @@ export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
   assurance: GLOSSARY.navAssurance.label,
   specs: GLOSSARY.navSpecs.label,
   matrix: GLOSSARY.navMatrix.label,
+  tasks: GLOSSARY.navTasks.label,
   intake: GLOSSARY.navIntake.label,
   stats: GLOSSARY.navStats.label,
 };
@@ -97,6 +102,7 @@ export const TAB_HELP_BY_ID: Record<NavTabId, string> = {
   assurance: GLOSSARY.navAssurance.help,
   specs: GLOSSARY.navSpecs.help,
   matrix: GLOSSARY.navMatrix.help,
+  tasks: GLOSSARY.navTasks.help,
   intake: GLOSSARY.navIntake.help,
   stats: GLOSSARY.navStats.help,
 };

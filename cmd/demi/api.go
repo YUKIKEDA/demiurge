@@ -28,6 +28,7 @@ type Server struct {
 	Assurance   *verify.AssuranceEngine
 	Runner      *runner.HybridRunner
 	GHToken     string
+	GHWorkspace github.WorkspaceAPI
 	Admin       *AdminAuth
 	SpecsDir    string
 	SpecsLoaded bool
@@ -71,6 +72,24 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)
 	mux.HandleFunc("POST /api/github/sync", s.handleSyncGitHub)
+
+	// GitHub Workspace: Issues, Projects v2, Milestones, Releases (SPEC-021, SPEC-022)
+	mux.HandleFunc("GET /api/github/workspace/overview", s.handleGitHubWorkspaceOverview)
+	mux.HandleFunc("GET /api/github/issues", s.handleListGitHubIssues)
+	mux.HandleFunc("POST /api/github/issues", s.handleCreateGitHubIssue)
+	mux.HandleFunc("PATCH /api/github/issues/{number}", s.handleUpdateGitHubIssue)
+	mux.HandleFunc("POST /api/github/issues/{number}/close", s.handleCloseGitHubIssue)
+	mux.HandleFunc("GET /api/github/projects", s.handleListGitHubProjects)
+	mux.HandleFunc("POST /api/github/projects/items", s.handleAddProjectItem)
+	mux.HandleFunc("PATCH /api/github/projects/items/status", s.handleUpdateProjectItemStatus)
+	mux.HandleFunc("DELETE /api/github/projects/items", s.handleDeleteProjectItem)
+	mux.HandleFunc("GET /api/github/milestones", s.handleListGitHubMilestones)
+	mux.HandleFunc("POST /api/github/milestones", s.handleCreateGitHubMilestone)
+	mux.HandleFunc("PATCH /api/github/milestones/{number}", s.handleUpdateGitHubMilestone)
+	mux.HandleFunc("DELETE /api/github/milestones/{number}", s.handleDeleteGitHubMilestone)
+	mux.HandleFunc("GET /api/github/releases", s.handleListGitHubReleases)
+	mux.HandleFunc("POST /api/github/releases/notes-preview", s.handleReleaseNotesPreview)
+	mux.HandleFunc("POST /api/github/releases", s.handleCreateGitHubRelease)
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)

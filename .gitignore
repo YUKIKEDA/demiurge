@@ -1,6 +1,6 @@
 # Binaries & build outputs
-demi
-demi.exe
+/demi
+/demi.exe
 *.exe
 *.out
 coverage.out

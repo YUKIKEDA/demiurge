@@ -1,0 +1,968 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"demiurge/internal/db"
+	"demiurge/internal/github"
+	"demiurge/internal/logging"
+)
+
+// @relation(SPEC-021)
+// @relation(SPEC-022)
+
+type LinkedSpecSummary struct {
+	Key       string `json:"key"`
+	ItemType  string `json:"item_type"`
+	Title     string `json:"title"`
+	Component string `json:"component"`
+	Verdict   string `json:"verdict,omitempty"`
+}
+
+type IssueProjectBinding struct {
+	ProjectID     string `json:"project_id"`
+	ProjectTitle  string `json:"project_title"`
+	ItemID        string `json:"item_id"`
+	StatusFieldID string `json:"status_field_id,omitempty"`
+	StatusID      string `json:"status_id,omitempty"`
+	StatusName    string `json:"status_name,omitempty"`
+}
+
+type EnrichedIssue struct {
+	github.IssueInfo
+	FeatureComponent string               `json:"feature_component,omitempty"`
+	LinkedSpecs      []LinkedSpecSummary  `json:"linked_specs"`
+	ProjectItem      *IssueProjectBinding `json:"project_item,omitempty"`
+}
+
+type MilestoneReadiness struct {
+	MilestoneNumber    int                 `json:"milestone_number"`
+	Title              string              `json:"title"`
+	Description        string              `json:"description"`
+	State              string              `json:"state"`
+	DueOn              string              `json:"due_on,omitempty"`
+	PlanningMode       string              `json:"planning_mode"` // time_boxed | scope_boxed
+	HTMLURL            string              `json:"html_url"`
+	OpenIssues         int                 `json:"open_issues"`
+	ClosedIssues       int                 `json:"closed_issues"`
+	TotalIssues        int                 `json:"total_issues"`
+	IssueCompletionPct int                 `json:"issue_completion_pct"`
+	LinkedSpecsTotal   int                 `json:"linked_specs_total"`
+	LinkedSpecsPassed  int                 `json:"linked_specs_passed"`
+	SpecPassPct        int                 `json:"spec_pass_pct"`
+	LinkedStories      []LinkedSpecSummary `json:"linked_stories"`
+	LinkedSpecs        []LinkedSpecSummary `json:"linked_specs"`
+}
+
+type GitHubWorkspaceOverview struct {
+	Configured        bool                   `json:"configured"`
+	Reason            string                 `json:"reason,omitempty"`
+	Repos             []db.GitHubRepo        `json:"repos"`
+	ActiveRepo        *db.GitHubRepo         `json:"active_repo,omitempty"`
+	Issues            []EnrichedIssue        `json:"issues"`
+	Milestones        []github.MilestoneInfo `json:"milestones"`
+	Releases          []github.ReleaseInfo   `json:"releases"`
+	Projects          []github.ProjectV2Info `json:"projects"`
+	ProjectsAvailable bool                   `json:"projects_available"`
+	ProjectsReason    string                 `json:"projects_reason,omitempty"`
+	Readiness         []MilestoneReadiness   `json:"readiness"`
+}
+
+func (s *Server) ghWorkspaceClient() github.WorkspaceAPI {
+	if s.GHWorkspace != nil {
+		return s.GHWorkspace
+	}
+	if strings.TrimSpace(s.GHToken) == "" {
+		return nil
+	}
+	return github.NewRESTClient(s.GHToken)
+}
+
+func (s *Server) resolveTargetRepo(ctx context.Context, ownerParam, repoParam string) (owner, repo string, repos []db.GitHubRepo, active *db.GitHubRepo, configured bool, reason string) {
+	if s.Store != nil {
+		if rlist, err := s.Store.ListGitHubRepos(ctx); err == nil {
+			repos = rlist
+		}
+	}
+	if repos == nil {
+		repos = []db.GitHubRepo{}
+	}
+	tokenSet := strings.TrimSpace(s.GHToken) != "" || s.GHWorkspace != nil
+	configured, reason = evaluateGitHubHealth(tokenSet, len(repos))
+	if !configured {
+		return "", "", repos, nil, false, reason
+	}
+	o := strings.TrimSpace(ownerParam)
+	rp := strings.TrimSpace(repoParam)
+	if o != "" && rp != "" {
+		for i := range repos {
+			if strings.EqualFold(repos[i].Owner, o) && strings.EqualFold(repos[i].Repo, rp) {
+				active = &repos[i]
+				return repos[i].Owner, repos[i].Repo, repos, active, true, ""
+			}
+		}
+		a := db.GitHubRepo{Owner: o, Repo: rp}
+		return o, rp, repos, &a, true, ""
+	}
+	active = &repos[0]
+	return active.Owner, active.Repo, repos, active, true, ""
+}
+
+func knownFeatureSlug(label string) string {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "verify", "assurance":
+		return "verify"
+	case "ui", "web-ui":
+		return "ui"
+	case "ai":
+		return "ai"
+	case "db":
+		return "db"
+	case "ops":
+		return "ops"
+	default:
+		return ""
+	}
+}
+
+func (s *Server) buildSpecIndex(ctx context.Context) (map[string]db.Item, map[string]string) {
+	itemMap := make(map[string]db.Item)
+	verdictMap := make(map[string]string)
+	if s.Store == nil {
+		return itemMap, verdictMap
+	}
+	if items, err := s.Store.ListItems(ctx, "", "", ""); err == nil {
+		for _, it := range items {
+			itemMap[it.Key] = it
+		}
+	}
+	if rows, err := s.Store.GetTraceMatrix(ctx); err == nil {
+		if s.Assurance != nil {
+			rows = s.Assurance.EnrichTraceMatrix(ctx, rows)
+		}
+		for _, r := range rows {
+			if r.LatestCheck != nil && r.LatestCheck.Verdict != "" {
+				verdictMap[r.SpecKey] = r.LatestCheck.Verdict
+			}
+		}
+	}
+	return itemMap, verdictMap
+}
+
+func enrichIssues(
+	issues []github.IssueInfo,
+	projects []github.ProjectV2Info,
+	itemMap map[string]db.Item,
+	verdictMap map[string]string,
+) []EnrichedIssue {
+	projByIssue := make(map[int]*IssueProjectBinding)
+	for _, p := range projects {
+		for _, it := range p.Items {
+			if it.IssueNumber > 0 {
+				if _, exists := projByIssue[it.IssueNumber]; !exists {
+					projByIssue[it.IssueNumber] = &IssueProjectBinding{
+						ProjectID:     p.ID,
+						ProjectTitle:  p.Title,
+						ItemID:        it.ItemID,
+						StatusFieldID: p.StatusFieldID,
+						StatusID:      it.StatusID,
+						StatusName:    it.StatusName,
+					}
+				}
+			}
+		}
+	}
+
+	out := make([]EnrichedIssue, 0, len(issues))
+	for _, iss := range issues {
+		ei := EnrichedIssue{
+			IssueInfo:   iss,
+			LinkedSpecs: []LinkedSpecSummary{},
+			ProjectItem: projByIssue[iss.Number],
+		}
+		for _, k := range iss.LinkedKeys {
+			if it, ok := itemMap[k]; ok {
+				ei.LinkedSpecs = append(ei.LinkedSpecs, LinkedSpecSummary{
+					Key:       it.Key,
+					ItemType:  it.ItemType,
+					Title:     it.Title,
+					Component: it.Component,
+					Verdict:   verdictMap[it.Key],
+				})
+				if ei.FeatureComponent == "" && it.Component != "" {
+					ei.FeatureComponent = it.Component
+				}
+			}
+		}
+		if ei.FeatureComponent == "" {
+			for _, lbl := range iss.Labels {
+				if slug := knownFeatureSlug(lbl); slug != "" {
+					ei.FeatureComponent = slug
+					break
+				}
+			}
+		}
+		out = append(out, ei)
+	}
+	return out
+}
+
+func computeMilestoneReadiness(milestones []github.MilestoneInfo, issues []EnrichedIssue) []MilestoneReadiness {
+	out := make([]MilestoneReadiness, 0, len(milestones))
+	for _, m := range milestones {
+		total := m.OpenIssues + m.ClosedIssues
+		issuePct := 0
+		if total > 0 {
+			issuePct = (m.ClosedIssues * 100) / total
+		}
+		specSeen := make(map[string]LinkedSpecSummary)
+		storySeen := make(map[string]LinkedSpecSummary)
+		for _, iss := range issues {
+			if iss.Milestone == nil || iss.Milestone.Number != m.Number {
+				continue
+			}
+			for _, ls := range iss.LinkedSpecs {
+				if ls.ItemType == "story" {
+					storySeen[ls.Key] = ls
+				} else if ls.ItemType == "spec" {
+					specSeen[ls.Key] = ls
+				}
+			}
+		}
+		specs := make([]LinkedSpecSummary, 0, len(specSeen))
+		passed := 0
+		for _, sp := range specSeen {
+			specs = append(specs, sp)
+			if sp.Verdict == "consistent" {
+				passed++
+			}
+		}
+		sort.Slice(specs, func(i, j int) bool { return specs[i].Key < specs[j].Key })
+
+		stories := make([]LinkedSpecSummary, 0, len(storySeen))
+		for _, st := range storySeen {
+			stories = append(stories, st)
+		}
+		sort.Slice(stories, func(i, j int) bool { return stories[i].Key < stories[j].Key })
+
+		specPct := 0
+		if len(specs) > 0 {
+			specPct = (passed * 100) / len(specs)
+		}
+		dueStr := ""
+		if m.DueOn != nil {
+			dueStr = m.DueOn.UTC().Format("2006-01-02")
+		}
+		out = append(out, MilestoneReadiness{
+			MilestoneNumber:    m.Number,
+			Title:              m.Title,
+			Description:        m.Description,
+			State:              m.State,
+			DueOn:              dueStr,
+			PlanningMode:       m.PlanningMode,
+			HTMLURL:            m.HTMLURL,
+			OpenIssues:         m.OpenIssues,
+			ClosedIssues:       m.ClosedIssues,
+			TotalIssues:        total,
+			IssueCompletionPct: issuePct,
+			LinkedSpecsTotal:   len(specs),
+			LinkedSpecsPassed:  passed,
+			SpecPassPct:        specPct,
+			LinkedStories:      stories,
+			LinkedSpecs:        specs,
+		})
+	}
+	return out
+}
+
+// @relation(SPEC-021)
+// @relation(SPEC-022)
+func (s *Server) handleGitHubWorkspaceOverview(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	owner, repo, repos, active, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	ov := GitHubWorkspaceOverview{
+		Configured: configured,
+		Reason:     reason,
+		Repos:      repos,
+		ActiveRepo: active,
+		Issues:     []EnrichedIssue{},
+		Milestones: []github.MilestoneInfo{},
+		Releases:   []github.ReleaseInfo{},
+		Projects:   []github.ProjectV2Info{},
+		Readiness:  []MilestoneReadiness{},
+	}
+	if !configured {
+		writeJSON(w, http.StatusOK, ov)
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	if cl == nil {
+		ov.Configured = false
+		ov.Reason = "GitHub クライアントを初期化できません"
+		writeJSON(w, http.StatusOK, ov)
+		return
+	}
+
+	issues, err := cl.ListIssues(ctx, owner, repo, "all", "")
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Issues の取得に失敗しました: %w", err))
+		return
+	}
+	milestones, err := cl.ListMilestones(ctx, owner, repo, "all")
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Milestones の取得に失敗しました: %w", err))
+		return
+	}
+	releases, err := cl.ListReleases(ctx, owner, repo)
+	if err != nil {
+		releases = []github.ReleaseInfo{}
+	}
+
+	projects, pErr := cl.ListProjectsV2(ctx, owner, repo)
+	if pErr != nil {
+		ov.ProjectsAvailable = false
+		if errors.Is(pErr, github.ErrProjectScopeMissing) {
+			ov.ProjectsReason = pErr.Error() + "（Issues・Milestones・Releases はこのまま利用できます）"
+		} else {
+			ov.ProjectsReason = "Projects v2 を取得できませんでした: " + pErr.Error()
+		}
+	} else {
+		ov.ProjectsAvailable = true
+		ov.Projects = projects
+	}
+
+	itemMap, verdictMap := s.buildSpecIndex(ctx)
+	enriched := enrichIssues(issues, ov.Projects, itemMap, verdictMap)
+	ov.Issues = enriched
+	ov.Milestones = milestones
+	ov.Releases = releases
+	ov.Readiness = computeMilestoneReadiness(milestones, enriched)
+
+	writeJSON(w, http.StatusOK, ov)
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleListGitHubIssues(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	state := r.URL.Query().Get("state")
+	ms := r.URL.Query().Get("milestone")
+	issues, err := s.ghWorkspaceClient().ListIssues(ctx, owner, repo, state, ms)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	itemMap, verdictMap := s.buildSpecIndex(ctx)
+	writeJSON(w, http.StatusOK, enrichIssues(issues, nil, itemMap, verdictMap))
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleCreateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		Owner     string   `json:"owner"`
+		Repo      string   `json:"repo"`
+		Title     string   `json:"title"`
+		Body      string   `json:"body"`
+		Labels    []string `json:"labels"`
+		Assignees []string `json:"assignees"`
+		Milestone *int     `json:"milestone"`
+		ProjectID string   `json:"project_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.Title) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("タイトルは必須です"))
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	created, err := cl.CreateIssueFull(ctx, owner, repo, github.IssueCreateInput{
+		Title:     strings.TrimSpace(req.Title),
+		Body:      req.Body,
+		Labels:    req.Labels,
+		Assignees: req.Assignees,
+		Milestone: req.Milestone,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	var projectWarning string
+	if strings.TrimSpace(req.ProjectID) != "" && created.NodeID != "" {
+		if _, pErr := cl.AddIssueToProjectV2(ctx, strings.TrimSpace(req.ProjectID), created.NodeID); pErr != nil {
+			projectWarning = pErr.Error()
+		}
+	}
+	logging.Audit(ctx, currentUser(r), "github_issue_create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", nil)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"issue":           created,
+		"project_warning": projectWarning,
+	})
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || num <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("無効な Issue 番号です"))
+		return
+	}
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var ownerParam, repoParam string
+	if b, ok := raw["owner"]; ok {
+		_ = json.Unmarshal(b, &ownerParam)
+	}
+	if b, ok := raw["repo"]; ok {
+		_ = json.Unmarshal(b, &repoParam)
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, ownerParam, repoParam)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	var in github.IssueUpdateInput
+	if b, ok := raw["title"]; ok {
+		var v string
+		if json.Unmarshal(b, &v) == nil {
+			in.Title = &v
+		}
+	}
+	if b, ok := raw["body"]; ok {
+		var v string
+		if json.Unmarshal(b, &v) == nil {
+			in.Body = &v
+		}
+	}
+	if b, ok := raw["state"]; ok {
+		var v string
+		if json.Unmarshal(b, &v) == nil {
+			in.State = &v
+		}
+	}
+	if b, ok := raw["state_reason"]; ok {
+		var v string
+		if json.Unmarshal(b, &v) == nil {
+			in.StateReason = &v
+		}
+	}
+	if b, ok := raw["labels"]; ok {
+		var v []string
+		if json.Unmarshal(b, &v) == nil {
+			in.Labels = v
+			in.HasLabels = true
+		}
+	}
+	if b, ok := raw["assignees"]; ok {
+		var v []string
+		if json.Unmarshal(b, &v) == nil {
+			in.Assignees = v
+			in.HasAssignees = true
+		}
+	}
+	if b, ok := raw["clear_milestone"]; ok {
+		var v bool
+		if json.Unmarshal(b, &v) == nil && v {
+			in.ClearMilestone = true
+		}
+	}
+	if b, ok := raw["milestone"]; ok && !in.ClearMilestone {
+		if string(b) == "null" {
+			in.ClearMilestone = true
+		} else {
+			var v int
+			if json.Unmarshal(b, &v) == nil {
+				if v <= 0 {
+					in.ClearMilestone = true
+				} else {
+					in.Milestone = &v
+				}
+			}
+		}
+	}
+
+	updated, err := s.ghWorkspaceClient().UpdateIssue(ctx, owner, repo, num, in)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_issue_update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleCloseGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || num <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("無効な Issue 番号です"))
+		return
+	}
+	var req struct {
+		Owner       string `json:"owner"`
+		Repo        string `json:"repo"`
+		StateReason string `json:"state_reason"` // completed | not_planned
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	reasonStr := strings.TrimSpace(req.StateReason)
+	if reasonStr != "not_planned" {
+		reasonStr = "completed"
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	closed := "closed"
+	updated, err := s.ghWorkspaceClient().UpdateIssue(ctx, owner, repo, num, github.IssueUpdateInput{
+		State:       &closed,
+		StateReason: &reasonStr,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_issue_close", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", map[string]any{"state_reason": reasonStr})
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleListGitHubProjects(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	projects, err := s.ghWorkspaceClient().ListProjectsV2(ctx, owner, repo)
+	if err != nil {
+		if errors.Is(err, github.ErrProjectScopeMissing) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"projects_available": false,
+				"projects_reason":    err.Error(),
+				"projects":           []github.ProjectV2Info{},
+			})
+			return
+		}
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"projects_available": true,
+		"projects":           projects,
+	})
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleAddProjectItem(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		ProjectID     string `json:"project_id"`
+		ContentNodeID string `json:"content_node_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.ProjectID) == "" || strings.TrimSpace(req.ContentNodeID) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("project_id と content_node_id は必須です"))
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	if cl == nil {
+		writeErr(w, http.StatusPreconditionFailed, errors.New("GitHub トークンが未設定です"))
+		return
+	}
+	itemID, err := cl.AddIssueToProjectV2(ctx, req.ProjectID, req.ContentNodeID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"item_id": itemID})
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleUpdateProjectItemStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		ProjectID string `json:"project_id"`
+		ItemID    string `json:"item_id"`
+		FieldID   string `json:"field_id"`
+		OptionID  string `json:"option_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.ProjectID == "" || req.ItemID == "" || req.FieldID == "" || req.OptionID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("project_id / item_id / field_id / option_id は必須です"))
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	if cl == nil {
+		writeErr(w, http.StatusPreconditionFailed, errors.New("GitHub トークンが未設定です"))
+		return
+	}
+	if err := cl.UpdateProjectV2ItemStatus(ctx, req.ProjectID, req.ItemID, req.FieldID, req.OptionID); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// @relation(SPEC-021)
+func (s *Server) handleDeleteProjectItem(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		ProjectID string `json:"project_id"`
+		ItemID    string `json:"item_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.ProjectID == "" || req.ItemID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("project_id と item_id は必須です"))
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	if cl == nil {
+		writeErr(w, http.StatusPreconditionFailed, errors.New("GitHub トークンが未設定です"))
+		return
+	}
+	if err := cl.DeleteProjectV2Item(ctx, req.ProjectID, req.ItemID); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleListGitHubMilestones(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	ms, err := s.ghWorkspaceClient().ListMilestones(ctx, owner, repo, r.URL.Query().Get("state"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ms)
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleCreateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		Owner       string  `json:"owner"`
+		Repo        string  `json:"repo"`
+		Title       string  `json:"title"`
+		Description string  `json:"description"`
+		DueOn       *string `json:"due_on"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.Title) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("マイルストーン名は必須です"))
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	created, err := s.ghWorkspaceClient().CreateMilestone(ctx, owner, repo, github.MilestoneInput{
+		Title:       strings.TrimSpace(req.Title),
+		Description: req.Description,
+		DueOn:       req.DueOn,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_milestone_create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", nil)
+	writeJSON(w, http.StatusCreated, created)
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || num <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("無効なマイルストーン番号です"))
+		return
+	}
+	var req struct {
+		Owner       string  `json:"owner"`
+		Repo        string  `json:"repo"`
+		Title       string  `json:"title"`
+		Description string  `json:"description"`
+		State       string  `json:"state"`
+		DueOn       *string `json:"due_on"`
+		ClearDueOn  bool    `json:"clear_due_on"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	updated, err := s.ghWorkspaceClient().UpdateMilestone(ctx, owner, repo, num, github.MilestoneInput{
+		Title:       strings.TrimSpace(req.Title),
+		Description: req.Description,
+		State:       req.State,
+		DueOn:       req.DueOn,
+		ClearDueOn:  req.ClearDueOn,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_milestone_update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleDeleteGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || num <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("無効なマイルストーン番号です"))
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	if err := s.ghWorkspaceClient().DeleteMilestone(ctx, owner, repo, num); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_milestone_delete", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleListGitHubReleases(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, r.URL.Query().Get("owner"), r.URL.Query().Get("repo"))
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	rels, err := s.ghWorkspaceClient().ListReleases(ctx, owner, repo)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rels)
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleReleaseNotesPreview(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		Owner           string `json:"owner"`
+		Repo            string `json:"repo"`
+		MilestoneNumber int    `json:"milestone_number"`
+		TagName         string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	cl := s.ghWorkspaceClient()
+	msParam := ""
+	if req.MilestoneNumber > 0 {
+		msParam = strconv.Itoa(req.MilestoneNumber)
+	}
+	issues, err := cl.ListIssues(ctx, owner, repo, "all", msParam)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	itemMap, verdictMap := s.buildSpecIndex(ctx)
+	enriched := enrichIssues(issues, nil, itemMap, verdictMap)
+
+	var title string
+	if req.TagName != "" {
+		title = req.TagName
+	} else if req.MilestoneNumber > 0 {
+		for _, iss := range enriched {
+			if iss.Milestone != nil && iss.Milestone.Number == req.MilestoneNumber {
+				title = iss.Milestone.Title
+				break
+			}
+		}
+	}
+	if title == "" {
+		title = "Release Notes"
+	}
+
+	storyMap := make(map[string]LinkedSpecSummary)
+	specMap := make(map[string]LinkedSpecSummary)
+	var closedIssues []EnrichedIssue
+	var openIssues []EnrichedIssue
+	for _, iss := range enriched {
+		if req.MilestoneNumber > 0 && (iss.Milestone == nil || iss.Milestone.Number != req.MilestoneNumber) {
+			continue
+		}
+		if iss.State == "closed" {
+			closedIssues = append(closedIssues, iss)
+		} else {
+			openIssues = append(openIssues, iss)
+		}
+		for _, ls := range iss.LinkedSpecs {
+			if ls.ItemType == "story" {
+				storyMap[ls.Key] = ls
+			} else if ls.ItemType == "spec" {
+				specMap[ls.Key] = ls
+			}
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", title)
+	if len(storyMap) > 0 {
+		b.WriteString("## ユーザー価値（STORY）\n")
+		keys := make([]string, 0, len(storyMap))
+		for k := range storyMap {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			st := storyMap[k]
+			fmt.Fprintf(&b, "- **%s**: %s\n", st.Key, st.Title)
+		}
+		b.WriteString("\n")
+	}
+
+	if len(specMap) > 0 {
+		b.WriteString("## 対象仕様（SPEC）と品質保証状況\n")
+		keys := make([]string, 0, len(specMap))
+		for k := range specMap {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			sp := specMap[k]
+			mark := "未検証"
+			switch sp.Verdict {
+			case "consistent":
+				mark = "整合済"
+			case "warning":
+				mark = "要確認"
+			case "inconsistent":
+				mark = "不整合"
+			}
+			fmt.Fprintf(&b, "- **%s** [%s]: %s\n", sp.Key, mark, sp.Title)
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("## 完了タスク（Closed Issues）\n")
+	if len(closedIssues) == 0 {
+		b.WriteString("- 該当する完了 Issue はまだありません。\n")
+	} else {
+		for _, iss := range closedIssues {
+			fmt.Fprintf(&b, "- #%d %s\n", iss.Number, iss.Title)
+		}
+	}
+	if len(openIssues) > 0 {
+		fmt.Fprintf(&b, "\n> 注意: 未完了の Open Issue が %d 件残っています。\n", len(openIssues))
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"suggested_name": title,
+		"markdown":       b.String(),
+		"closed_count":   len(closedIssues),
+		"open_count":     len(openIssues),
+		"spec_count":     len(specMap),
+	})
+}
+
+// @relation(SPEC-022)
+func (s *Server) handleCreateGitHubRelease(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req struct {
+		Owner           string `json:"owner"`
+		Repo            string `json:"repo"`
+		TagName         string `json:"tag_name"`
+		Name            string `json:"name"`
+		Body            string `json:"body"`
+		TargetCommitish string `json:"target_commitish"`
+		Draft           *bool  `json:"draft"`
+		Prerelease      bool   `json:"prerelease"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.TagName) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("タグ名（例: v1.0.0）は必須です"))
+		return
+	}
+	owner, repo, _, _, configured, reason := s.resolveTargetRepo(ctx, req.Owner, req.Repo)
+	if !configured {
+		writeErr(w, http.StatusPreconditionFailed, errors.New(reason))
+		return
+	}
+	draft := true
+	if req.Draft != nil {
+		draft = *req.Draft
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = strings.TrimSpace(req.TagName)
+	}
+	created, err := s.ghWorkspaceClient().CreateRelease(ctx, owner, repo, github.ReleaseCreateInput{
+		TagName:         strings.TrimSpace(req.TagName),
+		Name:            name,
+		Body:            req.Body,
+		TargetCommitish: req.TargetCommitish,
+		Draft:           draft,
+		Prerelease:      req.Prerelease,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	logging.Audit(ctx, currentUser(r), "github_release_create", fmt.Sprintf("%s/%s@%s", owner, repo, created.TagName), "success", map[string]any{"draft": draft})
+	writeJSON(w, http.StatusCreated, created)
+}
