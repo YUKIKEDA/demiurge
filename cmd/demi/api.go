@@ -30,6 +30,7 @@ type Server struct {
 	SpecsLoaded bool
 	RepoRoot    string
 	aiMu        sync.RWMutex
+	aiSessions  *ai.SessionStore
 	aiToken     string
 }
 
@@ -76,6 +77,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ai/config", s.handleUpdateAIConfig)
 	mux.HandleFunc("POST /api/ai/test", s.handleTestAI)
 	mux.HandleFunc("POST /api/ai/chat", s.handleAIChat)
+	mux.HandleFunc("GET /api/ai/session", s.handleGetAISession)
+	mux.HandleFunc("POST /api/ai/session/connect", s.handleConnectAISession)
+	mux.HandleFunc("POST /api/ai/session/disconnect", s.handleDisconnectAISession)
+	mux.HandleFunc("GET /api/auth/github/login", s.handleGitHubOAuthLogin)
+	mux.HandleFunc("GET /api/auth/github/callback", s.handleGitHubOAuthCallback)
 
 	// Optional API-only demo seed endpoint (excluded from production UI navigation)
 	mux.HandleFunc("POST /api/demo/seed", s.handleDemoSeed)
@@ -114,15 +120,23 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	tokenSet := strings.TrimSpace(s.GHToken) != ""
 	ghConfigured, ghReason := evaluateGitHubHealth(tokenSet, repoCount)
 
-	s.aiMu.RLock()
-	aiDesc := ai.DescribeClient(s.AI)
-	s.aiMu.RUnlock()
+	sess := s.buildAISessionStatus(r)
+	aiConfigured := sess.EffectiveScope == "personal" || sess.EffectiveScope == "team"
+	aiReason := sess.TeamReason
+	switch sess.EffectiveScope {
+	case "personal":
+		aiReason = fmt.Sprintf("個人セッション（%s）で接続中", sess.Login)
+	case "team":
+		aiReason = "チーム共通 AI で利用中（個人ログイン不要）"
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":            "ok",
-		"ai_provider":       aiDesc.ActiveName,
-		"ai_configured":     aiDesc.Configured,
-		"ai_reason":         aiDesc.Reason,
+		"ai_provider":       sess.EffectiveProvider,
+		"ai_configured":     aiConfigured,
+		"ai_scope":          sess.EffectiveScope,
+		"ai_login":          sess.Login,
+		"ai_reason":         aiReason,
 		"github_configured": ghConfigured,
 		"github_token_set":  tokenSet,
 		"github_repo_count": repoCount,
@@ -631,9 +645,7 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 
 // @relation(SPEC-018)
 func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
-	s.aiMu.RLock()
-	cl := s.AI
-	s.aiMu.RUnlock()
+	cl, scope, _, _ := s.resolveAIForRequest(r)
 	if cl == nil {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("AI client not initialized"))
 		return
@@ -655,6 +667,7 @@ func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"provider":   cl.Name(),
+		"scope":      scope,
 		"latency_ms": elapsed,
 		"reply":      strings.TrimSpace(reply),
 	})
@@ -681,9 +694,7 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.aiMu.RLock()
-	cl := s.AI
-	s.aiMu.RUnlock()
+	cl, scope, login, _ := s.resolveAIForRequest(r)
 
 	var ctxParts []string
 	contextLabel := "ワークスペース全体"
@@ -734,6 +745,8 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"reply":         strings.TrimSpace(reply),
 		"provider":      cl.Name(),
+		"scope":         scope,
+		"login":         login,
 		"context_label": contextLabel,
 	})
 }

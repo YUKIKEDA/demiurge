@@ -553,11 +553,35 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     expect(modalMetrics).toBeLessThanOrEqual(8);
 
-    // 2. GitHub Copilot SDK タブへ切り替え、設定変更・接続テストができること
+    // 2. GitHub Copilot SDK タブへ切り替え、2層認証UI・ダークテーマpassword入力・個人セッション接続/解除・管理者設定折りたたみを確認
     await dialog.getByRole('tab', { name: /GitHub Copilot SDK/ }).click();
+    await expect(dialog.getByTestId('ai-scope-status')).toBeVisible();
+
+    // password 入力欄が白背景ではなくダークテーマで描画されていること
+    const patInput = dialog.getByTestId('personal-pat-input');
+    await expect(patInput).toBeVisible();
+    const patBg = await patInput.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(patBg).not.toBe('rgb(255, 255, 255)');
+
+    // 管理者設定アコーディオンが既定で折りたたまれ、展開するとチーム共通プロバイダ選択が現れること
+    const adminToggle = dialog.getByTestId('admin-ai-toggle');
+    await expect(adminToggle).toHaveAttribute('aria-expanded', 'false');
+    await adminToggle.click();
+    await expect(adminToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(dialog.getByLabel('AI プロバイダ')).toBeVisible();
+    await adminToggle.click();
+    await expect(adminToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // 接続テストが通ること
     await dialog.getByRole('button', { name: '接続テスト' }).click();
     await expect(dialog.getByText(/疎通OK/)).toBeVisible();
+
+    // 個人 PAT セッションを接続 -> 個人スコープ表示 -> 解除で復帰すること
+    await patInput.fill('github_pat_e2e_session_token');
+    await dialog.getByRole('button', { name: '個人接続' }).click();
+    await expect(dialog.getByTestId('ai-scope-status')).toContainText('個人 Copilot');
+    await dialog.getByRole('button', { name: '個人接続を解除' }).click();
+    await expect(dialog.getByTestId('ai-scope-status')).toContainText('オフライン検証モード');
 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);

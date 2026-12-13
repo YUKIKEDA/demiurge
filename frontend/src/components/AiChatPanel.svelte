@@ -126,7 +126,13 @@
         title="GitHub Copilot SDK の設定・切替を開く"
       >
         <Icon name="cpu" size={12} />
-        <span>{health?.ai_provider || 'mock-copilot-sdk'}</span>
+        <span>
+          {health?.ai_scope === 'personal'
+            ? `個人 (${health.ai_login || 'Copilot'})`
+            : health?.ai_scope === 'team'
+              ? 'チーム共通 AI'
+              : health?.ai_provider || 'mock-copilot-sdk'}
+        </span>
       </button>
       {#if messages.length > 0}
         <button

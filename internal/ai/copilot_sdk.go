@@ -16,10 +16,11 @@ type AgentExecutor interface {
 
 // CopilotSDKClient は公式 GitHub Copilot Go SDK (github.com/github/copilot-sdk/go) アダプタ
 type CopilotSDKClient struct {
-	Model   string
-	CLIPath string
-	CLIUrl  string
-	Token   string
+	Model            string
+	CLIPath          string
+	CLIUrl           string
+	Token            string
+	DisableAutoLogin bool // true時はサーバー側のCLI認証や環境変数へフォールバックしない
 
 	mu     sync.Mutex
 	client *copilot.Client
@@ -55,6 +56,10 @@ func (c *CopilotSDKClient) ensureClient(ctx context.Context) (*copilot.Client, e
 
 	opts := &copilot.ClientOptions{
 		GitHubToken: c.Token,
+	}
+	if c.DisableAutoLogin {
+		useLoggedIn := false
+		opts.UseLoggedInUser = &useLoggedIn
 	}
 	if c.CLIUrl != "" {
 		opts.Connection = &copilot.URIConnection{

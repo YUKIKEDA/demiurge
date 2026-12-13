@@ -2,6 +2,8 @@ export interface HealthInfo {
   status: string;
   ai_provider: string;
   ai_configured?: boolean;
+  ai_scope?: 'personal' | 'team' | 'mock';
+  ai_login?: string;
   ai_reason?: string;
   github_configured: boolean;
   github_token_set?: boolean;
@@ -336,9 +338,25 @@ export interface AIProviderConfig {
   reason: string;
 }
 
+export interface AISessionStatus {
+  connected: boolean;
+  mode?: 'oauth' | 'pat' | 'local-cli' | '';
+  login?: string;
+  model?: string;
+  effective_scope: 'personal' | 'team' | 'mock';
+  effective_provider: string;
+  oauth_available: boolean;
+  local_cli_detected: boolean;
+  local_cli_path?: string;
+  team_configured: boolean;
+  team_provider: string;
+  team_reason?: string;
+}
+
 export interface AITestResponse {
   ok: boolean;
   provider: string;
+  scope?: 'personal' | 'team' | 'mock';
   latency_ms: number;
   reply?: string;
   error?: string;
@@ -352,5 +370,7 @@ export interface AIChatMessage {
 export interface AIChatResponse {
   reply: string;
   provider: string;
+  scope?: 'personal' | 'team' | 'mock';
+  login?: string;
   context_label: string;
 }
