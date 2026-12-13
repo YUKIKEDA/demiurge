@@ -174,6 +174,15 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 		implRunner.Agent = agentExec
 	}
 
+	adminAuth := NewAdminAuthFromConfig(cfg)
+	if bootTok, generated := adminAuth.EnsureBootstrapToken(); generated {
+		fmt.Fprintf(os.Stderr, "\n============================================================\n")
+		fmt.Fprintf(os.Stderr, "[ADMIN] 管理者ログイン用トークン（起動時自動生成）: %s\n", bootTok)
+		fmt.Fprintf(os.Stderr, "[ADMIN] 画面左下の「管理者ログイン」から入力して管理者モードへ入れます。\n")
+		fmt.Fprintf(os.Stderr, "[ADMIN] 固定する場合は環境変数 DEMI_ADMIN_TOKEN、社内SSO連携は DEMI_AUTH_PROXY_ENABLED=true を設定してください。\n")
+		fmt.Fprintf(os.Stderr, "============================================================\n\n")
+	}
+
 	srvApp := &Server{
 		Store:       store,
 		AI:          aiClient,
@@ -183,7 +192,7 @@ func startDemiurge(ctx context.Context, cfg config.Config) error {
 		Assurance:   assurance,
 		Runner:      implRunner,
 		GHToken:     cfg.GitHub.Token,
-		Admin:       NewAdminAuthFromConfig(cfg),
+		Admin:       adminAuth,
 		SpecsDir:    cfg.SpecsDir,
 		SpecsLoaded: specsLoaded,
 		RepoRoot:    cfg.RepoRoot,

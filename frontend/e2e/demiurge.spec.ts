@@ -335,7 +335,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
       .first()
       .fill('設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい');
     await page.getByRole('button', { name: 'AIトリアージ開始' }).click();
-    await expect(page.getByText(/AI対話（ターン 1\/3）/)).toBeVisible();
+    await expect(page.getByText(/AI深掘り質問（ターン 1\/3）/)).toBeVisible();
 
     await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
     await expect(page.getByText(/仕様ドラフト確認/)).toBeVisible();
@@ -725,6 +725,43 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByTestId('manual-save-btn').click();
     await expect(page.locator('.breadcrumb')).toContainText('仕様一覧');
     await expect(page.locator('.detail-pane')).toContainText('E2E自動遷移テスト仕様');
+
+    // 8. サイドバーの「管理者ログイン」ボタンから直接ログインフォームが開けること
+    await page.getByTestId('sidebar-admin-btn').click();
+    const adminDialog = page.getByRole('dialog');
+    await expect(adminDialog).toBeVisible();
+    await expect(adminDialog.getByTestId('admin-token-input')).toBeVisible();
+    await adminDialog.getByTestId('modal-close-btn').click();
+    await expect(adminDialog).toHaveCount(0);
+
+    // 9. AI アシスト3ステップウィザード: ステップ分離・類似仕様の詳細展開・戻る操作・ドラフトラベル表示
+    await page.getByRole('button', { name: '要件・仕様作成' }).click();
+    await expect(page.getByTestId('wizard-panel-1')).toBeVisible();
+    await page.locator('#ai-raw-input').fill('SPEC-001 の検索機能をタイムアウト時に3回リトライしたい');
+    await page.getByTestId('start-triage-btn').click();
+
+    // ステップ2: ステップ1のトリアージボタンは消え、類似既存仕様の展開プレビューが可能
+    await expect(page.getByTestId('wizard-panel-2')).toBeVisible();
+    await expect(page.getByTestId('start-triage-btn')).toHaveCount(0);
+    const similarCards = page.getByTestId('similar-item-card');
+    if ((await similarCards.count()) > 0) {
+      await similarCards.first().locator('.similar-item-head').click();
+      await expect(page.getByTestId('similar-item-preview')).toBeVisible();
+    }
+
+    // ステップ3へ進み、ステップ1/2の不要UIが表示されないこと＋各ドラフトフォームにラベルがあること
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
+    await expect(page.getByTestId('wizard-panel-3')).toBeVisible();
+    await expect(page.getByTestId('start-triage-btn')).toHaveCount(0);
+    const firstDraftCard = page.getByTestId('draft-item-card').first();
+    await expect(firstDraftCard.getByText('タイトル')).toBeVisible();
+    await expect(firstDraftCard.getByText('対象コンポーネント')).toBeVisible();
+
+    // ステップ3 → ステップ2 → ステップ1 へ戻れること
+    await page.getByTestId('back-to-step-2-btn').click();
+    await expect(page.getByTestId('wizard-panel-2')).toBeVisible();
+    await page.getByTestId('back-to-step-1-btn').click();
+    await expect(page.getByTestId('wizard-panel-1')).toBeVisible();
 
     expect(errors).toEqual([]);
   });

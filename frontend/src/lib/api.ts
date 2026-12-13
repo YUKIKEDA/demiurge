@@ -377,6 +377,7 @@ export interface AIChatResponse {
 
 export interface AdminStatus {
   configured: boolean;
+  bootstrap_token?: boolean;
   proxy_enabled?: boolean;
   authenticated: boolean;
   can_manage: boolean;

@@ -5,7 +5,7 @@
   // @relation(SPEC-017)
   // @relation(SPEC-018)
   import { onMount } from 'svelte';
-  import { apiFetch, type HealthInfo } from './lib/api';
+  import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
@@ -72,10 +72,13 @@
   let logModal = $state<{ title: string; text: string } | null>(null);
   let showGitHubModal = $state(false);
   let githubModalTab = $state<'github' | 'copilot'>('github');
+  let focusAdminLogin = $state(false);
+  let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
 
-  function openSettingsModal(tab: 'github' | 'copilot' = 'github') {
+  function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
     githubModalTab = tab;
+    focusAdminLogin = openAdmin;
     showGitHubModal = true;
   }
 
@@ -243,7 +246,12 @@
 
   async function loadHealth() {
     try {
-      health = await apiFetch<HealthInfo>('/api/health');
+      const [h, adm] = await Promise.all([
+        apiFetch<HealthInfo>('/api/health'),
+        apiFetch<AdminStatus>('/api/admin/status').catch(() => null),
+      ]);
+      health = h;
+      if (adm) adminStatus = adm;
     } catch {
       health = null;
     }
@@ -370,6 +378,15 @@
       >
         <Icon name="cpu" size={14} />
       </button>
+      <button
+        type="button"
+        class="btn {adminStatus?.can_manage ? 'secondary' : 'ghost'} icon-only"
+        onclick={() => openSettingsModal('github', true)}
+        title={adminStatus?.can_manage ? '管理者モードでログイン中' : '管理者ログイン'}
+        aria-label={adminStatus?.can_manage ? '管理者モード' : '管理者ログイン'}
+      >
+        <Icon name="shield-check" size={14} class={adminStatus?.can_manage ? 'ico-ok' : 'ico-muted'} />
+      </button>
     {:else}
       <div class="sys-card">
         <div class="sys-row">
@@ -427,6 +444,18 @@
           <span>{GLOSSARY.githubSetup.label}</span>
         </button>
       {/if}
+      <button
+        type="button"
+        class="btn {adminStatus?.can_manage ? 'secondary admin-active-btn' : 'ghost'} full admin-entry-btn"
+        onclick={() => openSettingsModal('github', true)}
+        title={adminStatus?.can_manage
+          ? '管理者モードでログイン中です（クリックして設定・ログアウト）'
+          : '監視リポジトリ・チーム共通AIを設定するには管理者ログインを行ってください'}
+        data-testid="sidebar-admin-btn"
+      >
+        <Icon name="shield-check" size={14} class={adminStatus?.can_manage ? 'ico-ok' : 'ico-muted'} />
+        <span>{adminStatus?.can_manage ? '管理者モード（認証済）' : '管理者ログイン'}</span>
+      </button>
     {/if}
   </div>
 </aside>
@@ -568,7 +597,12 @@
   <GitHubSetupModal
     {health}
     initialTab={githubModalTab}
-    onClose={() => (showGitHubModal = false)}
+    initialFocusAdmin={focusAdminLogin}
+    onClose={() => {
+      showGitHubModal = false;
+      focusAdminLogin = false;
+      loadHealth();
+    }}
     onNotify={notify}
     onRefreshHealth={loadHealth}
     onSyncNow={syncGithub}
@@ -1003,5 +1037,14 @@
   .modal-body {
     padding: 16px 18px;
     overflow-y: auto;
+  }
+  .admin-entry-btn {
+    margin-top: 2px;
+    font-size: 12px;
+    justify-content: center;
+  }
+  .admin-active-btn {
+    border-color: rgba(63, 185, 80, 0.45);
+    color: var(--green);
   }
 </style>

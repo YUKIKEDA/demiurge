@@ -22,9 +22,10 @@
   let { onNotify, onApproved }: Props = $props();
 
   type CreationMode = 'ai' | 'manual';
+  type WizardStep = 1 | 2 | 3;
   let creationMode = $state<CreationMode>('ai');
 
-  // --- Mode 1: AI-Assisted 3-Step Grill Workflow ---
+  // --- Mode 1: AI-Assisted 3-Step Grill Wizard ---
   let rawInput = $state('');
   let loading = $state(false);
   let sessionId = $state<string | null>(null);
@@ -38,7 +39,50 @@
   let customNote = $state('');
   let draft = $state<DraftOutput | null>(null);
 
-  let currentStep = $derived(draft ? 3 : sessionId ? 2 : 1);
+  let viewStep = $state<WizardStep>(1);
+  let expandedSimilarKey = $state<string | null>(null);
+  let showStep3Similar = $state(false);
+
+  let maxReachedStep = $derived<WizardStep>(draft ? 3 : sessionId ? 2 : 1);
+
+  const ITEM_TYPE_LABEL: Record<string, string> = {
+    story: 'ユーザーストーリー (story)',
+    req: '業務要件 (req)',
+    spec: '外部仕様・受け入れ条件 (spec)',
+    adr: '設計判断記録 (adr)',
+    task: 'タスク (task)',
+  };
+
+  const BODY_FIELD_LABEL: Record<string, string> = {
+    story: '本文（対象ユーザー・達成したいこと・提供価値）',
+    req: '本文（業務要件・背景・制約）',
+    spec: '本文・受け入れ条件（EARS 記法 Markdown）',
+    adr: '本文（決定事項・背景・採用理由）',
+    task: '本文（作業内容・完了条件）',
+  };
+
+  function itemTypeLabel(t: string): string {
+    return ITEM_TYPE_LABEL[t] ?? t;
+  }
+
+  function bodyFieldLabel(t: string): string {
+    return BODY_FIELD_LABEL[t] ?? '本文（Markdown）';
+  }
+
+  function conflictReasonFor(key: string): string | null {
+    const found = conflicts.find((c) => c.existing_key === key);
+    return found ? found.reason : null;
+  }
+
+  function toggleSimilarPreview(key: string) {
+    expandedSimilarKey = expandedSimilarKey === key ? null : key;
+  }
+
+  function goToStep(step: WizardStep) {
+    if (step <= maxReachedStep) {
+      viewStep = step;
+    }
+  }
 
   // --- Mode 2: Manual Direct Entry Form ---
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)\n\n### AC-1 (Event-driven)\n- **When** [トリガー条件が発生したとき]\n- **The** [対象コンポーネント]\n- **Shall** [検証可能な応答・結果]\n`;
@@ -129,11 +173,13 @@
       questions = res.triage.questions || [];
       readyToDraft = questions.length === 0;
       draft = null;
+      expandedSimilarKey = null;
       const initSel: Record<string, string> = {};
       for (const q of questions) {
         initSel[q.id] = q.recommended || q.options[0] || '';
       }
       selectedOptions = initSel;
+      viewStep = 2;
     } catch (e) {
       onNotify('トリアージ失敗: ' + (e as Error).message);
     } finally {
@@ -180,6 +226,7 @@
     try {
       const res = await apiFetch<{ draft: DraftOutput }>(`/api/grill/sessions/${sessionId}/draft`, { method: 'POST' });
       draft = res.draft;
+      viewStep = 3;
     } catch (e) {
       onNotify('ドラフト生成失敗: ' + (e as Error).message);
     } finally {
@@ -223,6 +270,9 @@
     selectedOptions = {};
     customNote = '';
     draft = null;
+    viewStep = 1;
+    expandedSimilarKey = null;
+    showStep3Similar = false;
   }
 </script>
 
@@ -259,61 +309,190 @@
 
   <div class="pane-scroll">
     {#if creationMode === 'ai'}
+      <!-- Interactive 3-Step Wizard Stepper -->
       <div class="stepper-bar">
-        <div class="stepper">
-          <span class="step {currentStep >= 1 ? 'active' : ''}">
-            <span class="step-num">1</span>
+        <div class="stepper" role="tablist" aria-label="AI作成ステップ">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewStep === 1}
+            class="step {viewStep === 1 ? 'current' : ''} {maxReachedStep > 1 ? 'done' : ''}"
+            onclick={() => goToStep(1)}
+            data-testid="wizard-step-1"
+          >
+            <span class="step-num">{maxReachedStep > 1 && viewStep !== 1 ? '✓' : '1'}</span>
             要望入力
-          </span>
+          </button>
           <Icon name="chevron-right" size={14} class="ico-muted" />
-          <span class="step {currentStep >= 2 ? 'active' : ''}">
-            <span class="step-num">2</span>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewStep === 2}
+            disabled={maxReachedStep < 2}
+            class="step {viewStep === 2 ? 'current' : ''} {maxReachedStep > 2 ? 'done' : ''}"
+            onclick={() => goToStep(2)}
+            data-testid="wizard-step-2"
+          >
+            <span class="step-num">{maxReachedStep > 2 && viewStep !== 2 ? '✓' : '2'}</span>
             深掘り質問
-          </span>
+          </button>
           <Icon name="chevron-right" size={14} class="ico-muted" />
-          <span class="step {currentStep >= 3 ? 'active' : ''}">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewStep === 3}
+            disabled={maxReachedStep < 3}
+            class="step {viewStep === 3 ? 'current' : ''}"
+            onclick={() => goToStep(3)}
+            data-testid="wizard-step-3"
+          >
             <span class="step-num">3</span>
             承認・採番
-          </span>
-        </div>
-      </div>
-
-      <div class="card">
-        <p class="muted mt-0">
-          議事録や要望を入力すると、FTS5(trigram) で既存仕様との類似・矛盾を抽出し、選択式の深掘り質問から要件・仕様ドラフトを生成します。承認すると作成した仕様画面へ自動で遷移します。
-        </p>
-        <textarea
-          bind:value={rawInput}
-          placeholder="例: 設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい。管理者だけ変更可能で。"
-        ></textarea>
-        <div class="row-actions">
-          <button class="btn" disabled={loading} onclick={startTriage}>
-            <Icon name={loading ? 'loader' : 'sparkles'} size={14} class={loading ? 'spin' : ''} />
-            {loading ? '処理中...' : 'AIトリアージ開始'}
-          </button>
-          <button class="btn ghost" onclick={reset}>
-            <Icon name="rotate-ccw" size={14} />
-            リセット
           </button>
         </div>
+        {#if sessionId}
+          <button type="button" class="btn ghost small" onclick={reset}>
+            <Icon name="rotate-ccw" size={13} />
+            最初からやり直す
+          </button>
+        {/if}
       </div>
 
-      {#if sessionId}
+      <!-- STEP 1: Request Input -->
+      {#if viewStep === 1}
+        <div class="card" data-testid="wizard-panel-1">
+          <h3 class="mt-0 section-h3">
+            <Icon name="file-plus" size={15} class="ico-warn" />
+            ステップ 1: 要望・議事録の入力
+          </h3>
+          <p class="muted mt-0">
+            解決したい課題や要望を入力してください。AI が既存仕様との類似・矛盾を照合し、まず価値軸（ユーザーストーリー）から深掘り質問を作成します。
+          </p>
+          <label class="field-label" for="ai-raw-input">要望・議事録・背景メモ</label>
+          <textarea
+            id="ai-raw-input"
+            bind:value={rawInput}
+            placeholder="例: 設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい。管理者だけ変更可能で。"
+          ></textarea>
+          <div class="row-actions">
+            <button type="button" class="btn" disabled={loading} onclick={startTriage} data-testid="start-triage-btn">
+              <Icon name={loading ? 'loader' : 'sparkles'} size={14} class={loading ? 'spin' : ''} />
+              {loading ? '分析中...' : sessionId ? '要望を更新して再トリアージ' : 'AIトリアージ開始'}
+            </button>
+            {#if sessionId}
+              <button type="button" class="btn secondary" onclick={() => goToStep(2)}>
+                深掘り質問へ進む
+                <Icon name="arrow-right" size={14} />
+              </button>
+            {/if}
+            {#if rawInput.trim()}
+              <button type="button" class="btn ghost" onclick={reset}>
+                <Icon name="rotate-ccw" size={14} />
+                クリア
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
+      <!-- STEP 2: Similar/Conflict Inspection & Value-First Grilling -->
+      {#if viewStep === 2 && sessionId}
+        <div class="step-context-bar" data-testid="wizard-panel-2">
+          <div class="step-context-text">
+            <span class="badge neutral">入力要望</span>
+            <span class="step-context-snippet">{rawInput}</span>
+          </div>
+          <button type="button" class="btn ghost small" onclick={() => goToStep(1)} data-testid="back-to-step-1-btn">
+            <Icon name="arrow-left" size={13} />
+            要望入力に戻る
+          </button>
+        </div>
+
         {#if similarItems.length > 0 || conflicts.length > 0}
-          <div class="card">
-            <h3 class="mt-0 section-h3">
-              <Icon name="search" size={15} class="ico-muted" />
-              類似既存仕様・矛盾候補
-            </h3>
-            {#each conflicts as c (c.existing_key)}
-              <p><span class="badge ng">矛盾候補</span> <strong>{c.existing_key}</strong>: {c.reason}</p>
-            {/each}
-            {#if similarItems.length > 0}
-              <ul>
-                {#each similarItems as it (it.key)}
-                  <li><code>{it.key}</code> [{it.item_type}] {it.title}</li>
+          <div class="card similar-card {conflicts.length > 0 ? 'has-conflicts' : ''}" data-testid="similar-candidates-card">
+            <div class="similar-header">
+              <h3 class="mt-0 mb-0 section-h3">
+                <Icon name={conflicts.length > 0 ? 'alert-triangle' : 'search'} size={15} class={conflicts.length > 0 ? 'ico-warn' : 'ico-blue'} />
+                類似既存仕様・矛盾候補
+              </h3>
+              <div class="similar-counts">
+                {#if conflicts.length > 0}
+                  <span class="badge ng">矛盾候補 {conflicts.length}件</span>
+                {/if}
+                {#if similarItems.length > 0}
+                  <span class="badge info">類似仕様 {similarItems.length}件</span>
+                {/if}
+              </div>
+            </div>
+            <p class="muted similar-hint">
+              クリックすると本文・受け入れ条件をその場で展開確認できます。既存仕様と重複・矛盾がないか確認したうえで下の質問に回答してください。
+            </p>
+
+            {#if conflicts.length > 0}
+              <div class="conflict-alert-list">
+                {#each conflicts as c (c.existing_key)}
+                  <div class="conflict-alert-row">
+                    <span class="badge ng">矛盾候補</span>
+                    <code>{c.existing_key}</code>
+                    <span>{c.reason}</span>
+                  </div>
                 {/each}
-              </ul>
+              </div>
+            {/if}
+
+            {#if similarItems.length > 0}
+              <div class="similar-list">
+                {#each similarItems as it (it.key)}
+                  {@const isExpanded = expandedSimilarKey === it.key}
+                  {@const cReason = conflictReasonFor(it.key)}
+                  <div class="similar-item {isExpanded ? 'expanded' : ''} {cReason ? 'conflict' : ''}" data-testid="similar-item-card">
+                    <button
+                      type="button"
+                      class="similar-item-head"
+                      aria-expanded={isExpanded}
+                      onclick={() => toggleSimilarPreview(it.key)}
+                    >
+                      <div class="similar-item-main">
+                        <code class="similar-key">{it.key}</code>
+                        <span class="badge neutral">{itemTypeLabel(it.item_type)}</span>
+                        {#if it.component}
+                          <span class="badge subtle">{it.component}</span>
+                        {/if}
+                        {#if cReason}
+                          <span class="badge ng">矛盾注意</span>
+                        {/if}
+                        <span class="similar-title">{it.title}</span>
+                      </div>
+                      <span class="similar-expand-hint">
+                        {isExpanded ? '閉じる' : '詳細を見る'}
+                        <Icon name={isExpanded ? 'chevron-down' : 'chevron-right'} size={13} />
+                      </span>
+                    </button>
+                    {#if isExpanded}
+                      <div class="similar-item-body" data-testid="similar-item-preview">
+                        {#if cReason}
+                          <div class="conflict-inline-note">
+                            <Icon name="alert-triangle" size={13} class="ico-warn" />
+                            <span>矛盾指摘: {cReason}</span>
+                          </div>
+                        {/if}
+                        <pre class="similar-body-md">{it.body_md || '（本文なし）'}</pre>
+                        <div class="similar-body-actions">
+                          <a
+                            class="btn ghost small"
+                            href={`/?tab=specs&item=${encodeURIComponent(it.key)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Icon name="external-link" size={12} />
+                            仕様一覧を別タブで開く
+                          </a>
+                        </div>
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
             {/if}
           </div>
         {/if}
@@ -321,7 +500,7 @@
         <div class="card">
           <h3 class="mt-0 section-h3">
             <Icon name="sparkles" size={15} class="ico-warn" />
-            AI対話（ターン {turnCount}/3）
+            ステップ 2: AI深掘り質問（ターン {turnCount}/3）
           </h3>
           <p>{summary}</p>
 
@@ -344,68 +523,181 @@
                 </div>
               </div>
             {/each}
+            <label class="field-label mt-8" for="ai-custom-note">補足・カスタム回答（任意）</label>
             <textarea
+              id="ai-custom-note"
               bind:value={customNote}
-              placeholder="補足・カスタム回答があれば記入（空欄なら選択した推奨案で回答）"
-              style="min-height:60px;"
+              placeholder="補足・カスタム回答があれば記入（空欄なら上で選択した案で回答します）"
+              style="min-height:64px;"
             ></textarea>
             <div class="row-actions">
-              <button class="btn" disabled={loading} onclick={() => submitAnswer(false)}>
-                <Icon name="send" size={14} />
-                回答して次へ
+              <button type="button" class="btn ghost" onclick={() => goToStep(1)}>
+                <Icon name="arrow-left" size={14} />
+                要望入力に戻る
               </button>
-              <button class="btn secondary" disabled={loading} onclick={generateDraft}>
+              <button type="button" class="btn" disabled={loading} onclick={() => submitAnswer(false)} data-testid="submit-answer-btn">
+                <Icon name={loading ? 'loader' : 'send'} size={14} class={loading ? 'spin' : ''} />
+                {loading ? '送信中...' : '回答して次へ'}
+              </button>
+              <button type="button" class="btn secondary" disabled={loading} onclick={generateDraft}>
                 <Icon name="file-code" size={14} />
                 ドラフト生成へ進む
               </button>
             </div>
-          {:else if !draft}
+          {:else}
             <div class="row-actions">
-              <button class="btn" disabled={loading} onclick={generateDraft}>
-                <Icon name="file-code" size={14} />
-                仕様ドラフトを生成
+              <button type="button" class="btn ghost" onclick={() => goToStep(1)}>
+                <Icon name="arrow-left" size={14} />
+                要望入力に戻る
               </button>
+              {#if draft}
+                <button type="button" class="btn" onclick={() => goToStep(3)}>
+                  ドラフト確認へ進む
+                  <Icon name="arrow-right" size={14} />
+                </button>
+                <button type="button" class="btn secondary" disabled={loading} onclick={generateDraft}>
+                  <Icon name="refresh" size={14} />
+                  ドラフトを再生成
+                </button>
+              {:else}
+                <button type="button" class="btn" disabled={loading} onclick={generateDraft}>
+                  <Icon name="file-code" size={14} />
+                  仕様ドラフトを生成
+                </button>
+              {/if}
             </div>
           {/if}
         </div>
+      {/if}
 
-        {#if draft}
-          <div class="card">
-            <h3 class="mt-0 section-h3">
-              <Icon name="check-circle" size={15} class="ico-ok" />
-              仕様ドラフト確認・編集（一時ID）
-            </h3>
-            <p class="muted mt-0">承認前にタイトルや受け入れ条件を直接編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。</p>
-            {#each draft.items as item (item.temp_id)}
-              <div class="q-block">
-                <div class="draft-head">
-                  <span class="badge warn">{item.temp_id}</span>
-                  <span class="badge neutral">{item.item_type}</span>
-                  <input type="text" bind:value={item.title} />
-                  <input type="text" bind:value={item.component} style="max-width:140px;" placeholder="component" />
+      <!-- STEP 3: Draft Review & Approval (Clean, no Step 1/2 clutter) -->
+      {#if viewStep === 3 && draft}
+        <div class="step-context-bar" data-testid="wizard-panel-3">
+          <div class="step-context-actions">
+            <button type="button" class="btn ghost small" onclick={() => goToStep(2)} data-testid="back-to-step-2-btn">
+              <Icon name="arrow-left" size={13} />
+              深掘り質問に戻る
+            </button>
+            <button type="button" class="btn ghost small" onclick={() => goToStep(1)}>
+              要望入力を編集
+            </button>
+          </div>
+          {#if similarItems.length > 0 || conflicts.length > 0}
+            <button
+              type="button"
+              class="btn ghost small"
+              onclick={() => (showStep3Similar = !showStep3Similar)}
+            >
+              <Icon name="search" size={13} />
+              類似既存仕様・矛盾候補（{similarItems.length}件）を{showStep3Similar ? '隠す' : '参照'}
+            </button>
+          {/if}
+        </div>
+
+        {#if showStep3Similar && (similarItems.length > 0 || conflicts.length > 0)}
+          <div class="card similar-card">
+            <div class="similar-list">
+              {#each similarItems as it (it.key)}
+                {@const isExpanded = expandedSimilarKey === it.key}
+                <div class="similar-item {isExpanded ? 'expanded' : ''}">
+                  <button
+                    type="button"
+                    class="similar-item-head"
+                    aria-expanded={isExpanded}
+                    onclick={() => toggleSimilarPreview(it.key)}
+                  >
+                    <div class="similar-item-main">
+                      <code class="similar-key">{it.key}</code>
+                      <span class="badge neutral">{itemTypeLabel(it.item_type)}</span>
+                      <span class="similar-title">{it.title}</span>
+                    </div>
+                    <span class="similar-expand-hint">{isExpanded ? '閉じる' : '詳細を見る'}</span>
+                  </button>
+                  {#if isExpanded}
+                    <div class="similar-item-body">
+                      <pre class="similar-body-md">{it.body_md || '（本文なし）'}</pre>
+                    </div>
+                  {/if}
                 </div>
-                <textarea class="mt-8" bind:value={item.body_md}></textarea>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <div class="card">
+          <h3 class="mt-0 section-h3">
+            <Icon name="check-circle" size={15} class="ico-ok" />
+            ステップ 3: 仕様ドラフト確認・編集（一時ID）
+          </h3>
+          <p class="muted mt-0">
+            各カードのタイトル・対象コンポーネント・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
+          </p>
+
+          {#each draft.items as item (item.temp_id)}
+            <div class="draft-item-card" data-testid="draft-item-card">
+              <div class="draft-card-banner">
+                <span class="badge warn">{item.temp_id}</span>
+                <strong class="draft-type-heading">{itemTypeLabel(item.item_type)}</strong>
               </div>
-            {/each}
-            {#if draft.links.length > 0}
-              <h4>提案リンク</h4>
-              <ul>
+
+              <div class="draft-meta-grid">
+                <div class="field-group">
+                  <label class="field-label" for={`draft-title-${item.temp_id}`}>タイトル</label>
+                  <input
+                    id={`draft-title-${item.temp_id}`}
+                    type="text"
+                    bind:value={item.title}
+                    placeholder="アイテムのタイトルを入力"
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for={`draft-comp-${item.temp_id}`}>対象コンポーネント</label>
+                  <input
+                    id={`draft-comp-${item.temp_id}`}
+                    type="text"
+                    bind:value={item.component}
+                    placeholder="例: config, verify, web-ui"
+                  />
+                </div>
+              </div>
+
+              <div class="field-group mt-8">
+                <label class="field-label" for={`draft-body-${item.temp_id}`}>{bodyFieldLabel(item.item_type)}</label>
+                <textarea
+                  id={`draft-body-${item.temp_id}`}
+                  bind:value={item.body_md}
+                  rows={5}
+                  placeholder="Markdown 形式で内容を記述"
+                ></textarea>
+              </div>
+            </div>
+          {/each}
+
+          {#if draft.links.length > 0}
+            <div class="draft-links-box">
+              <h4 class="mt-0 mb-0">提案トレースリンク（承認時に自動接続）</h4>
+              <ul class="draft-links-list">
                 {#each draft.links as l, idx (idx)}
                   <li><code>{l.from_temp_id}</code> —[{l.link_type}]→ <code>{l.to_ref}</code></li>
                 {/each}
               </ul>
-            {/if}
-            <div class="row-actions">
-              <button class="btn" disabled={loading} onclick={approveDraft}>
-                <Icon name="check-circle" size={14} />
-                承認して正式採番・保存
-              </button>
             </div>
+          {/if}
+
+          <div class="row-actions">
+            <button type="button" class="btn ghost" onclick={() => goToStep(2)}>
+              <Icon name="arrow-left" size={14} />
+              深掘り質問に戻る
+            </button>
+            <button type="button" class="btn" disabled={loading} onclick={approveDraft} data-testid="approve-draft-btn">
+              <Icon name="check-circle" size={14} />
+              承認して正式採番・保存
+            </button>
           </div>
-        {/if}
+        </div>
       {/if}
     {:else}
-      <!-- Unified Manual Creation Form -->
+      <!-- Unified Manual Creation Form (with explicit visible labels) -->
       <form class="card manual-create-card" onsubmit={createManualItem} data-testid="manual-create-form">
         <div class="manual-head">
           <p class="muted mt-0 mb-0">
@@ -419,33 +711,54 @@
           {/if}
         </div>
         <div class="grid-3 mt-8">
-          <select bind:value={newType} onchange={scheduleManualLint} aria-label="アイテム種別">
-            <option value="story">story（ユーザーストーリー）</option>
-            <option value="req">req（要件）</option>
-            <option value="spec">spec（外部仕様）</option>
-            <option value="adr">adr（設計判断）</option>
-            <option value="task">task（タスク）</option>
-          </select>
-          <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: verify)" aria-label="コンポーネント" />
-          <select bind:value={newStatus} aria-label="ステータス">
-            <option value="draft">draft</option>
-            <option value="approved">approved</option>
-          </select>
+          <div class="field-group">
+            <label class="field-label" for="manual-type">アイテム種別</label>
+            <select id="manual-type" bind:value={newType} onchange={scheduleManualLint}>
+              <option value="story">story（ユーザーストーリー）</option>
+              <option value="req">req（業務要件）</option>
+              <option value="spec">spec（外部仕様）</option>
+              <option value="adr">adr（設計判断）</option>
+              <option value="task">task（タスク）</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="manual-comp">対象コンポーネント</label>
+            <input id="manual-comp" type="text" bind:value={newComponent} placeholder="例: verify, config, web-ui" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="manual-status">ステータス</label>
+            <select id="manual-status" bind:value={newStatus}>
+              <option value="draft">draft（下書き）</option>
+              <option value="approved">approved（承認済）</option>
+            </select>
+          </div>
         </div>
-        <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" aria-label="タイトル" data-testid="manual-title-input" />
-        <div class={newType === 'spec' && newLintPreview ? 'md-split mt-8' : 'mt-8'}>
-          <textarea
-            bind:value={newBody}
-            oninput={scheduleManualLint}
-            style="min-height:180px;"
-            placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
-            aria-label="本文 Markdown"
-          ></textarea>
-          {#if newType === 'spec' && newLintPreview}
-            <div class="lint-pane">
-              <EarsCardList lint={newLintPreview} compact={true} />
-            </div>
-          {/if}
+        <div class="field-group mt-8">
+          <label class="field-label" for="manual-title">タイトル</label>
+          <input
+            id="manual-title"
+            type="text"
+            bind:value={newTitle}
+            placeholder="例: 設定読み込みタイムアウト時の自動リトライ"
+            data-testid="manual-title-input"
+          />
+        </div>
+        <div class="field-group mt-8">
+          <label class="field-label" for="manual-body">{bodyFieldLabel(newType)}</label>
+          <div class={newType === 'spec' && newLintPreview ? 'md-split' : ''}>
+            <textarea
+              id="manual-body"
+              bind:value={newBody}
+              oninput={scheduleManualLint}
+              style="min-height:180px;"
+              placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
+            ></textarea>
+            {#if newType === 'spec' && newLintPreview}
+              <div class="lint-pane">
+                <EarsCardList lint={newLintPreview} compact={true} />
+              </div>
+            {/if}
+          </div>
         </div>
         <div class="row-actions">
           <button type="submit" class="btn" disabled={savingManual || !newTitle.trim()} data-testid="manual-save-btn">
@@ -511,12 +824,17 @@
     padding-right: 2px;
   }
   .stepper-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
     margin-bottom: 10px;
   }
   .stepper {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     font-size: 12.5px;
     flex-wrap: wrap;
   }
@@ -524,11 +842,31 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    padding: 4px 10px 4px 6px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--muted);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
   }
-  .step.active {
+  .step:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .step:not(:disabled):hover {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .step.current {
     color: var(--text);
     font-weight: 600;
+    background: var(--panel-2);
+    border-color: var(--border-strong);
+  }
+  .step.done {
+    color: var(--text);
   }
   .step-num {
     width: 20px;
@@ -542,15 +880,196 @@
     background: var(--panel-2);
     border: 1px solid var(--border-strong);
   }
-  .step.active .step-num {
+  .step.current .step-num {
     background: var(--amber);
     color: #0d1117;
     border-color: var(--amber);
+  }
+  .step.done .step-num {
+    background: rgba(63, 185, 80, 0.2);
+    color: var(--green);
+    border-color: rgba(63, 185, 80, 0.5);
+  }
+  .step-context-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    border-radius: 7px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .step-context-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .step-context-snippet {
+    font-size: 12.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .step-context-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .similar-card {
+    border-color: rgba(88, 166, 255, 0.35);
+    background: linear-gradient(180deg, rgba(88, 166, 255, 0.05), transparent 60px), var(--panel);
+  }
+  .similar-card.has-conflicts {
+    border-color: rgba(248, 81, 73, 0.45);
+    background: linear-gradient(180deg, rgba(248, 81, 73, 0.06), transparent 60px), var(--panel);
+  }
+  .similar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .similar-counts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .similar-hint {
+    font-size: 12px;
+    margin: 6px 0 10px;
+  }
+  .conflict-alert-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .conflict-alert-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: rgba(248, 81, 73, 0.08);
+    border: 1px solid rgba(248, 81, 73, 0.3);
+    font-size: 12.5px;
+  }
+  .similar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .similar-item {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .similar-item.expanded {
+    border-color: var(--border-strong);
+  }
+  .similar-item.conflict {
+    border-color: rgba(248, 81, 73, 0.4);
+  }
+  .similar-item-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .similar-item-head:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .similar-item-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .similar-key {
+    font-weight: 700;
+    color: var(--blue);
+  }
+  .similar-title {
+    font-weight: 500;
+  }
+  .similar-expand-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .similar-item-body {
+    border-top: 1px solid var(--border);
+    padding: 10px 12px;
+    background: var(--panel);
+  }
+  .conflict-inline-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--amber);
+    margin-bottom: 8px;
+  }
+  .similar-body-md {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .similar-body-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
   }
   .section-h3 {
     display: flex;
     align-items: center;
     gap: 7px;
+  }
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .field-group .field-label {
+    margin-bottom: 0;
   }
   .opt-list {
     display: flex;
@@ -571,11 +1090,41 @@
   .opt-label input {
     width: auto;
   }
-  .draft-head {
+  .draft-item-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .draft-card-banner {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .draft-type-heading {
+    font-size: 13px;
+    color: var(--text);
+  }
+  .draft-meta-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    gap: 10px;
+  }
+  .draft-links-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .draft-links-list {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 12.5px;
   }
   .manual-head {
     display: flex;
@@ -587,7 +1136,7 @@
   .grid-3 {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
   }
   .md-split {
     display: grid;
@@ -611,7 +1160,8 @@
       overflow: visible;
     }
     .grid-3,
-    .md-split {
+    .md-split,
+    .draft-meta-grid {
       grid-template-columns: 1fr;
     }
   }
