@@ -1,9 +1,10 @@
 <script lang="ts">
   import { apiFetch, type AssuranceReport, type SpecAssurance } from '../lib/api';
-  import { assuranceBadgeClass, assuranceStatusLabel, formatDurationMS } from '../lib/ears';
+  import { formatDurationMS } from '../lib/ears';
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
     onNotify: (msg: string) => void;
@@ -25,7 +26,6 @@
     loadAssurance(false);
   });
 
-  // Auto-poll while background startup live verification is still running
   $effect(() => {
     if (report?.live_run_status !== 'running') return;
     const timer = window.setInterval(() => {
@@ -49,7 +49,6 @@
         hasIssue = true;
       }
     }
-    // If all SPECs are healthy, expand the first SPEC so the user sees EARS + evidence immediately
     if (!hasIssue && allSpecs.length > 0) {
       next[allSpecs[0].spec.key] = true;
     }
@@ -100,6 +99,24 @@
     expandedSpecs = next;
   }
 
+  function statusIcon(status: string): { name: IconName; cls: string } {
+    switch (status) {
+      case 'verified':
+        return { name: 'check-circle', cls: 'ico-ok' };
+      case 'failed':
+        return { name: 'x-circle', cls: 'ico-ng' };
+      case 'warning':
+        return { name: 'alert-triangle', cls: 'ico-warn' };
+      default:
+        return { name: 'circle-dot', cls: 'ico-muted' };
+    }
+  }
+
+  function pct(num: number, den: number): number {
+    if (den <= 0) return 0;
+    return Math.min(100, Math.max(0, (num / den) * 100));
+  }
+
   function specMatches(sp: SpecAssurance, reqKey: string, reqTitle: string, q: string): boolean {
     if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) return false;
     if (!q) return true;
@@ -112,16 +129,16 @@
     );
   }
 
-  function testSummaryText(sp: SpecAssurance): string {
-    if (sp.tests.length === 0) return 'テスト 0';
+  function testMetric(sp: SpecAssurance): { text: string; cls: string } {
+    if (sp.tests.length === 0) return { text: '0', cls: 'ico-warn' };
     const passed = sp.tests.filter((t) => t.status === 'pass').length;
     const failed = sp.tests.filter((t) => t.status === 'fail').length;
-    if (failed > 0) return `テスト FAIL ${failed}/${sp.tests.length}`;
+    if (failed > 0) return { text: `FAIL ${failed}/${sp.tests.length}`, cls: 'ico-ng' };
     if (passed === sp.tests.length) {
       const totalMS = sp.tests.reduce((acc, t) => acc + (t.duration_ms || 0), 0);
-      return `テスト PASS ${passed}/${sp.tests.length} (${formatDurationMS(totalMS)})`;
+      return { text: `${passed}/${sp.tests.length} · ${formatDurationMS(totalMS)}`, cls: 'ico-ok' };
     }
-    return `テスト ${sp.tests.length}件`;
+    return { text: `${sp.tests.length}件`, cls: 'ico-muted' };
   }
 
   let filteredReqs = $derived.by(() => {
@@ -144,27 +161,43 @@
 
 <div class="header">
   <div>
-    <h2>Product &amp; Assurance</h2>
+    <h2>
+      <Icon name="shield-check" size={20} class="ico-ok" />
+      Product &amp; Assurance
+    </h2>
     <div class="muted subtitle">
       Product Charter → REQ → EARS SPEC → 実装証跡 (AST) → テスト保証 (<code>go test -json</code>)
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
-    <button class="btn secondary" onclick={() => loadAssurance(false)} disabled={loading || runningLive}>再読込</button>
+    <button class="btn secondary" onclick={() => loadAssurance(false)} disabled={loading || runningLive}>
+      <Icon name="refresh" size={14} class={loading ? 'spin' : ''} />
+      再読込
+    </button>
     <button class="btn" onclick={runLiveVerify} disabled={runningLive || report?.live_run_status === 'running'}>
-      {runningLive || report?.live_run_status === 'running' ? 'go test -json 実行中...' : 'ライブ検証を実行'}
+      {#if runningLive || report?.live_run_status === 'running'}
+        <Icon name="loader" size={14} class="spin" />
+        go test -json 実行中...
+      {:else}
+        <Icon name="play" size={14} />
+        ライブ検証を実行
+      {/if}
     </button>
   </div>
 </div>
 
 {#if loading && !report}
-  <div class="card muted">Product Charter と品質保証チェーンを読み込み中...</div>
+  <div class="card muted loading-row">
+    <Icon name="loader" size={16} class="spin" />
+    Product Charter と品質保証チェーンを読み込み中...
+  </div>
 {:else if report}
   <!-- Layer 1: Compact Collapsible Product Charter -->
   <section class="charter-card">
     <div class="charter-top">
       <div class="charter-ident">
         <div class="charter-title-row">
+          <Icon name="compass" size={18} class="ico-muted" />
           <h1 class="charter-name">{report.product.name}</h1>
           {#if report.product.version}
             <span class="badge neutral">v{report.product.version}</span>
@@ -181,11 +214,13 @@
       </div>
       <div class="charter-actions">
         <button class="btn ghost small" onclick={() => (charterExpanded = !charterExpanded)}>
-          {charterExpanded ? '憲章を折りたたむ' : '対象ユーザー・設計原則・非目標'}
+          <Icon name={charterExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
+          {charterExpanded ? '憲章を閉じる' : '対象ユーザー・設計原則・非目標'}
         </button>
         {#if report.product.repo_url}
           <a class="btn ghost small" href={report.product.repo_url} target="_blank" rel="noreferrer">
-            Repository ↗
+            <Icon name="external-link" size={13} />
+            Repository
           </a>
         {/if}
       </div>
@@ -194,7 +229,7 @@
     {#if charterExpanded}
       <div class="charter-grid">
         <div class="charter-col">
-          <div class="box-label">対象ユーザー</div>
+          <div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div>
           {#if report.product.personas.length === 0}
             <p class="muted small-txt">未定義</p>
           {:else}
@@ -210,7 +245,7 @@
         </div>
 
         <div class="charter-col">
-          <div class="box-label">設計原則</div>
+          <div class="box-label"><Icon name="layers" size={13} /> 設計原則</div>
           <ul class="bullet-list">
             {#each report.product.principles as pr, i (i)}
               <li>{pr}</li>
@@ -219,7 +254,7 @@
         </div>
 
         <div class="charter-col">
-          <div class="box-label">非目標</div>
+          <div class="box-label"><Icon name="ban" size={13} /> 非目標</div>
           <ul class="bullet-list">
             {#each report.product.non_goals as ng, i (i)}
               <li>{ng}</li>
@@ -230,50 +265,85 @@
     {/if}
   </section>
 
-  <!-- Mechanical Assurance KPI Strip -->
+  <!-- Mechanical Assurance KPI Strip with Icons & Progress Bars -->
   <section class="kpi-strip">
     <div class="kpi-tile">
-      <div class="kpi-lbl">Assurance Score</div>
+      <div class="kpi-head">
+        <span class="kpi-lbl">Assurance Score</span>
+        <Icon name="shield-check" size={15} class={report.summary.assurance_score >= 95 ? 'ico-ok' : 'ico-warn'} />
+      </div>
       <div
         class="kpi-num"
         style="color: {report.summary.assurance_score >= 95 ? 'var(--green)' : report.summary.assurance_score >= 70 ? 'var(--amber)' : 'var(--red)'}"
       >
         {report.summary.assurance_score.toFixed(1)}%
       </div>
+      <div class="progress-track">
+        <div
+          class="progress-fill"
+          style="width:{report.summary.assurance_score}%; background:{report.summary.assurance_score >= 95 ? 'var(--green)' : report.summary.assurance_score >= 70 ? 'var(--amber)' : 'var(--red)'};"
+        ></div>
+      </div>
       <div class="kpi-sub">
-        REQ {report.summary.total_reqs} / SPEC {report.summary.total_specs} / ADR {report.summary.total_adrs}
+        REQ {report.summary.total_reqs} · SPEC {report.summary.total_specs} · ADR {report.summary.total_adrs}
       </div>
     </div>
 
     <div class="kpi-tile">
-      <div class="kpi-lbl">EARS 構文準拠</div>
-      <div
-        class="kpi-num"
-        style="color: {report.summary.ears_valid_specs === report.summary.total_specs ? 'var(--green)' : 'var(--red)'}"
-      >
-        {report.summary.ears_valid_specs} / {report.summary.total_specs}
+      <div class="kpi-head">
+        <span class="kpi-lbl">EARS 構文準拠</span>
+        <Icon
+          name={report.summary.ears_valid_specs === report.summary.total_specs ? 'check-circle' : 'x-circle'}
+          size={15}
+          class={report.summary.ears_valid_specs === report.summary.total_specs ? 'ico-ok' : 'ico-ng'}
+        />
+      </div>
+      <div class="kpi-num">
+        {report.summary.ears_valid_specs} <span class="kpi-den">/ {report.summary.total_specs}</span>
+      </div>
+      <div class="progress-track">
+        <div
+          class="progress-fill"
+          style="width:{pct(report.summary.ears_valid_specs, report.summary.total_specs)}%; background:{report.summary.ears_valid_specs === report.summary.total_specs ? 'var(--green)' : 'var(--red)'};"
+        ></div>
       </div>
       <div class="kpi-sub">構造化フィールド＋曖昧語ゼロ</div>
     </div>
 
     <div class="kpi-tile">
-      <div class="kpi-lbl">実装カバレッジ</div>
-      <div
-        class="kpi-num"
-        style="color: {report.summary.impl_covered === report.summary.total_specs ? 'var(--text)' : 'var(--amber)'}"
-      >
-        {report.summary.impl_covered} / {report.summary.total_specs}
+      <div class="kpi-head">
+        <span class="kpi-lbl">実装カバレッジ</span>
+        <Icon name="code" size={15} class="ico-muted" />
+      </div>
+      <div class="kpi-num">
+        {report.summary.impl_covered} <span class="kpi-den">/ {report.summary.total_specs}</span>
+      </div>
+      <div class="progress-track">
+        <div
+          class="progress-fill"
+          style="width:{pct(report.summary.impl_covered, report.summary.total_specs)}%; background:{report.summary.impl_covered === report.summary.total_specs ? 'var(--blue)' : 'var(--amber)'};"
+        ></div>
       </div>
       <div class="kpi-sub">@relation 実装シンボル抽出済</div>
     </div>
 
     <div class="kpi-tile">
-      <div class="kpi-lbl">ライブテスト保証</div>
-      <div
-        class="kpi-num"
-        style="color: {report.summary.live_tests_failed > 0 ? 'var(--red)' : report.summary.live_tests_passed > 0 ? 'var(--green)' : 'var(--muted)'}"
-      >
-        {report.summary.live_tests_passed} / {report.summary.live_tests_total}
+      <div class="kpi-head">
+        <span class="kpi-lbl">ライブテスト保証</span>
+        <Icon
+          name={report.live_run_status === 'running' ? 'loader' : 'flask'}
+          size={15}
+          class={report.live_run_status === 'running' ? 'ico-warn spin' : report.summary.live_tests_failed > 0 ? 'ico-ng' : report.summary.live_tests_passed > 0 ? 'ico-ok' : 'ico-muted'}
+        />
+      </div>
+      <div class="kpi-num">
+        {report.summary.live_tests_passed} <span class="kpi-den">/ {report.summary.live_tests_total}</span>
+      </div>
+      <div class="progress-track">
+        <div
+          class="progress-fill"
+          style="width:{pct(report.summary.live_tests_passed, report.summary.live_tests_total)}%; background:{report.summary.live_tests_failed > 0 ? 'var(--red)' : 'var(--green)'};"
+        ></div>
       </div>
       <div class="kpi-sub">
         {#if report.live_run_status === 'passed'}
@@ -293,28 +363,32 @@
 
   {#if report.orphan_keys.length > 0}
     <div class="orphan-alert">
-      <strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する SPEC が未登録です）
+      <Icon name="alert-triangle" size={15} />
+      <span><strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する SPEC が未登録です）</span>
     </div>
   {/if}
 
   <!-- Filter & Expand Controls -->
   <div class="chain-toolbar">
-    <input
-      type="text"
-      bind:value={searchText}
-      placeholder="REQ / SPEC キー・タイトル・コンポーネントで絞り込み..."
-    />
+    <div class="search-wrap toolbar-search">
+      <Icon name="search" size={14} class="search-ico" />
+      <input
+        type="text"
+        bind:value={searchText}
+        placeholder="REQ / SPEC キー・タイトル・コンポーネントで絞り込み..."
+      />
+    </div>
     <div class="toolbar-right">
-      <div class="filter-pills">
+      <div class="segmented">
         {#each [
           { id: 'all', label: 'All' },
           { id: 'verified', label: 'Verified' },
-          { id: 'static_ok', label: 'Static OK' },
-          { id: 'warning', label: 'Warning' },
-          { id: 'failed', label: 'Failed' },
+          { id: 'static_ok', label: 'Static' },
+          { id: 'warning', label: 'Warn' },
+          { id: 'failed', label: 'Fail' },
         ] as opt (opt.id)}
           <button
-            class="pill {statusFilter === opt.id ? 'active' : ''}"
+            class="seg-btn {statusFilter === opt.id ? 'active' : ''}"
             onclick={() => (statusFilter = opt.id as typeof statusFilter)}
           >
             {opt.label}
@@ -322,20 +396,25 @@
         {/each}
       </div>
       <div class="expand-controls">
-        <button class="btn ghost small" onclick={() => setAllExpanded(true)}>すべて展開</button>
+        <button class="btn ghost small" onclick={() => setAllExpanded(true)}>
+          <Icon name="chevrons-up-down" size={13} />
+          展開
+        </button>
         <button class="btn ghost small" onclick={() => setAllExpanded(false)}>折りたたむ</button>
       </div>
     </div>
   </div>
 
-  <!-- End-to-End Assurance Chain -->
+  <!-- End-to-End Assurance Chain (Flat Hairline Groups like Linear / GitHub Checks) -->
   {#if filteredReqs.length === 0 && filteredUnlinked.length === 0}
     <div class="card muted">条件に一致する要件・仕様はありません。</div>
   {:else}
     {#each filteredReqs as rq (rq.req.key)}
-      <article class="req-section">
+      {@const rqIcon = statusIcon(rq.health_status)}
+      <section class="req-group">
         <div class="req-header">
           <div class="req-title-block">
+            <Icon name="target" size={15} class="ico-muted" />
             <span class="req-key">{rq.req.key}</span>
             <h3 class="req-title">{rq.req.title}</h3>
             {#if rq.req.component}
@@ -345,12 +424,22 @@
           <div class="req-meta-right">
             {#each rq.adrs as adr (adr.key)}
               <button class="adr-chip" onclick={() => onOpenSpec(adr.key)} title={adr.title}>
+                <Icon name="scale" size={12} />
                 {adr.key}
               </button>
             {/each}
-            <span class="badge {assuranceBadgeClass(rq.health_status)}">
-              {assuranceStatusLabel(rq.health_status)} ({rq.passed_specs}/{rq.total_specs})
-            </span>
+            <div class="req-progress" title="{rq.passed_specs}/{rq.total_specs} SPEC 合格">
+              <div class="progress-track req-bar">
+                <div
+                  class="progress-fill"
+                  style="width:{pct(rq.passed_specs, rq.total_specs)}%; background:{rq.health_status === 'failed' ? 'var(--red)' : rq.health_status === 'warning' ? 'var(--amber)' : 'var(--green)'};"
+                ></div>
+              </div>
+              <span class="req-ratio">
+                <Icon name={rqIcon.name} size={13} class={rqIcon.cls} />
+                {rq.passed_specs}/{rq.total_specs}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -360,39 +449,52 @@
           </div>
         {/if}
 
-        <div class="spec-stack">
+        <div class="spec-list">
           {#each rq.specs as sp (sp.spec.key)}
             {@const isOpen = !!expandedSpecs[sp.spec.key]}
-            <div class="spec-card" class:open={isOpen}>
-              <div class="spec-head">
+            {@const spIcon = statusIcon(sp.assurance_status)}
+            {@const tm = testMetric(sp)}
+            <div class="spec-row-wrap" class:open={isOpen}>
+              <div class="spec-row">
                 <button class="spec-toggle" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen}>
-                  <span class="chevron">{isOpen ? '▾' : '▸'}</span>
+                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
+                  <Icon name={spIcon.name} size={15} class={spIcon.cls} />
                   <span class="spec-key-text">{sp.spec.key}</span>
                   <span class="spec-title">{sp.spec.title}</span>
                   {#if sp.spec.component}
                     <span class="meta-tag">{sp.spec.component}</span>
                   {/if}
                 </button>
-                <div class="spec-head-right">
-                  <span class="spec-metrics">
-                    EARS {sp.ears.clauses.length}件 · 実装 {sp.implementations.length} · {testSummaryText(sp)}
+                <div class="spec-row-right">
+                  <span class="metric-chip" title="EARS 受け入れ条件数">
+                    <Icon name="file-code" size={13} class={sp.ears.valid ? 'ico-muted' : 'ico-ng'} />
+                    {sp.ears.clauses.length}
+                  </span>
+                  <span class="metric-chip" title="実装証跡数">
+                    <Icon name="code" size={13} class={sp.implementations.length > 0 ? 'ico-muted' : 'ico-warn'} />
+                    {sp.implementations.length}
+                  </span>
+                  <span class="metric-chip {tm.cls}" title="保証テスト実測結果">
+                    <Icon name="flask" size={13} />
+                    {tm.text}
                   </span>
                   {#if sp.latest_pr_check}
                     <span
                       class="badge {sp.latest_pr_check.verdict === 'consistent' ? 'ok' : sp.latest_pr_check.verdict === 'inconsistent' ? 'ng' : 'warn'}"
                     >
-                      PR #{sp.latest_pr_check.pr_number}
+                      <Icon name="git-pull-request" size={11} />
+                      #{sp.latest_pr_check.pr_number}
                     </span>
                   {/if}
-                  <span class="badge {assuranceBadgeClass(sp.assurance_status)}">
-                    {assuranceStatusLabel(sp.assurance_status)}
-                  </span>
-                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>詳細</button>
+                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)} title="Specs & EARS で開く">
+                    <Icon name="external-link" size={12} />
+                    詳細
+                  </button>
                 </div>
               </div>
 
               {#if isOpen}
-                <div class="spec-body">
+                <div class="spec-drawer">
                   <EarsCardList lint={sp.ears} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
@@ -400,40 +502,44 @@
             </div>
           {/each}
         </div>
-      </article>
+      </section>
     {/each}
 
     {#if filteredUnlinked.length > 0}
-      <article class="req-section unlinked-section">
+      <section class="req-group unlinked-group">
         <div class="req-header">
           <div class="req-title-block">
+            <Icon name="alert-triangle" size={15} class="ico-warn" />
             <span class="req-key">UNLINKED</span>
             <h3 class="req-title">REQ 未接続の仕様 ({filteredUnlinked.length}件)</h3>
           </div>
           <span class="badge warn">REQ リンク未設定</span>
         </div>
-        <div class="spec-stack" style="margin-top:10px;">
+        <div class="spec-list">
           {#each filteredUnlinked as sp (sp.spec.key)}
             {@const isOpen = !!expandedSpecs[sp.spec.key]}
-            <div class="spec-card" class:open={isOpen}>
-              <div class="spec-head">
+            {@const spIcon = statusIcon(sp.assurance_status)}
+            {@const tm = testMetric(sp)}
+            <div class="spec-row-wrap" class:open={isOpen}>
+              <div class="spec-row">
                 <button class="spec-toggle" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen}>
-                  <span class="chevron">{isOpen ? '▾' : '▸'}</span>
+                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
+                  <Icon name={spIcon.name} size={15} class={spIcon.cls} />
                   <span class="spec-key-text">{sp.spec.key}</span>
                   <span class="spec-title">{sp.spec.title}</span>
                 </button>
-                <div class="spec-head-right">
-                  <span class="spec-metrics">
-                    EARS {sp.ears.clauses.length}件 · 実装 {sp.implementations.length} · {testSummaryText(sp)}
-                  </span>
-                  <span class="badge {assuranceBadgeClass(sp.assurance_status)}">
-                    {assuranceStatusLabel(sp.assurance_status)}
-                  </span>
-                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>詳細</button>
+                <div class="spec-row-right">
+                  <span class="metric-chip"><Icon name="file-code" size={13} /> {sp.ears.clauses.length}</span>
+                  <span class="metric-chip"><Icon name="code" size={13} /> {sp.implementations.length}</span>
+                  <span class="metric-chip {tm.cls}"><Icon name="flask" size={13} /> {tm.text}</span>
+                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>
+                    <Icon name="external-link" size={12} />
+                    詳細
+                  </button>
                 </div>
               </div>
               {#if isOpen}
-                <div class="spec-body">
+                <div class="spec-drawer">
                   <EarsCardList lint={sp.ears} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
@@ -441,7 +547,7 @@
             </div>
           {/each}
         </div>
-      </article>
+      </section>
     {/if}
   {/if}
 {/if}
@@ -451,11 +557,16 @@
     font-size: 12px;
     margin-top: 3px;
   }
+  .loading-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
   .charter-card {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px 18px;
+    border-radius: 8px;
+    padding: 14px 18px;
     margin-bottom: 14px;
   }
   .charter-top {
@@ -477,8 +588,8 @@
   }
   .charter-name {
     margin: 0;
-    font-size: 19px;
-    letter-spacing: -0.01em;
+    font-size: 17px;
+    font-weight: 700;
   }
   .charter-actions {
     display: flex;
@@ -490,18 +601,21 @@
     margin: 6px 0 0;
     font-size: 13px;
     line-height: 1.6;
-    color: #cbd5e1;
+    color: #c9d1d9;
   }
   .box-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11.5px;
     font-weight: 700;
     color: var(--muted);
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
   .charter-grid {
     display: grid;
     grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 12px;
+    gap: 14px;
     margin-top: 14px;
     padding-top: 14px;
     border-top: 1px solid var(--border);
@@ -514,7 +628,7 @@
   .charter-col {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 6px;
     padding: 12px 14px;
   }
   .persona-list,
@@ -533,8 +647,8 @@
     gap: 1px;
     list-style: none;
     margin-left: -16px;
-    padding-bottom: 5px;
-    border-bottom: 1px solid rgba(38, 50, 70, 0.7);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
   }
   .persona-list li:last-child {
     border-bottom: none;
@@ -549,7 +663,7 @@
     font-size: 12px;
   }
   .bullet-list li {
-    color: #cbd5e1;
+    color: #c9d1d9;
   }
   .small-txt {
     font-size: 12px;
@@ -560,7 +674,7 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 12px;
-    margin-bottom: 14px;
+    margin-bottom: 16px;
   }
   @media (max-width: 960px) {
     .kpi-strip {
@@ -570,8 +684,16 @@
   .kpi-tile {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 8px;
     padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
   }
   .kpi-lbl {
     font-size: 11.5px;
@@ -579,10 +701,15 @@
     color: var(--muted);
   }
   .kpi-num {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 700;
-    margin: 4px 0 2px;
+    line-height: 1.1;
     font-variant-numeric: tabular-nums;
+  }
+  .kpi-den {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
   }
   .kpi-sub {
     font-size: 11.5px;
@@ -590,11 +717,14 @@
   }
 
   .orphan-alert {
-    background: rgba(239, 68, 68, 0.12);
-    border: 1px solid rgba(239, 68, 68, 0.35);
-    color: #fecaca;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(248, 81, 73, 0.1);
+    border: 1px solid rgba(248, 81, 73, 0.32);
+    color: #ffa198;
     padding: 10px 14px;
-    border-radius: 8px;
+    border-radius: 7px;
     font-size: 13px;
     margin-bottom: 14px;
   }
@@ -607,45 +737,54 @@
     margin-bottom: 14px;
     flex-wrap: wrap;
   }
-  .chain-toolbar input {
-    max-width: 380px;
+  .toolbar-search {
+    max-width: 360px;
   }
   .toolbar-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
   }
-  .filter-pills,
-  .expand-controls {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .pill {
-    background: var(--panel);
-    color: var(--muted);
+  .segmented {
+    display: inline-flex;
+    background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
   }
-  .pill.active {
+  .seg-btn:hover {
+    color: var(--text);
+  }
+  .seg-btn.active {
     background: var(--panel-2);
     color: var(--text);
-    border-color: var(--border-strong);
+  }
+  .expand-controls {
+    display: flex;
+    gap: 6px;
   }
 
-  .req-section {
+  /* Flat Hairline REQ Group + SPEC List Rows */
+  .req-group {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px 16px;
+    border-radius: 8px;
     margin-bottom: 14px;
+    overflow: hidden;
   }
-  .unlinked-section {
+  .unlinked-group {
     border-color: rgba(245, 158, 11, 0.35);
   }
   .req-header {
@@ -653,6 +792,8 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, 0.015);
     flex-wrap: wrap;
   }
   .req-title-block {
@@ -665,15 +806,12 @@
     font-family: var(--mono);
     font-size: 12px;
     font-weight: 700;
-    color: #cbd5e1;
-    background: var(--bg);
-    border: 1px solid var(--border-strong);
-    padding: 2px 7px;
-    border-radius: 5px;
+    color: var(--text);
   }
   .req-title {
     margin: 0;
-    font-size: 15px;
+    font-size: 14.5px;
+    font-weight: 600;
   }
   .meta-tag {
     font-family: var(--mono);
@@ -687,25 +825,45 @@
   .req-meta-right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex-wrap: wrap;
   }
   .adr-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-family: var(--mono);
     font-size: 11px;
     font-weight: 600;
     background: var(--bg);
-    color: #cbd5e1;
-    border: 1px solid var(--border-strong);
-    padding: 2px 8px;
+    color: #c9d1d9;
+    border: 1px solid var(--border);
+    padding: 2px 7px;
     border-radius: 5px;
     cursor: pointer;
   }
   .adr-chip:hover {
-    border-color: var(--muted);
+    border-color: var(--border-strong);
+  }
+  .req-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .req-bar {
+    width: 56px;
+  }
+  .req-ratio {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .req-desc {
-    margin: 8px 0 10px;
+    padding: 0 16px 12px;
     font-size: 12.5px;
     color: var(--muted);
     line-height: 1.55;
@@ -722,29 +880,30 @@
     padding: 0 4px;
     border-radius: 3px;
     font-size: 11.5px;
-    color: #cbd5e1;
+    color: #c9d1d9;
   }
 
-  .spec-stack {
+  .spec-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
   }
-  .spec-card {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
+  .spec-row-wrap {
+    border-top: 1px solid var(--border);
   }
-  .spec-card.open {
-    border-color: var(--border-strong);
-  }
-  .spec-head {
+  .spec-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
+    padding: 10px 16px;
+    transition: background 0.1s ease;
     flex-wrap: wrap;
+  }
+  .spec-row:hover {
+    background: rgba(255, 255, 255, 0.025);
+  }
+  .spec-row-wrap.open > .spec-row {
+    background: var(--panel-2);
   }
   .spec-toggle {
     display: flex;
@@ -760,36 +919,43 @@
     min-width: 240px;
     flex-wrap: wrap;
   }
-  .chevron {
-    color: var(--muted);
-    font-size: 12px;
-    width: 12px;
-    flex-shrink: 0;
-  }
   .spec-key-text {
     font-family: var(--mono);
     font-size: 12.5px;
     font-weight: 700;
-    color: #e2e8f0;
+    color: var(--text);
   }
   .spec-title {
-    font-weight: 600;
+    font-weight: 500;
     font-size: 13.5px;
   }
-  .spec-head-right {
+  .spec-row-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     flex-wrap: wrap;
   }
-  .spec-metrics {
+  .metric-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--mono);
     font-size: 12px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-  .spec-body {
-    margin-top: 12px;
-    padding-top: 12px;
+  .metric-chip.ico-ok {
+    color: var(--green);
+  }
+  .metric-chip.ico-ng {
+    color: var(--red);
+  }
+  .metric-chip.ico-warn {
+    color: var(--amber);
+  }
+  .spec-drawer {
+    padding: 14px 18px 16px 38px;
+    background: var(--bg);
     border-top: 1px solid var(--border);
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { apiFetch, type ConflictHint, type DraftOutput, type GrillQuestion, type Item, type TriageResponse } from '../lib/api';
+  import Icon from './Icon.svelte';
 
   interface Props {
     onNotify: (msg: string) => void;
@@ -19,6 +20,8 @@
   let selectedOptions = $state<Record<string, string>>({});
   let customNote = $state('');
   let draft = $state<DraftOutput | null>(null);
+
+  let currentStep = $derived(draft ? 3 : sessionId ? 2 : 1);
 
   async function startTriage() {
     if (!rawInput.trim()) return onNotify('要望や議事録を入力してください');
@@ -54,10 +57,13 @@
     try {
       const lines = questions.map((q) => `${q.id}: ${selectedOptions[q.id] || q.recommended}`);
       if (customNote.trim()) lines.push('補足: ' + customNote.trim());
-      const res = await apiFetch<{ session: { turn_count: number }; turn: { summary: string; ready_to_draft: boolean; questions: GrillQuestion[] } }>(
-        `/api/grill/sessions/${sessionId}/answer`,
-        { method: 'POST', body: JSON.stringify({ answer: lines.join('\n'), force_finish: forceFinish }) }
-      );
+      const res = await apiFetch<{
+        session: { turn_count: number };
+        turn: { summary: string; ready_to_draft: boolean; questions: GrillQuestion[] };
+      }>(`/api/grill/sessions/${sessionId}/answer`, {
+        method: 'POST',
+        body: JSON.stringify({ answer: lines.join('\n'), force_finish: forceFinish }),
+      });
       turnCount = res.session.turn_count;
       summary = res.turn.summary;
       questions = res.turn.questions || [];
@@ -125,31 +131,56 @@
 </script>
 
 <div class="header">
-  <h2>Intake &amp; AI Grill</h2>
-  <span class="muted">議事録・要望 → 類似仕様検索 → 深掘り質問 → EARSドラフト承認・正式採番</span>
+  <h2>
+    <Icon name="sparkles" size={20} class="ico-warn" />
+    Intake &amp; AI Grill
+  </h2>
+  <div class="stepper">
+    <span class="step {currentStep >= 1 ? 'active' : ''}">
+      <span class="step-num">1</span>
+      要望入力
+    </span>
+    <Icon name="chevron-right" size={14} class="ico-muted" />
+    <span class="step {currentStep >= 2 ? 'active' : ''}">
+      <span class="step-num">2</span>
+      深掘り質問
+    </span>
+    <Icon name="chevron-right" size={14} class="ico-muted" />
+    <span class="step {currentStep >= 3 ? 'active' : ''}">
+      <span class="step-num">3</span>
+      EARS承認・採番
+    </span>
+  </div>
 </div>
 
 <div class="card">
-  <p class="muted mt-0">Teams/Zoomの議事録や雑多な要望を貼り付けてください。FTS5(trigram)で既存仕様との類似・矛盾を抽出し、選択式の深掘り質問を生成します。</p>
+  <p class="muted mt-0">議事録や要望を入力すると、FTS5(trigram) で既存仕様との類似・矛盾を抽出し、選択式の深掘り質問を生成します。</p>
   <textarea bind:value={rawInput} placeholder="例: 設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい。管理者だけ変更可能で。"></textarea>
   <div class="row-actions">
     <button class="btn" disabled={loading} onclick={startTriage}>
+      <Icon name={loading ? 'loader' : 'sparkles'} size={14} class={loading ? 'spin' : ''} />
       {loading ? '処理中...' : 'AIトリアージ開始'}
     </button>
-    <button class="btn secondary" onclick={reset}>リセット</button>
+    <button class="btn ghost" onclick={reset}>
+      <Icon name="rotate-ccw" size={14} />
+      リセット
+    </button>
   </div>
 </div>
 
 {#if sessionId}
   {#if similarItems.length > 0 || conflicts.length > 0}
     <div class="card">
-      <h3 class="mt-0">FTS5 類似既存仕様・矛盾候補</h3>
-      {#each conflicts as c}
+      <h3 class="mt-0 section-h3">
+        <Icon name="search" size={15} class="ico-muted" />
+        類似既存仕様・矛盾候補
+      </h3>
+      {#each conflicts as c (c.existing_key)}
         <p><span class="badge ng">矛盾候補</span> <strong>{c.existing_key}</strong>: {c.reason}</p>
       {/each}
       {#if similarItems.length > 0}
         <ul>
-          {#each similarItems as it}
+          {#each similarItems as it (it.key)}
             <li><code>{it.key}</code> [{it.item_type}] {it.title}</li>
           {/each}
         </ul>
@@ -158,15 +189,18 @@
   {/if}
 
   <div class="card">
-    <h3 class="mt-0">AI Grill（ターン {turnCount}/3）</h3>
+    <h3 class="mt-0 section-h3">
+      <Icon name="sparkles" size={15} class="ico-warn" />
+      AI Grill（ターン {turnCount}/3）
+    </h3>
     <p>{summary}</p>
 
     {#if !readyToDraft && questions.length > 0}
-      {#each questions as q}
+      {#each questions as q (q.id)}
         <div class="q-block">
           <div><strong>{q.id} ({q.category}):</strong> {q.question}</div>
           <div class="opt-list">
-            {#each q.options as opt}
+            {#each q.options as opt (opt)}
               <label class="opt-label">
                 <input type="radio" name={q.id} value={opt} bind:group={selectedOptions[q.id]} />
                 <span>
@@ -182,25 +216,37 @@
       {/each}
       <textarea bind:value={customNote} placeholder="補足・カスタム回答があれば記入（空欄なら選択した推奨案で回答）" style="min-height:60px;"></textarea>
       <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={() => submitAnswer(false)}>回答して次へ</button>
-        <button class="btn secondary" disabled={loading} onclick={generateDraft}>ここで打ち切ってドラフト生成</button>
+        <button class="btn" disabled={loading} onclick={() => submitAnswer(false)}>
+          <Icon name="send" size={14} />
+          回答して次へ
+        </button>
+        <button class="btn secondary" disabled={loading} onclick={generateDraft}>
+          <Icon name="file-code" size={14} />
+          ドラフト生成へ進む
+        </button>
       </div>
     {:else if !draft}
       <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={generateDraft}>EARS仕様ドラフトを生成</button>
+        <button class="btn" disabled={loading} onclick={generateDraft}>
+          <Icon name="file-code" size={14} />
+          EARS仕様ドラフトを生成
+        </button>
       </div>
     {/if}
   </div>
 
   {#if draft}
     <div class="card">
-      <h3 class="mt-0">EARS仕様ドラフト確認・編集（一時ID）</h3>
-      <p class="muted mt-0">承認前にタイトルやEARS受け入れ条件を直接編集できます。承認するとGo側トランザクションで正式キーを採番します。</p>
-      {#each draft.items as item}
+      <h3 class="mt-0 section-h3">
+        <Icon name="check-circle" size={15} class="ico-ok" />
+        EARS仕様ドラフト確認・編集（一時ID）
+      </h3>
+      <p class="muted mt-0">承認前にタイトルやEARS受け入れ条件を直接編集できます。承認するとトランザクションで正式キーを採番します。</p>
+      {#each draft.items as item (item.temp_id)}
         <div class="q-block">
           <div class="draft-head">
             <span class="badge warn">{item.temp_id}</span>
-            <span class="badge info">{item.item_type}</span>
+            <span class="badge neutral">{item.item_type}</span>
             <input type="text" bind:value={item.title} />
             <input type="text" bind:value={item.component} style="max-width:140px;" placeholder="component" />
           </div>
@@ -210,20 +256,66 @@
       {#if draft.links.length > 0}
         <h4>提案リンク</h4>
         <ul>
-          {#each draft.links as l}
+          {#each draft.links as l, idx (idx)}
             <li><code>{l.from_temp_id}</code> —[{l.link_type}]→ <code>{l.to_ref}</code></li>
           {/each}
         </ul>
       {/if}
       <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={approveDraft}>承認して正式採番・保存</button>
+        <button class="btn" disabled={loading} onclick={approveDraft}>
+          <Icon name="check-circle" size={14} />
+          承認して正式採番・保存
+        </button>
       </div>
     </div>
   {/if}
 {/if}
 
 <style>
-  .opt-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .step.active {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .step-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .step.active .step-num {
+    background: var(--amber);
+    color: #0d1117;
+    border-color: var(--amber);
+  }
+  .section-h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .opt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
   .opt-label {
     display: flex;
     align-items: center;
@@ -234,6 +326,12 @@
     cursor: pointer;
     font-size: 13px;
   }
-  .opt-label input { width: auto; }
-  .draft-head { display: flex; align-items: center; gap: 8px; }
+  .opt-label input {
+    width: auto;
+  }
+  .draft-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 </style>

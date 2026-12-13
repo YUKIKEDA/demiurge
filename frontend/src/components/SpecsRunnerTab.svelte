@@ -12,6 +12,7 @@
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
     initialComponent?: string;
@@ -75,6 +76,19 @@
       clearTimeout(newLintTimer);
     };
   });
+
+  function typeIcon(t: string): IconName {
+    switch (t) {
+      case 'req':
+        return 'target';
+      case 'spec':
+        return 'file-code';
+      case 'adr':
+        return 'scale';
+      default:
+        return 'check-square';
+    }
+  }
 
   export async function loadItems() {
     try {
@@ -256,17 +270,26 @@
 </script>
 
 <div class="header">
-  <h2>Specs &amp; EARS</h2>
-  <button class="btn" onclick={() => (showNewForm = !showNewForm)}>+ 新規アイテム</button>
+  <h2>
+    <Icon name="file-code" size={20} class="ico-muted" />
+    Specs &amp; EARS
+  </h2>
+  <button class="btn" onclick={() => (showNewForm = !showNewForm)}>
+    <Icon name="plus" size={14} />
+    新規アイテム
+  </button>
 </div>
 
 <div class="card filter-bar">
-  <input
-    type="text"
-    bind:value={searchQuery}
-    placeholder="FTS5検索 (例: リトライ / SPEC-001)"
-    onkeydown={(e) => e.key === 'Enter' && loadItems()}
-  />
+  <div class="search-wrap">
+    <Icon name="search" size={14} class="search-ico" />
+    <input
+      type="text"
+      bind:value={searchQuery}
+      placeholder="FTS5検索 (例: リトライ / SPEC-001)"
+      onkeydown={(e) => e.key === 'Enter' && loadItems()}
+    />
+  </div>
   <select bind:value={filterType} onchange={loadItems}>
     <option value="">全種別</option>
     <option value="req">req (要件)</option>
@@ -287,7 +310,10 @@
     placeholder="コンポーネント"
     onkeydown={(e) => e.key === 'Enter' && loadItems()}
   />
-  <button class="btn secondary" onclick={loadItems}>検索</button>
+  <button class="btn secondary" onclick={loadItems}>
+    <Icon name="search" size={14} />
+    検索
+  </button>
 </div>
 
 {#if showNewForm}
@@ -295,7 +321,10 @@
     <div class="item-row-top">
       <h3 class="mt-0 mb-0">新規アイテム作成</h3>
       {#if newType === 'spec'}
-        <button class="btn ghost small" onclick={insertTemplateForNew}>EARS テンプレート挿入</button>
+        <button class="btn ghost small" onclick={insertTemplateForNew}>
+          <Icon name="file-plus" size={13} />
+          EARS テンプレート挿入
+        </button>
       {/if}
     </div>
     <div class="grid-3 mt-8">
@@ -326,43 +355,60 @@
       {/if}
     </div>
     <div class="row-actions">
-      <button class="btn" onclick={createNewItem}>保存（自動採番）</button>
+      <button class="btn" onclick={createNewItem}>
+        <Icon name="check-circle" size={14} />
+        保存（自動採番）
+      </button>
       <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
     </div>
   </div>
 {/if}
 
 <div class="split-layout">
-  <div class="card list-pane">
-    <h3 class="mt-0">アイテム一覧 ({items.length})</h3>
+  <div class="list-pane">
+    <div class="list-head">
+      <span>アイテム一覧</span>
+      <span class="badge neutral">{items.length}</span>
+    </div>
     {#if items.length === 0}
-      <p class="muted">条件に一致するアイテムがありません。「+ 新規アイテム」または「Intake &amp; AI Grill」から追加できます。</p>
+      <p class="muted empty-pad">条件に一致するアイテムがありません。</p>
     {:else}
-      {#each items as it (it.key)}
-        <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
-          <div class="item-row-top">
-            <span class="item-key">{it.key}</span>
-            <span>
-              <span class="badge neutral">{it.item_type}</span>
-              <span class="badge neutral">{it.status}</span>
-            </span>
-          </div>
-          <div class="item-title">{it.title}</div>
-          <div class="muted" style="font-size:12px;">{it.component || '(未分類)'}</div>
-        </button>
-      {/each}
+      <div class="list-body">
+        {#each items as it (it.key)}
+          <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
+            <div class="item-row-top">
+              <span class="item-key-wrap">
+                <Icon name={typeIcon(it.item_type)} size={13} class="ico-muted" />
+                <span class="item-key">{it.key}</span>
+              </span>
+              <span class="item-comp">{it.component || '-'}</span>
+            </div>
+            <div class="item-title">{it.title}</div>
+          </button>
+        {/each}
+      </div>
     {/if}
   </div>
 
   <div class="card">
     {#if !selectedItem}
-      <p class="muted">左の一覧から要件・仕様・ADR を選択してください。</p>
+      <div class="empty-detail muted">
+        <Icon name="file-code" size={28} class="ico-muted" />
+        <p class="mb-0">左の一覧から要件・仕様・ADR を選択してください。</p>
+      </div>
     {:else}
       <div class="item-row-top">
-        <h3 class="mt-0 mb-0"><span class="item-key">{selectedItem.key}</span> {selectedItem.title}</h3>
+        <h3 class="mt-0 mb-0 detail-title">
+          <Icon name={typeIcon(selectedItem.item_type)} size={17} class="ico-muted" />
+          <span class="item-key">{selectedItem.key}</span>
+          <span>{selectedItem.title}</span>
+        </h3>
         <div class="row-actions" style="margin-top:0;">
           {#if editMode && selectedItem.item_type === 'spec'}
-            <button class="btn ghost small" onclick={insertTemplateForEdit}>EARS テンプレート挿入</button>
+            <button class="btn ghost small" onclick={insertTemplateForEdit}>
+              <Icon name="file-plus" size={13} />
+              テンプレート挿入
+            </button>
           {/if}
           <button
             class="btn secondary small"
@@ -371,9 +417,13 @@
               if (editMode) scheduleEditLint();
             }}
           >
-            {editMode ? 'プレビューへ戻る' : 'Markdown編集'}
+            <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
+            {editMode ? 'プレビュー' : '編集'}
           </button>
-          <button class="btn danger small" onclick={deleteSelected}>削除</button>
+          <button class="btn danger small" onclick={deleteSelected}>
+            <Icon name="trash" size={13} />
+            削除
+          </button>
         </div>
       </div>
       <p class="muted" style="font-size:12px;">
@@ -405,7 +455,10 @@
           {/if}
         </div>
         <div class="row-actions">
-          <button class="btn" onclick={saveEdit}>変更を保存（リビジョン記録）</button>
+          <button class="btn" onclick={saveEdit}>
+            <Icon name="check-circle" size={14} />
+            変更を保存（リビジョン記録）
+          </button>
         </div>
       {:else if selectedItem.item_type === 'spec' && selectedEARS}
         <EarsCardList lint={selectedEARS} />
@@ -416,9 +469,18 @@
 
       {#if selectedItem.item_type === 'spec'}
         <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
-          <button class="btn" onclick={() => startRunner('local')}>ローカル実行型で実装 (Worktree + Copilot SDK)</button>
-          <button class="btn secondary" onclick={() => startRunner('github')}>GitHub委譲型で実装 (Issue)</button>
-          <button class="btn ghost" onclick={loadPromptPreview}>実装プロンプト確認</button>
+          <button class="btn" onclick={() => startRunner('local')}>
+            <Icon name="terminal" size={14} />
+            ローカル実行型で実装
+          </button>
+          <button class="btn secondary" onclick={() => startRunner('github')}>
+            <Icon name="git-pull-request" size={14} />
+            GitHub委譲型 (Issue)
+          </button>
+          <button class="btn ghost" onclick={loadPromptPreview}>
+            <Icon name="code" size={14} />
+            プロンプト確認
+          </button>
         </div>
       {/if}
 
@@ -431,7 +493,10 @@
 </div>
 
 <div class="card">
-  <h3 class="mt-0">実装ジョブ履歴</h3>
+  <h3 class="mt-0 section-h3">
+    <Icon name="terminal" size={15} class="ico-muted" />
+    実装ジョブ履歴
+  </h3>
   <table>
     <thead>
       <tr>
@@ -464,7 +529,12 @@
               {/if}
             </td>
             <td>{j.started_by}</td>
-            <td><button class="btn secondary small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>ログ</button></td>
+            <td>
+              <button class="btn ghost small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>
+                <Icon name="terminal" size={12} />
+                ログ
+              </button>
+            </td>
           </tr>
         {/each}
       {/if}
@@ -481,29 +551,55 @@
   }
   .split-layout {
     display: grid;
-    grid-template-columns: 330px 1fr;
+    grid-template-columns: 310px 1fr;
     gap: 16px;
     align-items: start;
   }
   .list-pane {
-    max-height: 68vh;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .list-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .list-body {
     overflow-y: auto;
+  }
+  .empty-pad {
+    padding: 14px;
+    margin: 0;
   }
   .item-row {
     width: 100%;
     text-align: left;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 10px 12px;
-    margin-bottom: 8px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
     cursor: pointer;
     color: var(--text);
+    transition: background 0.1s ease;
   }
-  .item-row:hover,
+  .item-row:last-child {
+    border-bottom: none;
+  }
+  .item-row:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
   .item-row.selected {
-    border-color: var(--border-strong);
     background: var(--panel-2);
+    box-shadow: inset 3px 0 0 var(--amber);
   }
   .item-row-top {
     display: flex;
@@ -511,15 +607,47 @@
     align-items: center;
     gap: 8px;
   }
+  .item-key-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
   .item-key {
     font-weight: 700;
     color: var(--text);
     font-family: var(--mono);
+    font-size: 12px;
+  }
+  .item-comp {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
   }
   .item-title {
-    margin: 4px 0 2px;
+    margin-top: 4px;
     font-size: 13px;
     font-weight: 500;
+    color: #c9d1d9;
+  }
+  .detail-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .empty-detail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 48px 16px;
+    text-align: center;
+  }
+  .section-h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
   }
   .md-split {
     display: grid;

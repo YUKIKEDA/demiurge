@@ -1,5 +1,6 @@
 <script lang="ts">
   import { apiFetch, type GitHubRepo, type TraceMatrixRow, type VerificationDetails } from '../lib/api';
+  import Icon from './Icon.svelte';
 
   interface Props {
     onNotify: (msg: string) => void;
@@ -30,7 +31,9 @@
   async function loadRepos() {
     try {
       repos = await apiFetch<GitHubRepo[]>('/api/github/repos');
-    } catch { /* noop */ }
+    } catch {
+      /* noop */
+    }
   }
 
   async function addRepo() {
@@ -68,11 +71,17 @@
 </script>
 
 <div class="header">
-  <h2>トレーサビリティマトリクス（3段階整合性検証）</h2>
-  <button class="btn secondary" onclick={loadMatrix}>更新</button>
+  <h2>
+    <Icon name="git-branch" size={20} class="ico-muted" />
+    Traceability
+  </h2>
+  <button class="btn secondary" onclick={loadMatrix}>
+    <Icon name="refresh" size={14} />
+    更新
+  </button>
 </div>
 
-<div class="card">
+<div class="card table-card">
   <table>
     <thead>
       <tr>
@@ -80,7 +89,7 @@
         <th>仕様 (SPEC)</th>
         <th>PR</th>
         <th>① 構造 (@relation)</th>
-        <th>② 振る舞い (CI)</th>
+        <th>② 振る舞い (テスト/CI)</th>
         <th>③ 意味 (AI照合)</th>
         <th>総合</th>
       </tr>
@@ -89,36 +98,60 @@
       {#if rows.length === 0}
         <tr><td colspan="7" class="muted">仕様(spec)がありません。</td></tr>
       {:else}
-        {#each rows as r}
+        {#each rows as r (r.spec_key)}
           {@const det = parseDetails(r)}
           {@const ci = r.ci_status || det.behavioral?.status || 'unknown'}
           {@const sem = det.semantic}
           {@const v = r.latest_check?.verdict}
           <tr class="clickable" onclick={() => (selectedRow = r)}>
-            <td>{r.req_key || '-'}</td>
+            <td><code>{r.req_key || '-'}</code></td>
             <td><strong>{r.spec_key}</strong> {r.spec_title}</td>
             <td>
               {#if r.pr_number}
-                <a href={r.pr_url} target="_blank" onclick={(e) => e.stopPropagation()}>#{r.pr_number}</a>
-              {:else}-{/if}
+                <a class="pr-link" href={r.pr_url} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>
+                  <Icon name="git-pull-request" size={13} />
+                  #{r.pr_number}
+                </a>
+              {:else}
+                <span class="muted">local</span>
+              {/if}
             </td>
             <td>
               {#if det.structural}
-                <span class="badge {det.structural.status === 'ok' ? 'ok' : 'warn'}">{det.structural.status === 'ok' ? 'OK' : '警告'}</span>
-              {:else}<span class="badge neutral">未検証</span>{/if}
+                <span class="status-cell {det.structural.status === 'ok' ? 'ico-ok' : 'ico-warn'}">
+                  <Icon name={det.structural.status === 'ok' ? 'check-circle' : 'alert-triangle'} size={14} />
+                  {det.structural.status === 'ok' ? 'OK' : '警告'}
+                </span>
+              {:else}
+                <span class="muted">未検証</span>
+              {/if}
             </td>
             <td>
-              <span class="badge {ci === 'success' ? 'ok' : ci === 'failure' ? 'ng' : ci === 'pending' ? 'warn' : 'neutral'}">
-                {ci === 'success' ? 'CI Pass' : ci === 'failure' ? 'CI Fail' : ci === 'pending' ? 'Pending' : '-'}
-              </span>
+              {#if ci === 'success'}
+                <span class="status-cell ico-ok"><Icon name="check-circle" size={14} /> PASS</span>
+              {:else if ci === 'failure'}
+                <span class="status-cell ico-ng"><Icon name="x-circle" size={14} /> FAIL</span>
+              {:else if ci === 'pending'}
+                <span class="status-cell ico-warn"><Icon name="clock" size={14} /> Pending</span>
+              {:else}
+                <span class="muted">-</span>
+              {/if}
             </td>
             <td>
               {#if sem}
-                <span class="badge {sem.verdict === 'consistent' ? 'ok' : sem.verdict === 'inconsistent' ? 'ng' : 'warn'}">{sem.verdict}</span>
-              {:else}<span class="badge neutral">-</span>{/if}
+                <span class="badge {sem.verdict === 'consistent' ? 'ok' : sem.verdict === 'inconsistent' ? 'ng' : 'warn'}">
+                  {sem.verdict}
+                </span>
+              {:else}
+                <span class="muted">-</span>
+              {/if}
             </td>
             <td>
               <span class="badge {v === 'consistent' ? 'ok' : v === 'inconsistent' ? 'ng' : v === 'warning' ? 'warn' : 'neutral'}">
+                <Icon
+                  name={v === 'consistent' ? 'check-circle' : v === 'inconsistent' ? 'x-circle' : v === 'warning' ? 'alert-triangle' : 'circle-dot'}
+                  size={12}
+                />
                 {v === 'consistent' ? '整合済' : v === 'inconsistent' ? '不整合' : v === 'warning' ? '要確認' : '未検証'}
               </span>
             </td>
@@ -130,7 +163,10 @@
 </div>
 
 <div class="card">
-  <h3 class="mt-0">GitHub 監視リポジトリ設定（ETag Polling対象）</h3>
+  <h3 class="mt-0 section-h3">
+    <Icon name="git-branch" size={15} class="ico-muted" />
+    GitHub 監視リポジトリ設定（ETag Polling対象）
+  </h3>
   <div class="grid-4">
     <input type="text" bind:value={owner} placeholder="owner" />
     <input type="text" bind:value={repoName} placeholder="repo" />
@@ -138,13 +174,16 @@
     <input type="text" bind:value={localPath} placeholder="ローカルGitパス (任意)" />
   </div>
   <div class="row-actions">
-    <button class="btn secondary" onclick={addRepo}>リポジトリ登録</button>
+    <button class="btn secondary" onclick={addRepo}>
+      <Icon name="plus" size={14} />
+      リポジトリ登録
+    </button>
   </div>
   <div class="mt-8 muted">
     {#if repos.length === 0}
       登録済みリポジトリはありません。
     {:else}
-      {#each repos as rp}
+      {#each repos as rp (rp.id)}
         <div>• <code>{rp.owner}/{rp.repo}</code> ({rp.default_branch}) {rp.local_path ? `— local: ${rp.local_path}` : ''}</div>
       {/each}
     {/if}
@@ -156,7 +195,10 @@
   <div class="drawer">
     <div class="drawer-header">
       <h3 class="mt-0 mb-0">{selectedRow.spec_key} 整合性検証詳細</h3>
-      <button class="btn secondary small" onclick={() => (selectedRow = null)}>閉じる</button>
+      <button class="btn ghost small" onclick={() => (selectedRow = null)}>
+        <Icon name="x" size={14} />
+        閉じる
+      </button>
     </div>
     <div class="drawer-body">
       {#if !selectedRow.latest_check}
@@ -182,11 +224,11 @@
         {/if}
 
         {#if drawerDetails.behavioral}
-          <h4>② 振る舞い検証 (CI)</h4>
+          <h4>② 振る舞い検証 (テスト / CI)</h4>
           <p>{drawerDetails.behavioral.summary}</p>
           {#if drawerDetails.behavioral.checks?.length}
             <ul>
-              {#each drawerDetails.behavioral.checks as c}
+              {#each drawerDetails.behavioral.checks as c (c.name)}
                 <li>{c.name}: <strong>{c.conclusion || c.status}</strong></li>
               {/each}
             </ul>
@@ -194,8 +236,8 @@
         {/if}
 
         {#if drawerDetails.semantic}
-          <h4>③ 意味的検証 (Copilot SDK エビデンス照合)</h4>
-          {#each drawerDetails.semantic.ac_checks || [] as ac}
+          <h4>③ 意味的検証 (AI エビデンス照合)</h4>
+          {#each drawerDetails.semantic.ac_checks || [] as ac (ac.ac_id)}
             <div class="q-block">
               <div><strong>{ac.ac_id}</strong> <span class="badge {ac.status === 'pass' ? 'ok' : 'ng'}">{ac.status}</span></div>
               <div class="muted" style="font-size:12px;">根拠: <code>{ac.file}:{ac.line || 0}</code> / テスト: <code>{ac.test_func || '-'}</code></div>
@@ -205,7 +247,7 @@
           {#if drawerDetails.semantic.undocumented_changes?.length}
             <h4>仕様未記載の変更検知（逆方向チェック）</h4>
             <ul>
-              {#each drawerDetails.semantic.undocumented_changes as u}
+              {#each drawerDetails.semantic.undocumented_changes as u, idx (idx)}
                 <li><span class="badge warn">未記載</span> {u}</li>
               {/each}
             </ul>
@@ -217,8 +259,41 @@
 {/if}
 
 <style>
-  tbody tr.clickable:hover { background: rgba(255,255,255,.04); cursor: pointer; }
-  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40; }
+  .table-card {
+    padding: 0;
+    overflow: hidden;
+  }
+  .table-card th,
+  .table-card td {
+    padding: 10px 14px;
+  }
+  tbody tr.clickable:hover {
+    background: rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+  }
+  .status-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .pr-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .section-h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 40;
+  }
   .drawer {
     position: fixed;
     top: 0;
@@ -231,6 +306,16 @@
     display: flex;
     flex-direction: column;
   }
-  .drawer-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-  .drawer-body { padding: 20px; overflow-y: auto; flex: 1; }
+  .drawer-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .drawer-body {
+    padding: 20px;
+    overflow-y: auto;
+    flex: 1;
+  }
 </style>

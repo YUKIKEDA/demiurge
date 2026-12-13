@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CodeEvidence } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
+  import Icon from './Icon.svelte';
 
   interface Props {
     implementations: CodeEvidence[];
@@ -26,85 +27,110 @@
 <div class="evidence-grid">
   <div class="ev-column">
     <div class="ev-col-head">
-      <span class="ev-col-title">実装証跡</span>
-      <span class="badge {implementations.length > 0 ? 'neutral' : 'warn'}">{implementations.length}件</span>
+      <span class="ev-col-title">
+        <Icon name="code" size={14} class="ico-muted" />
+        実装証跡
+      </span>
+      <span class="ev-count">{implementations.length}件</span>
     </div>
     {#if implementations.length === 0}
-      <div class="ev-empty">実装コード内に <code>@relation</code> が見つかりません。</div>
+      <div class="ev-empty">
+        <Icon name="alert-triangle" size={13} />
+        実装コード内に <code>@relation</code> が見つかりません。
+      </div>
     {:else}
-      {#each implementations as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
-        {@const key = `impl-${ev.file}-${ev.line}-${idx}`}
-        <div class="ev-item">
-          <div class="ev-item-top">
-            <div class="ev-meta">
-              <code class="ev-symbol">{ev.symbol}</code>
-              <span class="ev-loc">{ev.file}:{ev.line}</span>
+      <div class="ev-list">
+        {#each implementations as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
+          {@const key = `impl-${ev.file}-${ev.line}-${idx}`}
+          <div class="ev-item">
+            <div class="ev-item-top">
+              <div class="ev-meta">
+                <code class="ev-symbol">{ev.symbol}</code>
+                <span class="ev-loc">{ev.file}:{ev.line}</span>
+              </div>
+              <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
+                <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
+                {expandedKeys[key] ? '閉じる' : '抜粋'}
+              </button>
             </div>
-            <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-              {expandedKeys[key] ? '閉じる' : 'コード抜粋'}
-            </button>
+            {#if expandedKeys[key]}
+              <div class="snippet-box">
+                {#each formatNumberedLines(ev) as ln (ln.num)}
+                  <div class="code-line" class:hl={ln.highlight}>
+                    <span class="ln-no">{ln.num}</span>
+                    <span class="ln-txt">{ln.text}</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
-          {#if expandedKeys[key]}
-            <div class="snippet-box">
-              {#each formatNumberedLines(ev) as ln (ln.num)}
-                <div class="code-line" class:hl={ln.highlight}>
-                  <span class="ln-no">{ln.num}</span>
-                  <span class="ln-txt">{ln.text}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/each}
+        {/each}
+      </div>
     {/if}
   </div>
 
   <div class="ev-column">
     <div class="ev-col-head">
-      <span class="ev-col-title">テスト保証</span>
-      <span class="badge {tests.length > 0 ? 'neutral' : 'warn'}">{tests.length}件</span>
+      <span class="ev-col-title">
+        <Icon name="flask" size={14} class="ico-muted" />
+        テスト保証
+      </span>
+      <span class="ev-count">{tests.length}件</span>
     </div>
     {#if tests.length === 0}
-      <div class="ev-empty">テストコード内に <code>@relation</code> が見つかりません。</div>
+      <div class="ev-empty">
+        <Icon name="alert-triangle" size={13} />
+        テストコード内に <code>@relation</code> が見つかりません。
+      </div>
     {:else}
-      {#each tests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
-        {@const key = `test-${ev.file}-${ev.line}-${idx}`}
-        <div class="ev-item">
-          <div class="ev-item-top">
-            <div class="ev-meta">
-              <div class="ev-test-row">
-                <code class="ev-symbol">{ev.symbol}</code>
-                {#if ev.status === 'pass'}
-                  <span class="badge ok">PASS {formatDurationMS(ev.duration_ms)}</span>
-                {:else if ev.status === 'fail'}
-                  <span class="badge ng">FAIL {formatDurationMS(ev.duration_ms)}</span>
-                {:else if ev.status === 'skip'}
-                  <span class="badge neutral">SKIP</span>
-                {:else}
-                  <span class="badge neutral">未実行</span>
-                {/if}
-              </div>
-              <span class="ev-loc">{ev.file}:{ev.line}</span>
-            </div>
-            <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-              {expandedKeys[key] ? '閉じる' : 'コード抜粋'}
-            </button>
-          </div>
-          {#if expandedKeys[key]}
-            <div class="snippet-box">
-              {#each formatNumberedLines(ev) as ln (ln.num)}
-                <div class="code-line" class:hl={ln.highlight}>
-                  <span class="ln-no">{ln.num}</span>
-                  <span class="ln-txt">{ln.text}</span>
+      <div class="ev-list">
+        {#each tests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
+          {@const key = `test-${ev.file}-${ev.line}-${idx}`}
+          <div class="ev-item">
+            <div class="ev-item-top">
+              <div class="ev-meta">
+                <div class="ev-test-row">
+                  {#if ev.status === 'pass'}
+                    <Icon name="check-circle" size={14} class="ico-ok" />
+                  {:else if ev.status === 'fail'}
+                    <Icon name="x-circle" size={14} class="ico-ng" />
+                  {:else}
+                    <Icon name="clock" size={14} class="ico-muted" />
+                  {/if}
+                  <code class="ev-symbol">{ev.symbol}</code>
+                  {#if ev.status === 'pass'}
+                    <span class="dur-tag ico-ok">{formatDurationMS(ev.duration_ms)}</span>
+                  {:else if ev.status === 'fail'}
+                    <span class="badge ng">FAIL {formatDurationMS(ev.duration_ms)}</span>
+                  {:else if ev.status === 'skip'}
+                    <span class="badge neutral">SKIP</span>
+                  {:else}
+                    <span class="dur-tag ico-muted">未実行</span>
+                  {/if}
                 </div>
-              {/each}
+                <span class="ev-loc">{ev.file}:{ev.line}</span>
+              </div>
+              <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
+                <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
+                {expandedKeys[key] ? '閉じる' : '抜粋'}
+              </button>
             </div>
-            {#if ev.output}
-              <pre class="test-out">{ev.output}</pre>
+            {#if expandedKeys[key]}
+              <div class="snippet-box">
+                {#each formatNumberedLines(ev) as ln (ln.num)}
+                  <div class="code-line" class:hl={ln.highlight}>
+                    <span class="ln-no">{ln.num}</span>
+                    <span class="ln-txt">{ln.text}</span>
+                  </div>
+                {/each}
+              </div>
+              {#if ev.output}
+                <pre class="test-out">{ev.output}</pre>
+              {/if}
             {/if}
-          {/if}
-        </div>
-      {/each}
+          </div>
+        {/each}
+      </div>
     {/if}
   </div>
 </div>
@@ -114,7 +140,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
   @media (max-width: 1050px) {
     .evidence-grid {
@@ -122,36 +148,52 @@
     }
   }
   .ev-column {
-    background: var(--bg-elev);
+    background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 7px;
-    padding: 10px 12px;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 8px;
   }
   .ev-col-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.015);
   }
   .ev-col-title {
-    font-size: 11.5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    color: var(--text);
+  }
+  .ev-count {
+    font-family: var(--mono);
+    font-size: 11.5px;
     color: var(--muted);
   }
   .ev-empty {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 12px;
     color: var(--amber);
-    padding: 6px 0;
+    padding: 12px;
+  }
+  .ev-list {
+    display: flex;
+    flex-direction: column;
   }
   .ev-item {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 8px 10px;
+    padding: 9px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .ev-item:first-child {
+    border-top: none;
   }
   .ev-item-top {
     display: flex;
@@ -174,8 +216,13 @@
   }
   .ev-symbol {
     font-size: 12px;
-    font-weight: 700;
-    color: #e2e8f0;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .dur-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
   }
   .ev-loc {
     font-family: var(--mono);
@@ -184,7 +231,7 @@
   }
   .snippet-box {
     margin-top: 8px;
-    background: #060a14;
+    background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: 5px;
     padding: 6px 0;
@@ -204,23 +251,23 @@
   .ln-no {
     width: 38px;
     flex-shrink: 0;
-    color: #64748b;
+    color: #6e7681;
     user-select: none;
     text-align: right;
     padding-right: 10px;
   }
   .ln-txt {
-    color: #cbd5e1;
+    color: #c9d1d9;
   }
   .test-out {
     margin: 6px 0 0;
     padding: 8px;
-    background: #060a14;
+    background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: 5px;
     font-family: var(--mono);
     font-size: 11px;
-    color: #cbd5e1;
+    color: #c9d1d9;
     white-space: pre-wrap;
     overflow-x: auto;
   }
