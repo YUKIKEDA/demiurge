@@ -12,16 +12,19 @@
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
     initialComponent?: string;
     initialKey?: string;
+    onSelectItem?: (key: string) => void;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
   }
 
-  let { initialComponent = '', initialKey = '', onNotify, onOpenLog }: Props = $props();
+  let { initialComponent = '', initialKey = '', onSelectItem, onNotify, onOpenLog }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
 
@@ -69,7 +72,13 @@
     loadItems();
     loadJobs();
     if (initialKey) {
-      selectItem(initialKey);
+      selectItem(initialKey, false);
+    } else {
+      selectedItem = null;
+      selectedLinks = [];
+      selectedEARS = null;
+      selectedImpls = [];
+      selectedTests = [];
     }
     return () => {
       clearTimeout(editLintTimer);
@@ -114,7 +123,10 @@
     }
   }
 
-  async function selectItem(key: string) {
+  async function selectItem(key: string, pushHistory = true) {
+    if (pushHistory) {
+      onSelectItem?.(key);
+    }
     try {
       const res = await apiFetch<ItemDetailResponse>(`/api/items/${encodeURIComponent(key)}`);
       selectedItem = res.item;
@@ -198,7 +210,7 @@
         }),
       });
       onNotify(`${updated.key} を更新しました`);
-      await selectItem(updated.key);
+      await selectItem(updated.key, false);
       loadItems();
     } catch (e) {
       onNotify('更新エラー: ' + (e as Error).message);
@@ -272,7 +284,8 @@
 <div class="header">
   <h2>
     <Icon name="file-code" size={20} class="ico-muted" />
-    Specs &amp; EARS
+    {GLOSSARY.navSpecs.label}
+    <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
   </h2>
   <button class="btn" onclick={() => (showNewForm = !showNewForm)}>
     <Icon name="plus" size={14} />
@@ -323,7 +336,7 @@
       {#if newType === 'spec'}
         <button class="btn ghost small" onclick={insertTemplateForNew}>
           <Icon name="file-plus" size={13} />
-          EARS テンプレート挿入
+          受け入れ条件テンプレート挿入
         </button>
       {/if}
     </div>
@@ -346,7 +359,7 @@
         bind:value={newBody}
         oninput={scheduleNewLint}
         style="min-height:160px;"
-        placeholder="Markdown本文を入力（spec は右上の「EARS テンプレート挿入」から記述できます）"
+        placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
       ></textarea>
       {#if newType === 'spec' && newLintPreview}
         <div class="lint-pane">

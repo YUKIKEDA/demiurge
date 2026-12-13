@@ -1,5 +1,7 @@
 <script lang="ts">
   import { apiFetch, type ComponentStat } from '../lib/api';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -52,7 +54,8 @@
 <div class="header">
   <h2>
     <Icon name="bar-chart" size={20} class="ico-muted" />
-    Analytics
+    {GLOSSARY.navStats.label}
+    <HelpTooltip text={GLOSSARY.navStats.help} label="カバレッジ分析の説明" align="left" />
   </h2>
   <button class="btn secondary" onclick={loadStats}>
     <Icon name="refresh" size={14} />
@@ -63,7 +66,7 @@
 <div class="kpi-row">
   <div class="kpi-card">
     <div class="kpi-head">
-      <span class="muted">仕様数 (SPEC)</span>
+      <span class="muted">仕様数</span>
       <Icon name="file-code" size={15} class="ico-muted" />
     </div>
     <div class="kpi-val">{totals.specs}</div>

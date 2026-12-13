@@ -1,0 +1,86 @@
+// @relation(SPEC-011)
+/**
+ * Demiurge Ubiquitous Language Dictionary (Frontend Single Source of Truth).
+ * Must stay synchronized with specs/glossary.md.
+ * Body prose uses 「仕様」; SPEC-xxx format is reserved strictly for item identifiers.
+ */
+
+export type NavTabId = 'assurance' | 'specs' | 'matrix' | 'intake' | 'stats';
+
+export interface GlossaryEntry {
+  /** Canonical Japanese UI label. */
+  label: string;
+  /** Concise help tooltip explanation shown via `?` icon. */
+  help: string;
+}
+
+export const GLOSSARY = {
+  navAssurance: {
+    label: '品質ダッシュボード',
+    help: 'プロダクト方針・要件・仕様・実装・テストの5層を一望し、全体の品質保証状況を確認する画面です。',
+  },
+  navSpecs: {
+    label: '仕様一覧',
+    help: '要件・仕様・設計判断(ADR)・タスクの検索、閲覧、編集、受け入れ条件の構文チェックを行う画面です。',
+  },
+  navMatrix: {
+    label: '関連マトリクス',
+    help: '要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を一覧で確認する画面です。',
+  },
+  navIntake: {
+    label: '仕様作成（AI対話）',
+    help: '要望や議事録を入力し、既存仕様との重複・矛盾を確認しながらAIとの対話で仕様ドラフトを作成する画面です。',
+  },
+  navStats: {
+    label: 'カバレッジ分析',
+    help: 'コンポーネントごとの仕様数と整合性検証の比率を可視化し、弱点領域を把握する画面です。',
+  },
+  productCharter: {
+    label: 'プロダクト方針',
+    help: 'specs/product.md に定義されたプロダクトの目的・対象ユーザー・設計原則・非目標です。',
+  },
+  rerunTests: {
+    label: 'テストを再実行',
+    help: 'リポジトリのテスト(go test -json)を再実行し、各仕様に紐づくテストの合否と実行時間(ms)を最新化します。',
+  },
+  ruleCompliance: {
+    label: '記述ルール準拠',
+    help: 'すべての受け入れ条件が事前条件・対象・事後条件の構造化記述ルールを満たし、曖昧な表現を含まない割合です。',
+  },
+  acceptanceCriteria: {
+    label: '受け入れ条件',
+    help: '仕様が満たすべき振る舞いを、事前条件・対象・事後条件の3要素で機械検証可能に記述した条件一覧です。',
+  },
+  assuranceScore: {
+    label: '品質保証スコア',
+    help: '記述ルール準拠・実装紐づけ・テスト実測PASSの総合達成率を示す指標です。',
+  },
+  implCoverage: {
+    label: '実装カバレッジ',
+    help: 'コード内の @relation コメントから実装シンボルが抽出されている仕様の割合です。',
+  },
+  testAssurance: {
+    label: 'テスト実測保証',
+    help: '仕様に紐づく自動テストが直近の実行で PASS した件数と実行時間(ms)を示します。',
+  },
+  fiveLayerChain: {
+    label: 'プロダクト方針 → 要件 → 仕様 → 実装証跡 (AST) → テスト保証',
+    help: 'プロダクト方針から要件・仕様・実装コード・テスト結果までの追跡チェーンです。',
+  },
+} as const satisfies Record<string, GlossaryEntry>;
+
+export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
+  assurance: GLOSSARY.navAssurance.label,
+  specs: GLOSSARY.navSpecs.label,
+  matrix: GLOSSARY.navMatrix.label,
+  intake: GLOSSARY.navIntake.label,
+  stats: GLOSSARY.navStats.label,
+};
+
+export const TAB_HELP_BY_ID: Record<NavTabId, string> = {
+  assurance: GLOSSARY.navAssurance.help,
+  specs: GLOSSARY.navSpecs.help,
+  matrix: GLOSSARY.navMatrix.help,
+  intake: GLOSSARY.navIntake.help,
+  stats: GLOSSARY.navStats.help,
+};

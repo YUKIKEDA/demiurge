@@ -18,7 +18,7 @@ async function readViewportState(stage: import('@playwright/test').Locator): Pro
 }
 
 test.describe('Demiurge Commercial Assurance E2E', () => {
-  test('auto-loads Product Charter and 5-layer Assurance Node Graph & List on startup without debug buttons', async ({
+  test('auto-loads unified Japanese ubiquitous language, help tooltips, 5-layer graph & list without debug buttons', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -35,34 +35,104 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByRole('button', { name: 'サンプルデータ投入' })).toHaveCount(0);
     await expect(page.getByText('X-Demi-User')).toHaveCount(0);
 
-    // 起動時自動読込された 5階層全体グラフが表示されることを確認
+    // ユビキタス言語の統一ラベル確認 (SPEC-011)
+    await expect(page.getByRole('heading', { name: /品質ダッシュボード/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'テストを再実行' })).toBeVisible();
+    await expect(page.getByText('記述ルール準拠')).toBeVisible();
+    await expect(page.getByRole('button', { name: /プロダクト方針（対象ユーザー/ })).toBeVisible();
+
+    // ? ヘルプツールチップがクリックで展開されること
+    const helpBtn = page.getByRole('button', { name: 'テスト再実行の説明' });
+    await expect(helpBtn).toBeVisible();
+    await helpBtn.click();
+    await expect(page.getByRole('tooltip')).toContainText('go test -json');
+    await page.keyboard.press('Escape');
+
+    // 起動時自動読込された 5階層全体グラフが表示され、新規 SPEC-011..013 も含まれること
     await expect(page.getByText('1. Product Goal')).toBeVisible();
     await expect(page.getByText('5. Verification')).toBeVisible();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
+    await expect(page.getByText('SPEC-011').first()).toBeVisible();
 
-    // リスト表示へ切り替えて構造化 EARS カードを確認
+    // リスト表示へ切り替えて構造化「受け入れ条件」カードを確認
     await page.getByRole('button', { name: 'リスト' }).click();
-    await expect(page.getByText('EARS 受け入れ条件').first()).toBeVisible();
+    await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
-    // Specs & EARS タブへ遷移して DAG・EARS カード表示確認
-    await page.getByRole('button', { name: 'Specs & EARS' }).click();
+    // 仕様一覧タブへ遷移して DAG・受け入れ条件カード表示確認
+    await page.getByRole('button', { name: '仕様一覧' }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await page.getByText('SPEC-001').first().click();
     await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
-    await expect(page.getByText('EARS 受け入れ条件')).toBeVisible();
+    await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
-    // Traceability タブ
-    await page.getByRole('button', { name: 'Traceability' }).click();
+    // 関連マトリクスタブ
+    await page.getByRole('button', { name: '関連マトリクス' }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
 
-    // Analytics タブ
-    await page.getByRole('button', { name: 'Analytics' }).click();
+    // カバレッジ分析タブ
+    await page.getByRole('button', { name: 'カバレッジ分析' }).click();
     await expect(page.getByText('コンポーネント別カバレッジ')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('supports collapsible/resizable sidebar and inspector, non-interfering wheel zoom, maximize mode, and crisp integer-pixel HTML nodes', async ({
+  test('synchronizes tabs and detail jumps with browser history and in-app Back/Forward buttons (SPEC-012)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: /品質ダッシュボード/ })).toBeVisible();
+
+    const backBtn = page.getByRole('button', { name: '戻る', exact: true });
+    const forwardBtn = page.getByRole('button', { name: '進む', exact: true });
+    await expect(backBtn).toBeDisabled();
+    await expect(forwardBtn).toBeDisabled();
+
+    // 1. 品質ダッシュボード -> リスト -> SPEC-011 詳細へジャンプ
+    await page.getByRole('button', { name: 'リスト' }).click();
+    const specRow = page.locator('.spec-row', { hasText: 'SPEC-011' }).first();
+    await specRow.getByRole('button', { name: '詳細' }).click();
+    await expect(page).toHaveURL(/tab=specs/);
+    await expect(page).toHaveURL(/item=SPEC-011/);
+    await expect(page.getByRole('heading', { name: /仕様一覧/ })).toBeVisible();
+    await expect(backBtn).toBeEnabled();
+
+    // 2. カバレッジ分析タブへ遷移 -> コンポーネント絞り込みで仕様一覧へ遷移
+    await page.getByRole('button', { name: 'カバレッジ分析' }).click();
+    await expect(page).toHaveURL(/tab=stats/);
+    await page.locator('.tile', { hasText: 'verify' }).first().click();
+    await expect(page).toHaveURL(/tab=specs/);
+    await expect(page).toHaveURL(/component=verify/);
+
+    // 3. アプリ内「戻る」でカバレッジ分析 -> さらにブラウザ「戻る」で SPEC-011 -> さらに戻るで品質ダッシュボード
+    await backBtn.click();
+    await expect(page).toHaveURL(/tab=stats/);
+    await expect(forwardBtn).toBeEnabled();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/item=SPEC-011/);
+    await expect(page.getByRole('heading', { name: /仕様一覧/ })).toBeVisible();
+
+    await backBtn.click();
+    await expect(page.getByRole('heading', { name: /品質ダッシュボード/ })).toBeVisible();
+    await expect(backBtn).toBeDisabled();
+
+    // 4. アプリ内「進む」およびブラウザ「進む」で往復できること
+    await forwardBtn.click();
+    await expect(page).toHaveURL(/item=SPEC-011/);
+    await page.goForward();
+    await expect(page).toHaveURL(/tab=stats/);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('supports consolidated inspector header, 3-way deselection, collapsible/resizable panes, wheel non-interference, and integer-pixel nodes (SPEC-013)', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -94,13 +164,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const resizedSidebarBox = (await sidebar.boundingBox())!;
     expect(resizedSidebarBox.width).toBeGreaterThan(280);
 
-    // ダブルクリックで初期幅に戻る
     await sidebarResizer.dblclick();
     await page.waitForTimeout(160);
     const resetSidebarBox = (await sidebar.boundingBox())!;
     expect(Math.round(resetSidebarBox.width)).toBe(236);
 
-    // 折りたたみ -> 56px -> 展開
     await page.getByRole('button', { name: 'サイドバーを折りたたむ' }).click();
     await page.waitForTimeout(200);
     const collapsedSidebarBox = (await sidebar.boundingBox())!;
@@ -183,9 +251,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const beforeDrag = await readViewportState(stage);
     await page.mouse.move(nodeBox.x + nodeBox.width / 2, nodeBox.y + nodeBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(nodeBox.x + nodeBox.width / 2 + 120, nodeBox.y + nodeBox.height / 2 + 70, {
-      steps: 6,
-    });
+    await page.mouse.move(
+      nodeBox.x + nodeBox.width / 2 + 120,
+      nodeBox.y + nodeBox.height / 2 + 70,
+      {
+        steps: 6,
+      },
+    );
     await page.mouse.up();
     await page.waitForTimeout(150);
     const afterDrag = await readViewportState(stage);
@@ -198,51 +270,73 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.waitForTimeout(150);
     await expect(zoomLabel).toContainText('%');
 
-    // 9. ノードクリックで右ドックインスペクタが開き、リサイズ・折りたたみ・展開・閉じるができること
+    // 9. 右ドックインスペクタのヘッダーは [中央フォーカス] と [折りたたみ] の2つのみ（重複 x 無し）
     const specNode = page.locator('.g-node.layer-spec').first();
     await specNode.click();
     await expect(page.locator('.inspector')).toBeVisible();
-    await expect(page.locator('.inspector').getByText('EARS 受け入れ条件')).toBeVisible();
-    const dimCount = await page.locator('.g-node.dim').count();
-    expect(dimCount).toBeGreaterThan(0);
+    await expect(page.locator('.inspector').getByText('受け入れ条件')).toBeVisible();
+    await expect(page.locator('.inspector-header-actions button')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: '中央フォーカス' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'インスペクタを折りたたむ' })).toBeVisible();
+    await expect(page.locator('.inspector button[title="閉じる"]')).toHaveCount(0);
 
     const inspBoxBefore = (await page.locator('.inspector').boundingBox())!;
     const inspResizer = page.locator('.inspector-resizer');
     const inspResizerBox = (await inspResizer.boundingBox())!;
     await page.mouse.move(inspResizerBox.x + inspResizerBox.width / 2, inspResizerBox.y + 120);
     await page.mouse.down();
-    await page.mouse.move(inspResizerBox.x + inspResizerBox.width / 2 - 90, inspResizerBox.y + 120, {
-      steps: 5,
-    });
+    await page.mouse.move(
+      inspResizerBox.x + inspResizerBox.width / 2 - 90,
+      inspResizerBox.y + 120,
+      {
+        steps: 5,
+      },
+    );
     await page.mouse.up();
     const inspBoxAfter = (await page.locator('.inspector').boundingBox())!;
     expect(inspBoxAfter.width).toBeGreaterThan(inspBoxBefore.width + 60);
 
-    // インスペクタ折りたたみ -> 展開
+    // インスペクタ折りたたみ -> 展開（折りたたみ側にも重複 x 無し）
     await page.getByRole('button', { name: 'インスペクタを折りたたむ' }).click();
     await expect(page.locator('.inspector.inspector-collapsed')).toBeVisible();
+    await expect(page.locator('.inspector.inspector-collapsed button')).toHaveCount(1);
     const collapsedInspBox = (await page.locator('.inspector.inspector-collapsed').boundingBox())!;
     expect(Math.round(collapsedInspBox.width)).toBe(36);
 
     await page.getByRole('button', { name: 'インスペクタを展開' }).click();
-    await expect(page.locator('.inspector').getByText('EARS 受け入れ条件')).toBeVisible();
+    await expect(page.locator('.inspector').getByText('受け入れ条件')).toBeVisible();
 
-    // 閉じるボタンでインスペクタが閉じること
-    await page.locator('.inspector button[title="閉じる"]').click();
+    // 10. 3経路の選択解除: (a) 同一ノード再クリック
+    await specNode.click();
+    await expect(page.locator('.inspector')).toHaveCount(0);
+
+    // (b) Escape キーで選択解除
+    await specNode.click();
+    await expect(page.locator('.inspector')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.inspector')).toHaveCount(0);
+
+    // (c) キャンバス背景クリックで選択解除
+    await specNode.click();
+    await expect(page.locator('.inspector')).toBeVisible();
+    await page.locator('.graph-viewport').click({ position: { x: 14, y: 56 } });
     await expect(page.locator('.inspector')).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
 
-  test('runs 3-phase AI Grill flow and approves formal keys', async ({ page }) => {
+  test('runs 3-phase AI dialogue flow and approves formal keys', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Intake & AI Grill' }).click();
-    await page.locator('textarea').first().fill('設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい');
+    await page.getByRole('button', { name: '仕様作成（AI対話）' }).click();
+    await page
+      .locator('textarea')
+      .first()
+      .fill('設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい');
     await page.getByRole('button', { name: 'AIトリアージ開始' }).click();
-    await expect(page.getByText(/AI Grill（ターン 1\/3）/)).toBeVisible();
+    await expect(page.getByText(/AI対話（ターン 1\/3）/)).toBeVisible();
 
     await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
-    await expect(page.getByText(/EARS仕様ドラフト確認/)).toBeVisible();
+    await expect(page.getByText(/仕様ドラフト確認/)).toBeVisible();
 
     await page.getByRole('button', { name: '承認して正式採番・保存' }).click();
     await expect(page.getByText(/正式採番・保存完了/)).toBeVisible();

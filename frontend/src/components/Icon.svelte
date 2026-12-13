@@ -55,7 +55,10 @@
     | 'panel-left-close'
     | 'panel-left-open'
     | 'panel-right-close'
-    | 'panel-right-open';
+    | 'panel-right-open'
+    | 'help-circle'
+    | 'arrow-left'
+    | 'arrow-right';
 
   interface Props {
     name: IconName;
@@ -305,6 +308,16 @@
     <rect width="18" height="18" x="3" y="3" rx="2" />
     <path d="M15 3v18" />
     <path d="m10 15-3-3 3-3" />
+  {:else if name === 'help-circle'}
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+    <path d="M12 17h.01" />
+  {:else if name === 'arrow-left'}
+    <path d="m12 19-7-7 7-7" />
+    <path d="M19 12H5" />
+  {:else if name === 'arrow-right'}
+    <path d="M5 12h14" />
+    <path d="m12 5 7 7-7 7" />
   {/if}
 </svg>
 

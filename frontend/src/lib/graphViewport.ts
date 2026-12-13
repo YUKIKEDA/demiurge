@@ -1,3 +1,4 @@
+// @relation(SPEC-013)
 /** Screen-space integer pixel rectangle for native-DPR HTML node placement. */
 export interface ScreenRect {
   left: number;

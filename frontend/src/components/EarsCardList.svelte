@@ -2,6 +2,8 @@
   import type { EARSPattern, EARSSpecLint } from '../lib/api';
   import { patternLabel } from '../lib/ears';
   import { renderInline } from '../lib/markdown';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -36,7 +38,8 @@
       size={14}
       class={lint.valid ? (lint.warning_count > 0 ? 'ico-warn' : 'ico-ok') : 'ico-ng'}
     />
-    <span class="ears-heading">EARS 受け入れ条件</span>
+    <span class="ears-heading">{GLOSSARY.acceptanceCriteria.label}</span>
+    <HelpTooltip text={GLOSSARY.acceptanceCriteria.help} label="受け入れ条件の説明" align="left" />
     <span class="muted ears-summary">{lint.summary}</span>
   </div>
 

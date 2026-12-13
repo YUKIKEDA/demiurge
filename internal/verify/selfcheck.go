@@ -77,8 +77,8 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
 			return nil
 		}
-		// product.md は Product Charter 定義ファイルのため通常アイテム取り込みから除外する
-		if strings.EqualFold(d.Name(), "product.md") {
+		// product.md / glossary.md はメタ定義ファイルのため通常アイテム取り込みから除外する
+		if strings.EqualFold(d.Name(), "product.md") || strings.EqualFold(d.Name(), "glossary.md") {
 			return nil
 		}
 		raw, err := os.ReadFile(path)
@@ -220,9 +220,10 @@ type SelfCheckSpecResult struct {
 
 // SelfCheckReport はローカルリポジトリ全体の構造＋EARS整合性レポート
 type SelfCheckReport struct {
-	Specs      []SelfCheckSpecResult `json:"specs"`
-	OrphanKeys []string              `json:"orphan_keys"`
-	AllPassed  bool                  `json:"all_passed"`
+	Specs              []SelfCheckSpecResult `json:"specs"`
+	OrphanKeys         []string              `json:"orphan_keys"`
+	GlossaryViolations []GlossaryViolation   `json:"glossary_violations,omitempty"`
+	AllPassed          bool                  `json:"all_passed"`
 }
 
 // @relation(SPEC-009)
@@ -308,6 +309,25 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 			report.AllPassed = false
 		}
 		report.Specs = append(report.Specs, res)
+	}
+
+	// specs/glossary.md が存在する場合、ユビキタス言語の禁止表記混入チェックを自己検証に含める
+	specsDir := filepath.Join(repoRoot, "specs")
+	if _, statErr := os.Stat(filepath.Join(specsDir, "glossary.md")); statErr == nil {
+		violations, gErr := CheckGlossaryCompliance(repoRoot, specsDir)
+		if gErr != nil {
+			return SelfCheckReport{}, gErr
+		}
+		if len(violations) > 0 {
+			report.GlossaryViolations = violations
+			report.AllPassed = false
+			for i := range report.Specs {
+				if report.Specs[i].SpecKey == "SPEC-011" {
+					report.Specs[i].Passed = false
+					report.Specs[i].Reason = fmt.Sprintf("ユビキタス言語違反 %d件 (例: %s)", len(violations), violations[0].Message)
+				}
+			}
+		}
 	}
 
 	return report, nil

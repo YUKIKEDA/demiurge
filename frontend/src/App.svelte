@@ -1,5 +1,9 @@
 <script lang="ts">
+  // @relation(SPEC-011)
+  // @relation(SPEC-012)
+  import { onMount } from 'svelte';
   import { apiFetch, type HealthInfo } from './lib/api';
+  import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
     SIDEBAR_DEFAULT_WIDTH,
@@ -7,14 +11,20 @@
     SIDEBAR_MIN_WIDTH,
     clampSidebarWidth,
   } from './lib/graphViewport';
+  import {
+    buildSearchFromRoute,
+    normalizeRoute,
+    parseRouteFromSearch,
+    routesEqual,
+    type HistoryEntryState,
+    type RouteState,
+  } from './lib/navigation';
   import Icon, { type IconName } from './components/Icon.svelte';
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
   import IntakeGrillTab from './components/IntakeGrillTab.svelte';
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
-
-  type TabName = 'assurance' | 'specs' | 'matrix' | 'intake' | 'stats';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -37,18 +47,22 @@
     }
   }
 
-  const navItems: { id: TabName; label: string; icon: IconName }[] = [
-    { id: 'assurance', label: 'Product & Assurance', icon: 'shield-check' },
-    { id: 'specs', label: 'Specs & EARS', icon: 'file-code' },
-    { id: 'matrix', label: 'Traceability', icon: 'git-branch' },
-    { id: 'intake', label: 'Intake & AI Grill', icon: 'sparkles' },
-    { id: 'stats', label: 'Analytics', icon: 'bar-chart' },
+  const navItems: { id: NavTabId; label: string; help: string; icon: IconName }[] = [
+    { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
+    { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
+    { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
+    { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
+    { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
   ];
 
-  let activeTab = $state<TabName>('assurance');
+  const initialRoute = parseRouteFromSearch(window.location.search);
+
+  let activeTab = $state<NavTabId>(initialRoute.tab);
   let health = $state<HealthInfo | null>(null);
-  let selectedComponent = $state('');
-  let selectedItemKey = $state('');
+  let selectedComponent = $state(initialRoute.component);
+  let selectedItemKey = $state(initialRoute.item);
+  let historyIndex = $state(0);
+  let historyMaxIndex = $state(0);
   let toast = $state('');
   let logModal = $state<{ title: string; text: string } | null>(null);
 
@@ -59,6 +73,80 @@
   let resizeStartX = 0;
   let resizeStartWidth = SIDEBAR_DEFAULT_WIDTH;
   let resizePointerId: number | null = null;
+
+  function applyRoute(route: RouteState) {
+    const normalized = normalizeRoute(route);
+    activeTab = normalized.tab;
+    selectedItemKey = normalized.item;
+    selectedComponent = normalized.component;
+  }
+
+  function currentRoute(): RouteState {
+    return normalizeRoute({
+      tab: activeTab,
+      item: selectedItemKey,
+      component: selectedComponent,
+    });
+  }
+
+  function navigate(next: Partial<RouteState>, replace = false) {
+    const target = normalizeRoute({
+      tab: next.tab ?? activeTab,
+      item: next.item ?? '',
+      component: next.component ?? '',
+    });
+    if (!replace && routesEqual(currentRoute(), target)) {
+      return;
+    }
+    applyRoute(target);
+    const search = buildSearchFromRoute(target);
+    const nextUrl = `${window.location.pathname}${search}${window.location.hash}`;
+    if (replace) {
+      const entry: HistoryEntryState = { ...target, historyIndex };
+      window.history.replaceState(entry, '', nextUrl);
+    } else {
+      historyIndex += 1;
+      historyMaxIndex = historyIndex;
+      const entry: HistoryEntryState = { ...target, historyIndex };
+      window.history.pushState(entry, '', nextUrl);
+    }
+  }
+
+  function goBack() {
+    if (historyIndex <= 0) return;
+    window.history.back();
+  }
+
+  function goForward() {
+    if (historyIndex >= historyMaxIndex) return;
+    window.history.forward();
+  }
+
+  onMount(() => {
+    const existingState = window.history.state as Partial<HistoryEntryState> | null;
+    const initIdx = typeof existingState?.historyIndex === 'number' ? existingState.historyIndex : 0;
+    historyIndex = initIdx;
+    historyMaxIndex = Math.max(historyMaxIndex, initIdx);
+    const entry: HistoryEntryState = { ...initialRoute, historyIndex: initIdx };
+    const nextUrl = `${window.location.pathname}${buildSearchFromRoute(initialRoute)}${window.location.hash}`;
+    window.history.replaceState(entry, '', nextUrl);
+
+    const onPopState = (e: PopStateEvent) => {
+      const state = e.state as Partial<HistoryEntryState> | null;
+      const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
+      applyRoute(restored);
+      if (typeof state?.historyIndex === 'number') {
+        historyIndex = state.historyIndex;
+        if (historyIndex > historyMaxIndex) {
+          historyMaxIndex = historyIndex;
+        }
+      } else {
+        historyIndex = 0;
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  });
 
   $effect(() => {
     try {
@@ -145,9 +233,15 @@
   }
 
   function openSpecFromAssurance(key: string) {
-    selectedComponent = '';
-    selectedItemKey = key;
-    activeTab = 'specs';
+    navigate({ tab: 'specs', item: key, component: '' });
+  }
+
+  function handleSelectSpecItem(key: string) {
+    navigate({ tab: 'specs', item: key, component: selectedComponent });
+  }
+
+  function handleSelectComponent(comp: string) {
+    navigate({ tab: 'specs', item: '', component: comp });
   }
 </script>
 
@@ -164,7 +258,7 @@
         <img src="/favicon.svg" width="28" height="28" alt="Demiurge" />
         <div class="brand-text">
           <div class="brand-name">Demiurge</div>
-          <div class="brand-sub">Assurance Platform</div>
+          <div class="brand-sub">品質保証プラットフォーム</div>
         </div>
       </div>
     {/if}
@@ -185,11 +279,10 @@
       <button
         type="button"
         class="nav-btn {activeTab === item.id ? 'active' : ''}"
-        title={sidebarCollapsed ? item.label : undefined}
+        title={sidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
         aria-label={item.label}
         onclick={() => {
-          if (item.id === 'specs') selectedItemKey = '';
-          activeTab = item.id;
+          navigate({ tab: item.id, item: '', component: '' });
         }}
       >
         <Icon name={item.icon} size={16} />
@@ -274,28 +367,60 @@
 {/if}
 
 <main class:resizing-panel={resizingSidebar}>
+  <div class="history-bar" aria-label="画面履歴ナビゲーション">
+    <div class="history-controls">
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={goBack}
+        disabled={historyIndex <= 0}
+        title="直前の画面に戻る（ブラウザの戻る連動）"
+        aria-label="戻る"
+      >
+        <Icon name="arrow-left" size={13} />
+        戻る
+      </button>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={goForward}
+        disabled={historyIndex >= historyMaxIndex}
+        title="次の画面へ進む（ブラウザの進む連動）"
+        aria-label="進む"
+      >
+        進む
+        <Icon name="arrow-right" size={13} />
+      </button>
+    </div>
+    <nav class="breadcrumb" aria-label="現在位置">
+      <span class="crumb-current">{TAB_LABEL_BY_ID[activeTab]}</span>
+      {#if activeTab === 'specs' && selectedComponent}
+        <Icon name="chevron-right" size={12} class="ico-muted" />
+        <span class="crumb-tag">{selectedComponent}</span>
+      {/if}
+      {#if activeTab === 'specs' && selectedItemKey}
+        <Icon name="chevron-right" size={12} class="ico-muted" />
+        <code class="crumb-key">{selectedItemKey}</code>
+      {/if}
+    </nav>
+  </div>
+
   {#if activeTab === 'assurance'}
     <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
   {:else if activeTab === 'specs'}
     <SpecsRunnerTab
       initialComponent={selectedComponent}
       initialKey={selectedItemKey}
+      onSelectItem={handleSelectSpecItem}
       onNotify={notify}
       onOpenLog={(title, text) => (logModal = { title, text })}
     />
   {:else if activeTab === 'matrix'}
-    <TraceMatrixTab onNotify={notify} />
+    <TraceMatrixTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
   {:else if activeTab === 'intake'}
-    <IntakeGrillTab onNotify={notify} onApproved={() => (activeTab = 'assurance')} />
+    <IntakeGrillTab onNotify={notify} onApproved={() => navigate({ tab: 'assurance', item: '', component: '' })} />
   {:else}
-    <StatsTreemapTab
-      onNotify={notify}
-      onSelectComponent={(c) => {
-        selectedComponent = c;
-        selectedItemKey = '';
-        activeTab = 'specs';
-      }}
-    />
+    <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
   {/if}
 </main>
 
@@ -546,11 +671,53 @@
   main {
     flex: 1;
     min-width: 0;
-    padding: 22px 26px;
+    padding: 14px 26px 22px;
     overflow-y: auto;
   }
   main.resizing-panel {
     user-select: none;
+  }
+  .history-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .history-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .breadcrumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .crumb-current {
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .crumb-tag {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text);
+  }
+  .crumb-key {
+    color: var(--blue);
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 11.5px;
   }
   .toast {
     position: fixed;

@@ -5,6 +5,8 @@
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -76,10 +78,10 @@
       report = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
       const s = report.summary;
       onNotify(
-        `ライブ検証完了 (${formatDurationMS(report.live_run_duration_ms)}): テスト ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+        `テスト再実行完了 (${formatDurationMS(report.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
       );
     } catch (e) {
-      onNotify('ライブ検証エラー: ' + (e as Error).message);
+      onNotify('テスト再実行エラー: ' + (e as Error).message);
     } finally {
       runningLive = false;
     }
@@ -165,10 +167,11 @@
   <div>
     <h2>
       <Icon name="shield-check" size={20} class="ico-ok" />
-      Product &amp; Assurance
+      {GLOSSARY.navAssurance.label}
+      <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
     <div class="muted subtitle">
-      Product Charter → REQ → EARS SPEC → 実装証跡 (AST) → テスト保証 (<code>go test -json</code>)
+      {GLOSSARY.fiveLayerChain.label} (<code>go test -json</code>)
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
@@ -182,16 +185,17 @@
         go test -json 実行中...
       {:else}
         <Icon name="play" size={14} />
-        ライブ検証を実行
+        {GLOSSARY.rerunTests.label}
       {/if}
     </button>
+    <HelpTooltip text={GLOSSARY.rerunTests.help} label="テスト再実行の説明" align="right" />
   </div>
 </div>
 
 {#if loading && !report}
   <div class="card muted loading-row">
     <Icon name="loader" size={16} class="spin" />
-    Product Charter と品質保証チェーンを読み込み中...
+    {GLOSSARY.productCharter.label}と品質保証チェーンを読み込み中...
   </div>
 {:else if report}
   <!-- Layer 1: Compact Collapsible Product Charter -->
@@ -207,6 +211,7 @@
           <span class="badge {report.product.loaded ? 'neutral' : 'warn'}">
             {report.product.loaded ? report.product.source_file : 'product.md 未配置'}
           </span>
+          <HelpTooltip text={GLOSSARY.productCharter.help} label="プロダクト方針の説明" align="left" />
         </div>
         {#if report.product.purpose}
           <p class="purpose-text">{report.product.purpose}</p>
@@ -217,7 +222,7 @@
       <div class="charter-actions">
         <button class="btn ghost small" onclick={() => (charterExpanded = !charterExpanded)}>
           <Icon name={charterExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
-          {charterExpanded ? '憲章を閉じる' : '対象ユーザー・設計原則・非目標'}
+          {charterExpanded ? `${GLOSSARY.productCharter.label}を閉じる` : `${GLOSSARY.productCharter.label}（対象ユーザー・設計原則・非目標）`}
         </button>
         {#if report.product.repo_url}
           <a class="btn ghost small" href={report.product.repo_url} target="_blank" rel="noreferrer">
@@ -271,7 +276,7 @@
   <section class="kpi-strip">
     <div class="kpi-tile">
       <div class="kpi-head">
-        <span class="kpi-lbl">Assurance Score</span>
+        <span class="kpi-lbl">{GLOSSARY.assuranceScore.label} <HelpTooltip text={GLOSSARY.assuranceScore.help} label="品質保証スコアの説明" align="left" /></span>
         <Icon name="shield-check" size={15} class={report.summary.assurance_score >= 95 ? 'ico-ok' : 'ico-warn'} />
       </div>
       <div
@@ -287,13 +292,13 @@
         ></div>
       </div>
       <div class="kpi-sub">
-        REQ {report.summary.total_reqs} · SPEC {report.summary.total_specs} · ADR {report.summary.total_adrs}
+        要件 {report.summary.total_reqs} · 仕様 {report.summary.total_specs} · ADR {report.summary.total_adrs}
       </div>
     </div>
 
     <div class="kpi-tile">
       <div class="kpi-head">
-        <span class="kpi-lbl">EARS 構文準拠</span>
+        <span class="kpi-lbl">{GLOSSARY.ruleCompliance.label} <HelpTooltip text={GLOSSARY.ruleCompliance.help} label="記述ルール準拠の説明" /></span>
         <Icon
           name={report.summary.ears_valid_specs === report.summary.total_specs ? 'check-circle' : 'x-circle'}
           size={15}
@@ -314,7 +319,7 @@
 
     <div class="kpi-tile">
       <div class="kpi-head">
-        <span class="kpi-lbl">実装カバレッジ</span>
+        <span class="kpi-lbl">{GLOSSARY.implCoverage.label} <HelpTooltip text={GLOSSARY.implCoverage.help} label="実装カバレッジの説明" /></span>
         <Icon name="code" size={15} class="ico-muted" />
       </div>
       <div class="kpi-num">
@@ -331,7 +336,7 @@
 
     <div class="kpi-tile">
       <div class="kpi-head">
-        <span class="kpi-lbl">ライブテスト保証</span>
+        <span class="kpi-lbl">{GLOSSARY.testAssurance.label} <HelpTooltip text={GLOSSARY.testAssurance.help} label="テスト実測保証の説明" align="right" /></span>
         <Icon
           name={report.live_run_status === 'running' ? 'loader' : 'flask'}
           size={15}
@@ -366,7 +371,7 @@
   {#if report.orphan_keys.length > 0}
     <div class="orphan-alert">
       <Icon name="alert-triangle" size={15} />
-      <span><strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する SPEC が未登録です）</span>
+      <span><strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する仕様が未登録です）</span>
     </div>
   {/if}
 
@@ -455,7 +460,7 @@
                 {adr.key}
               </button>
             {/each}
-            <div class="req-progress" title="{rq.passed_specs}/{rq.total_specs} SPEC 合格">
+            <div class="req-progress" title="{rq.passed_specs}/{rq.total_specs} 件の仕様が合格">
               <div class="progress-track req-bar">
                 <div
                   class="progress-fill"
@@ -493,7 +498,7 @@
                   {/if}
                 </button>
                 <div class="spec-row-right">
-                  <span class="metric-chip" title="EARS 受け入れ条件数">
+                  <span class="metric-chip" title="受け入れ条件数">
                     <Icon name="file-code" size={13} class={sp.ears.valid ? 'ico-muted' : 'ico-ng'} />
                     {sp.ears.clauses.length}
                   </span>
@@ -513,7 +518,7 @@
                       #{sp.latest_pr_check.pr_number}
                     </span>
                   {/if}
-                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)} title="Specs & EARS で開く">
+                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)} title="仕様一覧で開く">
                     <Icon name="external-link" size={12} />
                     詳細
                   </button>

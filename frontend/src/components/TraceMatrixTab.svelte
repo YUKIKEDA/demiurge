@@ -1,11 +1,14 @@
 <script lang="ts">
   import { apiFetch, type GitHubRepo, type TraceMatrixRow, type VerificationDetails } from '../lib/api';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
     onNotify: (msg: string) => void;
+    onOpenSpec?: (key: string) => void;
   }
-  let { onNotify }: Props = $props();
+  let { onNotify, onOpenSpec }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
   let repos = $state<GitHubRepo[]>([]);
@@ -73,7 +76,8 @@
 <div class="header">
   <h2>
     <Icon name="git-branch" size={20} class="ico-muted" />
-    Traceability
+    {GLOSSARY.navMatrix.label}
+    <HelpTooltip text={GLOSSARY.navMatrix.help} label="関連マトリクスの説明" align="left" />
   </h2>
   <button class="btn secondary" onclick={loadMatrix}>
     <Icon name="refresh" size={14} />
@@ -105,7 +109,23 @@
           {@const v = r.latest_check?.verdict}
           <tr class="clickable" onclick={() => (selectedRow = r)}>
             <td><code>{r.req_key || '-'}</code></td>
-            <td><strong>{r.spec_key}</strong> {r.spec_title}</td>
+            <td>
+              {#if onOpenSpec}
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  style="padding:1px 4px; text-align:left;"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    onOpenSpec(r.spec_key);
+                  }}
+                >
+                  <strong>{r.spec_key}</strong> {r.spec_title}
+                </button>
+              {:else}
+                <strong>{r.spec_key}</strong> {r.spec_title}
+              {/if}
+            </td>
             <td>
               {#if r.pr_number}
                 <a class="pr-link" href={r.pr_url} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>

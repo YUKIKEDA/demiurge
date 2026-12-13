@@ -1,5 +1,7 @@
 <script lang="ts">
   import { apiFetch, type ConflictHint, type DraftOutput, type GrillQuestion, type Item, type TriageResponse } from '../lib/api';
+  import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -133,7 +135,8 @@
 <div class="header">
   <h2>
     <Icon name="sparkles" size={20} class="ico-warn" />
-    Intake &amp; AI Grill
+    {GLOSSARY.navIntake.label}
+    <HelpTooltip text={GLOSSARY.navIntake.help} label="仕様作成（AI対話）の説明" align="left" />
   </h2>
   <div class="stepper">
     <span class="step {currentStep >= 1 ? 'active' : ''}">
@@ -148,7 +151,7 @@
     <Icon name="chevron-right" size={14} class="ico-muted" />
     <span class="step {currentStep >= 3 ? 'active' : ''}">
       <span class="step-num">3</span>
-      EARS承認・採番
+      承認・採番
     </span>
   </div>
 </div>
@@ -191,7 +194,7 @@
   <div class="card">
     <h3 class="mt-0 section-h3">
       <Icon name="sparkles" size={15} class="ico-warn" />
-      AI Grill（ターン {turnCount}/3）
+      AI対話（ターン {turnCount}/3）
     </h3>
     <p>{summary}</p>
 
@@ -229,7 +232,7 @@
       <div class="row-actions">
         <button class="btn" disabled={loading} onclick={generateDraft}>
           <Icon name="file-code" size={14} />
-          EARS仕様ドラフトを生成
+          仕様ドラフトを生成
         </button>
       </div>
     {/if}
@@ -239,9 +242,9 @@
     <div class="card">
       <h3 class="mt-0 section-h3">
         <Icon name="check-circle" size={15} class="ico-ok" />
-        EARS仕様ドラフト確認・編集（一時ID）
+        仕様ドラフト確認・編集（一時ID）
       </h3>
-      <p class="muted mt-0">承認前にタイトルやEARS受け入れ条件を直接編集できます。承認するとトランザクションで正式キーを採番します。</p>
+      <p class="muted mt-0">承認前にタイトルや受け入れ条件を直接編集できます。承認するとトランザクションで正式キーを採番します。</p>
       {#each draft.items as item (item.temp_id)}
         <div class="q-block">
           <div class="draft-head">

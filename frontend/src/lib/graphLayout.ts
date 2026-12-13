@@ -119,7 +119,7 @@ export function buildAssuranceGraph(
     {
       layer: 'spec',
       label: '3. Specifications',
-      sublabel: 'EARS 外部仕様',
+      sublabel: '外部仕様',
       x: xSpec,
       w: COL_W.spec,
     },
@@ -227,7 +227,7 @@ export function buildAssuranceGraph(
           key: sp.spec.key,
           title: clip(sp.spec.title, 20),
           fullTitle: sp.spec.title,
-          subtitle: `EARS ${sp.ears.clauses.length}件${sp.spec.component ? ` · ${sp.spec.component}` : ''}`,
+          subtitle: `受け入れ条件 ${sp.ears.clauses.length}件${sp.spec.component ? ` · ${sp.spec.component}` : ''}`,
           status: specHealth,
           refKey: sp.spec.key,
         });
@@ -393,7 +393,7 @@ export function buildAssuranceGraph(
     w: COL_W.product,
     h: productH,
     key: report.product.name || 'Product',
-    title: clip(report.product.purpose || report.product.tagline || 'Product Charter', 34),
+    title: clip(report.product.purpose || report.product.tagline || 'プロダクト方針', 34),
     fullTitle: report.product.purpose || report.product.tagline || report.product.name,
     subtitle: `Score ${report.summary.assurance_score.toFixed(0)}% · ${report.summary.total_reqs} REQ · ${report.summary.total_specs} SPEC`,
     status: prodHealth,

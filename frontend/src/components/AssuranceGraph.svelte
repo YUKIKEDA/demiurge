@@ -1,5 +1,7 @@
 <script lang="ts">
+  // @relation(SPEC-013)
   import { untrack } from 'svelte';
+  import { GLOSSARY } from '../lib/glossary';
   import type { AssuranceReport, CodeEvidence, ReqAssurance, SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import {
@@ -177,14 +179,21 @@
     }
   });
 
-  // Exit maximized mode on Escape anywhere in window
+  // Exit maximized mode or clear node selection on Escape anywhere in window
   $effect(() => {
-    if (!isMaximized) return;
+    if (!isMaximized && !selectedId) return;
     const onWinKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (isMaximized) {
         e.preventDefault();
         isMaximized = false;
         window.requestAnimationFrame(() => fitToView());
+      } else if (selectedId) {
+        e.preventDefault();
+        selectedId = null;
+        inspectorCollapsed = false;
       }
     };
     window.addEventListener('keydown', onWinKeyDown);
@@ -257,6 +266,20 @@
     pointerActive = false;
     activePointerId = null;
     dragging = false;
+  }
+
+  function onViewportClick(e: MouseEvent) {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    if ((e.target as HTMLElement | null)?.closest('.g-node, .graph-controls, .inspector, .inspector-resizer')) {
+      return;
+    }
+    if (selectedId !== null) {
+      selectedId = null;
+      inspectorCollapsed = false;
+    }
   }
 
   function onNodeClick(node: GraphNode) {
@@ -502,6 +525,7 @@
       onpointermove={onPointerMove}
       onpointerup={endDrag}
       onpointercancel={endDrag}
+      onclick={onViewportClick}
       onkeydown={onViewportKeyDown}
     >
       <div
@@ -615,19 +639,7 @@
           >
             <Icon name="panel-right-open" size={14} />
           </button>
-          <span class="collapsed-key" title={selectedNode.key}>{selectedNode.key}</span>
-          <button
-            type="button"
-            class="btn ghost small"
-            onclick={() => {
-              selectedId = null;
-              inspectorCollapsed = false;
-            }}
-            title="閉じる"
-            aria-label="インスペクタを閉じる"
-          >
-            <Icon name="x" size={13} />
-          </button>
+          <span class="collapsed-key" title="{selectedNode.key}（Escまたは背景クリックで選択解除）">{selectedNode.key}</span>
         </aside>
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -658,12 +670,13 @@
               <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
               <strong>{selectedNode.key}</strong>
             </div>
-            <div class="row-actions" style="margin-top:0;">
+            <div class="row-actions inspector-header-actions" style="margin-top:0;">
               <button
                 type="button"
                 class="btn ghost small"
                 onclick={() => focusNode(selectedNode!)}
-                title="このノードを中央に表示"
+                title="中央フォーカス（選択解除は Esc・同ノード再クリック・背景クリック）"
+                aria-label="中央フォーカス"
               >
                 <Icon name="target" size={12} />
               </button>
@@ -675,17 +688,6 @@
                 aria-label="インスペクタを折りたたむ"
               >
                 <Icon name="panel-right-close" size={13} />
-              </button>
-              <button
-                type="button"
-                class="btn ghost small"
-                onclick={() => {
-                  selectedId = null;
-                  inspectorCollapsed = false;
-                }}
-                title="閉じる"
-              >
-                <Icon name="x" size={13} />
               </button>
             </div>
           </div>
@@ -699,7 +701,7 @@
               <div class="insp-actions">
                 <button type="button" class="btn secondary small" onclick={() => onOpenSpec(selectedNode!.refKey!)}>
                   <Icon name="external-link" size={12} />
-                  Specs &amp; EARS で開く
+                  {GLOSSARY.navSpecs.label}で開く
                 </button>
               </div>
             {/if}
