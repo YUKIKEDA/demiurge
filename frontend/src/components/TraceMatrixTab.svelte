@@ -1,9 +1,18 @@
 <script lang="ts">
   // @relation(SPEC-015)
   // @relation(SPEC-017)
-  import { apiFetch, type TraceMatrixRow } from '../lib/api';
-  import { featureLabel } from '../lib/features';
+  import { apiFetch, type AssuranceReport, type SpecAssurance, type TraceMatrixRow } from '../lib/api';
+  import {
+    ciStatusJa,
+    featureLabel,
+    structuralStatusJa,
+    verdictClass,
+    verdictIcon,
+    verdictJa,
+  } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import EvidencePanel from './EvidencePanel.svelte';
+  import SpecMetaStrip from './SpecMetaStrip.svelte';
   import {
     INITIAL_MATRIX_FILTER,
     extractFeatureOptions,
@@ -29,6 +38,7 @@
   let { onNotify, onOpenSpec, githubConfigured = false, onOpenGitHubSetup }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
+  let specAssuranceMap = $state<Record<string, SpecAssurance>>({});
   let selectedRow = $state<TraceMatrixRow | null>(null);
 
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
@@ -104,7 +114,24 @@
 
   export async function loadMatrix() {
     try {
-      rows = await apiFetch<TraceMatrixRow[]>('/api/matrix');
+      const [matrixData, assuranceData] = await Promise.all([
+        apiFetch<TraceMatrixRow[]>('/api/matrix'),
+        apiFetch<AssuranceReport>('/api/assurance').catch(() => null),
+      ]);
+      rows = matrixData;
+      if (assuranceData) {
+        const nextMap: Record<string, SpecAssurance> = {};
+        for (const st of assuranceData.stories || []) {
+          for (const rq of st.requirements || []) {
+            for (const sp of rq.specs || []) nextMap[sp.spec.key] = sp;
+          }
+        }
+        for (const rq of assuranceData.direct_requirements || []) {
+          for (const sp of rq.specs || []) nextMap[sp.spec.key] = sp;
+        }
+        for (const sp of assuranceData.unlinked_specs || []) nextMap[sp.spec.key] = sp;
+        specAssuranceMap = nextMap;
+      }
     } catch (e) {
       onNotify('マトリクス取得失敗: ' + (e as Error).message);
     }
@@ -145,58 +172,7 @@
   let drawerDetails = $derived(selectedRow ? parseMatrixDetails(selectedRow) : {});
   let drawerVerdict = $derived(selectedRow ? resolveRowVerdict(selectedRow) : 'unverified');
   let drawerCI = $derived(selectedRow ? resolveRowCIStatus(selectedRow) : 'unknown');
-
-  function verdictJa(v?: string): string {
-    switch (v) {
-      case 'consistent':
-        return '整合済';
-      case 'inconsistent':
-        return '不整合';
-      case 'warning':
-        return '要確認';
-      default:
-        return '未検証';
-    }
-  }
-
-  function verdictClass(v?: string): string {
-    switch (v) {
-      case 'consistent':
-        return 'ok';
-      case 'inconsistent':
-        return 'ng';
-      case 'warning':
-        return 'warn';
-      default:
-        return 'neutral';
-    }
-  }
-
-  function verdictIcon(v?: string): 'check-circle' | 'x-circle' | 'alert-triangle' | 'circle-dot' {
-    switch (v) {
-      case 'consistent':
-        return 'check-circle';
-      case 'inconsistent':
-        return 'x-circle';
-      case 'warning':
-        return 'alert-triangle';
-      default:
-        return 'circle-dot';
-    }
-  }
-
-  function ciLabel(ci: string): string {
-    switch (ci) {
-      case 'success':
-        return 'PASS';
-      case 'failure':
-        return 'FAIL';
-      case 'pending':
-        return 'Pending';
-      default:
-        return '未実行';
-    }
-  }
+  let drawerAssurance = $derived(selectedRow ? specAssuranceMap[selectedRow.spec_key] || null : null);
 
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && selectedRow) {
@@ -252,12 +228,12 @@
       <option value="inconsistent">不整合</option>
       <option value="unverified">未検証</option>
     </select>
-    <select bind:value={ciFilter} aria-label="テスト・CIステータスフィルタ">
-      <option value="">すべてのテスト/CI</option>
+    <select bind:value={ciFilter} aria-label="テスト検証ステータスフィルタ">
+      <option value="">すべてのテスト検証</option>
       <option value="success">PASS</option>
       <option value="failure">FAIL</option>
-      <option value="pending">Pending</option>
-      <option value="unknown">未実行 / 不明</option>
+      <option value="pending">実行中</option>
+      <option value="unknown">未実行</option>
     </select>
     <select bind:value={prFilter} aria-label="PR有無フィルタ">
       <option value="">PR: すべて</option>
@@ -335,19 +311,19 @@
             <span class="col-resizer" class:active={resizingCol === 'pr'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('pr', e)}></span>
           </th>
           <th class="resizable-th">
-            ① 構造 (@relation)
+            {GLOSSARY.stageStructural.label}
             <span class="col-resizer" class:active={resizingCol === 'structural'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('structural', e)}></span>
           </th>
           <th class="resizable-th">
-            ② 振る舞い (テスト/CI)
+            {GLOSSARY.stageBehavioral.label}
             <span class="col-resizer" class:active={resizingCol === 'behavioral'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('behavioral', e)}></span>
           </th>
           <th class="resizable-th">
-            ③ 意味 (AI照合)
+            {GLOSSARY.stageSemantic.label}
             <span class="col-resizer" class:active={resizingCol === 'semantic'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('semantic', e)}></span>
           </th>
           <th class="resizable-th">
-            総合
+            {GLOSSARY.overallVerdict.label}
             <span class="col-resizer" class:active={resizingCol === 'overall'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('overall', e)}></span>
           </th>
         </tr>
@@ -391,28 +367,28 @@
                     #{r.pr_number}
                   </a>
                 {:else}
-                  <span class="muted">local</span>
+                  <span class="muted">ローカル</span>
                 {/if}
               </td>
               <td>
                 {#if det.structural}
                   <span class="status-cell {det.structural.status === 'ok' ? 'ico-ok' : 'ico-warn'}">
                     <Icon name={det.structural.status === 'ok' ? 'check-circle' : 'alert-triangle'} size={14} />
-                    {det.structural.status === 'ok' ? 'OK' : '警告'}
+                    {structuralStatusJa(det.structural.status)}
                   </span>
                 {:else}
-                  <span class="muted">未検証</span>
+                  <span class="muted">未実行</span>
                 {/if}
               </td>
               <td>
                 {#if ci === 'success'}
-                  <span class="status-cell ico-ok"><Icon name="check-circle" size={14} /> PASS</span>
+                  <span class="status-cell ico-ok"><Icon name="check-circle" size={14} /> {ciStatusJa(ci)}</span>
                 {:else if ci === 'failure'}
-                  <span class="status-cell ico-ng"><Icon name="x-circle" size={14} /> FAIL</span>
+                  <span class="status-cell ico-ng"><Icon name="x-circle" size={14} /> {ciStatusJa(ci)}</span>
                 {:else if ci === 'pending'}
-                  <span class="status-cell ico-warn"><Icon name="clock" size={14} /> Pending</span>
+                  <span class="status-cell ico-warn"><Icon name="clock" size={14} /> {ciStatusJa(ci)}</span>
                 {:else}
-                  <span class="muted">-</span>
+                  <span class="muted">未実行</span>
                 {/if}
               </td>
               <td>
@@ -421,16 +397,13 @@
                     {verdictJa(sem.verdict)}
                   </span>
                 {:else}
-                  <span class="muted">-</span>
+                  <span class="muted">未実行</span>
                 {/if}
               </td>
               <td>
-                <span class="badge {v === 'consistent' ? 'ok' : v === 'inconsistent' ? 'ng' : v === 'warning' ? 'warn' : 'neutral'}">
-                  <Icon
-                    name={v === 'consistent' ? 'check-circle' : v === 'inconsistent' ? 'x-circle' : v === 'warning' ? 'alert-triangle' : 'circle-dot'}
-                    size={12}
-                  />
-                  {v === 'consistent' ? '整合済' : v === 'inconsistent' ? '不整合' : v === 'warning' ? '要確認' : '未検証'}
+                <span class="badge {verdictClass(v)}">
+                  <Icon name={verdictIcon(v)} size={12} />
+                  {verdictJa(v)}
                 </span>
               </td>
             </tr>
@@ -488,20 +461,20 @@
                 #{r.pr_number}
               </a>
             {:else}
-              <span class="muted">local</span>
+              <span class="muted">ローカル</span>
             {/if}
           </div>
           <div class="mc-item">
-            <span class="mc-lbl">① 構造</span>
-            <span>{det.structural ? (det.structural.status === 'ok' ? 'OK' : '警告') : '未検証'}</span>
+            <span class="mc-lbl">{GLOSSARY.stageStructural.label}</span>
+            <span>{structuralStatusJa(det.structural?.status)}</span>
           </div>
           <div class="mc-item">
-            <span class="mc-lbl">② テスト/CI</span>
-            <span>{ci === 'success' ? 'PASS' : ci === 'failure' ? 'FAIL' : ci === 'pending' ? 'Pending' : '-'}</span>
+            <span class="mc-lbl">{GLOSSARY.stageBehavioral.label}</span>
+            <span>{ciStatusJa(ci)}</span>
           </div>
           <div class="mc-item">
-            <span class="mc-lbl">③ AI照合</span>
-            <span>{sem ? verdictJa(sem.verdict) : '-'}</span>
+            <span class="mc-lbl">{GLOSSARY.stageSemantic.label}</span>
+            <span>{sem ? verdictJa(sem.verdict) : '未実行'}</span>
           </div>
         </div>
         {#if onOpenSpec}
@@ -529,6 +502,10 @@
 {#if selectedRow}
   {@const implFiles = drawerDetails.structural?.impl_files || []}
   {@const testFiles = drawerDetails.structural?.test_files || []}
+  {@const implList = drawerAssurance?.implementations || []}
+  {@const testList = drawerAssurance?.tests || []}
+  {@const implTotal = implList.length > 0 ? implList.length : implFiles.length}
+  {@const testTotal = testList.length > 0 ? testList.length : testFiles.length}
   <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
   <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer">
     <div class="drawer-header">
@@ -566,61 +543,46 @@
       <!-- Hero summary card -->
       <section class="drawer-hero">
         <div class="drawer-spec-title">{selectedRow.spec_title}</div>
-        <div class="drawer-meta-strip">
-          <span class="meta-pill">
-            <span class="meta-pill-lbl">機能領域</span>
-            <strong data-testid="drawer-feature-label">{featureLabel(selectedRow.component)}</strong>
-          </span>
-          {#if selectedRow.req_key}
-            <span class="meta-pill">
-              <span class="meta-pill-lbl">要件</span>
-              <code>{selectedRow.req_key}</code>
-            </span>
-          {/if}
-          {#if selectedRow.pr_number}
-            <a class="meta-pill meta-pill-link" href={selectedRow.pr_url} target="_blank" rel="noreferrer">
-              <Icon name="git-pull-request" size={12} />
-              PR #{selectedRow.pr_number}
-            </a>
-          {:else}
-            <span class="meta-pill">
-              <span class="meta-pill-lbl">実行環境</span>
-              <strong>ローカル検証</strong>
-            </span>
-          {/if}
-          {#if selectedRow.latest_check?.checked_sha && selectedRow.latest_check.checked_sha !== 'local'}
-            <span class="meta-pill">
-              <span class="meta-pill-lbl">コミット</span>
-              <code>{selectedRow.latest_check.checked_sha.slice(0, 8)}</code>
-            </span>
-          {/if}
+        <div data-testid="drawer-feature-label">
+          <SpecMetaStrip
+            itemType="spec"
+            status={drawerAssurance?.spec.status}
+            component={selectedRow.component}
+            reqKey={selectedRow.req_key}
+            verdict={drawerVerdict}
+            prNumber={selectedRow.pr_number}
+            prUrl={selectedRow.pr_url}
+            checkedSha={selectedRow.latest_check?.checked_sha}
+            showExecutionEnv={true}
+            onSelectReq={onOpenSpec ? (k) => { selectedRow = null; onOpenSpec(k); } : undefined}
+          />
         </div>
 
         <!-- 3-stage KPI strip -->
         <div class="drawer-kpi-row">
           <div class="drawer-kpi">
-            <span class="drawer-kpi-lbl">① 構造検証</span>
+            <span class="drawer-kpi-lbl">{GLOSSARY.stageStructural.label}</span>
             <div class="drawer-kpi-val {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'ico-ok' : 'ico-warn') : 'muted'}">
               <Icon name={drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'check-circle' : 'alert-triangle') : 'circle-dot'} size={14} />
-              {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'OK' : '警告') : '未検証'}
+              {structuralStatusJa(drawerDetails.structural?.status)}
             </div>
-            <span class="drawer-kpi-sub">実装 {implFiles.length}件・テスト {testFiles.length}件</span>
+            <span class="drawer-kpi-sub">{GLOSSARY.implEvidence.label} {implTotal}件</span>
           </div>
           <div class="drawer-kpi">
-            <span class="drawer-kpi-lbl">② 振る舞い</span>
+            <span class="drawer-kpi-lbl">{GLOSSARY.stageBehavioral.label}</span>
             <div class="drawer-kpi-val {drawerCI === 'success' ? 'ico-ok' : drawerCI === 'failure' ? 'ico-ng' : drawerCI === 'pending' ? 'ico-warn' : 'muted'}">
               <Icon name={drawerCI === 'success' ? 'check-circle' : drawerCI === 'failure' ? 'x-circle' : drawerCI === 'pending' ? 'clock' : 'circle-dot'} size={14} />
-              {ciLabel(drawerCI)}
+              {ciStatusJa(drawerCI)}
             </div>
-            <span class="drawer-kpi-sub">{selectedRow.pr_number ? 'GitHub CI' : 'ローカルテスト'}</span>
+            <span class="drawer-kpi-sub">{GLOSSARY.testEvidence.label} {testTotal}件</span>
           </div>
           <div class="drawer-kpi">
-            <span class="drawer-kpi-lbl">③ AI 照合</span>
+            <span class="drawer-kpi-lbl">{GLOSSARY.stageSemantic.label}</span>
             <div class="drawer-kpi-val {drawerDetails.semantic ? (drawerDetails.semantic.verdict === 'consistent' ? 'ico-ok' : drawerDetails.semantic.verdict === 'inconsistent' ? 'ico-ng' : 'ico-warn') : 'muted'}">
               <Icon name={drawerDetails.semantic ? verdictIcon(drawerDetails.semantic.verdict) : 'circle-dot'} size={14} />
               {drawerDetails.semantic ? verdictJa(drawerDetails.semantic.verdict) : '未実行'}
             </div>
-            <span class="drawer-kpi-sub">{drawerDetails.semantic ? `${drawerDetails.semantic.ac_checks?.length || 0}件のACを照合` : 'PR/AI検証時に実行'}</span>
+            <span class="drawer-kpi-sub">{drawerDetails.semantic ? `${drawerDetails.semantic.ac_checks?.length || 0}件の受け入れ条件を照合` : 'PR/AI検証時に実行'}</span>
           </div>
         </div>
       </section>
@@ -638,57 +600,23 @@
           <div class="stage-head">
             <div class="stage-title">
               <Icon name="code" size={15} class="ico-muted" />
-              <span>① 構造検証（@relation / EARS）</span>
+              <span>{GLOSSARY.stageStructural.label}</span>
+              <HelpTooltip text={GLOSSARY.stageStructural.help} label="構造検証の説明" align="left" />
             </div>
-            {#if drawerDetails.structural}
-              <span class="badge {drawerDetails.structural.status === 'ok' ? 'ok' : 'warn'}">
-                {drawerDetails.structural.status === 'ok' ? 'OK' : '警告'}
-              </span>
-            {:else}
-              <span class="badge neutral">未検証</span>
-            {/if}
+            <span class="badge {drawerDetails.structural ? (drawerDetails.structural.status === 'ok' ? 'ok' : 'warn') : 'neutral'}">
+              {structuralStatusJa(drawerDetails.structural?.status)}
+            </span>
           </div>
 
           {#if drawerDetails.structural}
             <div class="stage-summary">{drawerDetails.structural.summary}</div>
-
-            <div class="evidence-group">
-              <div class="evidence-group-head">
-                <span>実装ファイル</span>
-                <span class="evidence-count">{implFiles.length}件</span>
-              </div>
-              {#if implFiles.length === 0}
-                <div class="stage-empty-inline">紐づく実装ファイルが見つかりません</div>
-              {:else}
-                <ul class="file-list">
-                  {#each implFiles as file (file)}
-                    <li class="file-row" data-testid="drawer-file-row">
-                      <Icon name="file-code" size={13} class="file-row-ico" />
-                      <code class="file-path">{file}</code>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            </div>
-
-            <div class="evidence-group">
-              <div class="evidence-group-head">
-                <span>テストファイル</span>
-                <span class="evidence-count">{testFiles.length}件</span>
-              </div>
-              {#if testFiles.length === 0}
-                <div class="stage-empty-inline">紐づくテストファイルが見つかりません</div>
-              {:else}
-                <ul class="file-list">
-                  {#each testFiles as file (file)}
-                    <li class="file-row" data-testid="drawer-file-row">
-                      <Icon name="flask" size={13} class="file-row-ico file-row-ico-test" />
-                      <code class="file-path">{file}</code>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            </div>
+            <EvidencePanel
+              mode="impl"
+              layout="stack"
+              implementations={implList}
+              tests={[]}
+              fallbackImplFiles={implFiles}
+            />
           {:else}
             <div class="stage-empty">構造検証データがありません。</div>
           {/if}
@@ -702,16 +630,26 @@
           <div class="stage-head">
             <div class="stage-title">
               <Icon name="flask" size={15} class="ico-muted" />
-              <span>② 振る舞い検証（テスト / CI）</span>
+              <span>{GLOSSARY.stageBehavioral.label}</span>
+              <HelpTooltip text={GLOSSARY.stageBehavioral.help} label="テスト検証の説明" align="left" />
             </div>
             <span class="badge {drawerCI === 'success' ? 'ok' : drawerCI === 'failure' ? 'ng' : drawerCI === 'pending' ? 'warn' : 'neutral'}">
-              {ciLabel(drawerCI)}
+              {ciStatusJa(drawerCI)}
             </span>
           </div>
 
-          {#if drawerDetails.behavioral}
-            <div class="stage-summary">{drawerDetails.behavioral.summary}</div>
-            {#if drawerDetails.behavioral.checks?.length}
+          {#if drawerDetails.behavioral || testTotal > 0}
+            {#if drawerDetails.behavioral?.summary}
+              <div class="stage-summary">{drawerDetails.behavioral.summary}</div>
+            {/if}
+            <EvidencePanel
+              mode="test"
+              layout="stack"
+              implementations={[]}
+              tests={testList}
+              fallbackTestFiles={testFiles}
+            />
+            {#if drawerDetails.behavioral?.checks?.length}
               <ul class="check-run-list">
                 {#each drawerDetails.behavioral.checks as c (c.name)}
                   {@const st = (c.conclusion || c.status || '').toLowerCase()}
@@ -725,14 +663,14 @@
                       {c.name}
                     </span>
                     <span class="badge {st === 'success' || st === 'pass' ? 'ok' : st === 'failure' || st === 'fail' ? 'ng' : 'warn'}">
-                      {c.conclusion || c.status}
+                      {ciStatusJa(st)}
                     </span>
                   </li>
                 {/each}
               </ul>
             {/if}
           {:else}
-            <div class="stage-empty">テストまたは CI の実行結果がありません。</div>
+            <div class="stage-empty">テスト保証または CI の実行結果がありません。</div>
           {/if}
         </section>
 
@@ -744,7 +682,8 @@
           <div class="stage-head">
             <div class="stage-title">
               <Icon name="sparkles" size={15} class="ico-muted" />
-              <span>③ 意味的検証（AI エビデンス照合）</span>
+              <span>{GLOSSARY.stageSemantic.label}</span>
+              <HelpTooltip text={GLOSSARY.stageSemantic.help} label="AI照合の説明" align="left" />
             </div>
             <span class="badge {drawerDetails.semantic ? verdictClass(drawerDetails.semantic.verdict) : 'neutral'}">
               {drawerDetails.semantic ? verdictJa(drawerDetails.semantic.verdict) : '未実行'}

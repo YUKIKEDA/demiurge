@@ -2,14 +2,14 @@
 // @relation(SPEC-020)
 
 /**
- * Single Source of Truth for Demiurge's "機能領域" (Feature Area) taxonomy.
+ * Single Source of Truth for Demiurge's "機能領域" (Feature Area), item types,
+ * lifecycle statuses, and verification verdicts across all screens.
  *
  * Information Architecture Rule:
  * - REQ / SPEC / ADR each own 1 Feature Area (stored in `component`).
  * - User Story (STORY) represents cross-cutting user value (many-to-many) and
  *   automatically aggregates the Feature Areas of its child REQs / SPECs.
- * - All 5 screens (Quality Dashboard, Spec List, Trace Matrix, Create Wizard,
- *   Coverage Analysis) MUST use `featureLabel()` and the unified term "機能領域".
+ * - All screens MUST use these canonical helpers rather than ad-hoc inline labels.
  */
 export interface FeatureCatalogEntry {
   id: string;
@@ -52,6 +52,15 @@ export const ITEM_TYPE_JA: Record<string, string> = {
   task: 'タスク (TASK)',
 };
 
+export const LAYER_LABEL_JA: Record<string, string> = {
+  product: 'プロダクト方針',
+  story: 'ユーザーストーリー',
+  req: '要件',
+  spec: '仕様',
+  impl: '実装証跡',
+  test: 'テスト保証',
+};
+
 export const STATUS_JA: Record<string, string> = {
   draft: '下書き',
   approved: '承認済',
@@ -65,7 +74,91 @@ export function itemTypeJa(t?: string): string {
   return ITEM_TYPE_JA[t] ?? t;
 }
 
+export function layerLabelJa(layer?: string): string {
+  if (!layer) return '-';
+  return LAYER_LABEL_JA[layer] ?? layer;
+}
+
 export function statusJa(s?: string): string {
   if (!s) return '-';
   return STATUS_JA[s] ?? s;
+}
+
+/** Canonical overall consistency verdict label used across Matrix, Drawer, Stats, and Specs. */
+export function verdictJa(v?: string): string {
+  switch (v) {
+    case 'consistent':
+    case 'verified':
+      return '整合済';
+    case 'inconsistent':
+    case 'failed':
+      return '不整合';
+    case 'warning':
+      return '要確認';
+    case 'static_ok':
+      return '静的OK';
+    default:
+      return '未検証';
+  }
+}
+
+export function verdictClass(v?: string): 'ok' | 'ng' | 'warn' | 'neutral' {
+  switch (v) {
+    case 'consistent':
+    case 'verified':
+      return 'ok';
+    case 'inconsistent':
+    case 'failed':
+      return 'ng';
+    case 'warning':
+      return 'warn';
+    default:
+      return 'neutral';
+  }
+}
+
+export function verdictIcon(v?: string): 'check-circle' | 'x-circle' | 'alert-triangle' | 'circle-dot' {
+  switch (v) {
+    case 'consistent':
+    case 'verified':
+      return 'check-circle';
+    case 'inconsistent':
+    case 'failed':
+      return 'x-circle';
+    case 'warning':
+      return 'alert-triangle';
+    default:
+      return 'circle-dot';
+  }
+}
+
+/** Canonical stage result label for ① 構造検証. */
+export function structuralStatusJa(status?: string): string {
+  switch (status) {
+    case 'ok':
+      return 'PASS';
+    case 'warning':
+      return '要確認';
+    case 'error':
+    case 'fail':
+      return 'FAIL';
+    default:
+      return '未実行';
+  }
+}
+
+/** Canonical stage result label for ② テスト検証. */
+export function ciStatusJa(ci?: string): string {
+  switch (ci) {
+    case 'success':
+    case 'pass':
+      return 'PASS';
+    case 'failure':
+    case 'fail':
+      return 'FAIL';
+    case 'pending':
+      return '実行中';
+    default:
+      return '未実行';
+  }
 }

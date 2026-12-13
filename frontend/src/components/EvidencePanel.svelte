@@ -1,14 +1,28 @@
 <script lang="ts">
+  // @relation(SPEC-011)
+  // @relation(SPEC-020)
   import type { CodeEvidence } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
+  import { GLOSSARY } from '../lib/glossary';
   import Icon from './Icon.svelte';
 
   interface Props {
     implementations: CodeEvidence[];
     tests: CodeEvidence[];
+    mode?: 'both' | 'impl' | 'test';
+    layout?: 'grid' | 'stack';
+    fallbackImplFiles?: string[];
+    fallbackTestFiles?: string[];
   }
 
-  let { implementations, tests }: Props = $props();
+  let {
+    implementations,
+    tests,
+    mode = 'both',
+    layout = 'grid',
+    fallbackImplFiles = [],
+    fallbackTestFiles = [],
+  }: Props = $props();
 
   let expandedKeys = $state<Record<string, boolean>>({});
 
@@ -22,117 +36,154 @@
       return { num, text, highlight: num === ev.line };
     });
   }
+
+  let showImpl = $derived(mode === 'both' || mode === 'impl');
+  let showTest = $derived(mode === 'both' || mode === 'test');
+  let implCount = $derived(implementations.length > 0 ? implementations.length : fallbackImplFiles.length);
+  let testCount = $derived(tests.length > 0 ? tests.length : fallbackTestFiles.length);
 </script>
 
-<div class="evidence-grid">
-  <div class="ev-column">
-    <div class="ev-col-head">
-      <span class="ev-col-title">
-        <Icon name="code" size={14} class="ico-muted" />
-        実装証跡
-      </span>
-      <span class="ev-count">{implementations.length}件</span>
-    </div>
-    {#if implementations.length === 0}
-      <div class="ev-empty">
-        <Icon name="alert-triangle" size={13} />
-        実装コード内に <code>@relation</code> が見つかりません。
+<div class="evidence-grid" class:stack={layout === 'stack' || mode !== 'both'}>
+  {#if showImpl}
+    <div class="ev-column" data-testid="evidence-impl-panel">
+      <div class="ev-col-head">
+        <span class="ev-col-title">
+          <Icon name="code" size={14} class="ico-muted" />
+          {GLOSSARY.implEvidence.label}
+        </span>
+        <span class="ev-count">{implCount}件</span>
       </div>
-    {:else}
-      <div class="ev-list">
-        {#each implementations as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
-          {@const key = `impl-${ev.file}-${ev.line}-${idx}`}
-          <div class="ev-item">
-            <div class="ev-item-top">
-              <div class="ev-meta">
-                <code class="ev-symbol">{ev.symbol}</code>
-                <span class="ev-loc">{ev.file}:{ev.line}</span>
-              </div>
-              <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-                <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
-                {expandedKeys[key] ? '閉じる' : '抜粋'}
-              </button>
-            </div>
-            {#if expandedKeys[key]}
-              <div class="snippet-box">
-                {#each formatNumberedLines(ev) as ln (ln.num)}
-                  <div class="code-line" class:hl={ln.highlight}>
-                    <span class="ln-no">{ln.num}</span>
-                    <span class="ln-txt">{ln.text}</span>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </div>
-
-  <div class="ev-column">
-    <div class="ev-col-head">
-      <span class="ev-col-title">
-        <Icon name="flask" size={14} class="ico-muted" />
-        テスト保証
-      </span>
-      <span class="ev-count">{tests.length}件</span>
-    </div>
-    {#if tests.length === 0}
-      <div class="ev-empty">
-        <Icon name="alert-triangle" size={13} />
-        テストコード内に <code>@relation</code> が見つかりません。
-      </div>
-    {:else}
-      <div class="ev-list">
-        {#each tests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
-          {@const key = `test-${ev.file}-${ev.line}-${idx}`}
-          <div class="ev-item">
-            <div class="ev-item-top">
-              <div class="ev-meta">
-                <div class="ev-test-row">
-                  {#if ev.status === 'pass'}
-                    <Icon name="check-circle" size={14} class="ico-ok" />
-                  {:else if ev.status === 'fail'}
-                    <Icon name="x-circle" size={14} class="ico-ng" />
-                  {:else}
-                    <Icon name="clock" size={14} class="ico-muted" />
-                  {/if}
+      {#if implementations.length > 0}
+        <div class="ev-list">
+          {#each implementations as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
+            {@const key = `impl-${ev.file}-${ev.line}-${idx}`}
+            <div class="ev-item" data-testid="evidence-impl-row">
+              <div class="ev-item-top">
+                <div class="ev-meta">
                   <code class="ev-symbol">{ev.symbol}</code>
-                  {#if ev.status === 'pass'}
-                    <span class="dur-tag ico-ok">{formatDurationMS(ev.duration_ms)}</span>
-                  {:else if ev.status === 'fail'}
-                    <span class="badge ng">FAIL {formatDurationMS(ev.duration_ms)}</span>
-                  {:else if ev.status === 'skip'}
-                    <span class="badge neutral">SKIP</span>
-                  {:else}
-                    <span class="dur-tag ico-muted">未実行</span>
-                  {/if}
+                  <span class="ev-loc">{ev.file}:{ev.line}</span>
                 </div>
-                <span class="ev-loc">{ev.file}:{ev.line}</span>
+                {#if ev.snippet}
+                  <button type="button" class="btn ghost small" onclick={() => toggleSnippet(key)}>
+                    <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
+                    {expandedKeys[key] ? '閉じる' : '抜粋'}
+                  </button>
+                {/if}
               </div>
-              <button class="btn ghost small" onclick={() => toggleSnippet(key)}>
-                <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
-                {expandedKeys[key] ? '閉じる' : '抜粋'}
-              </button>
-            </div>
-            {#if expandedKeys[key]}
-              <div class="snippet-box">
-                {#each formatNumberedLines(ev) as ln (ln.num)}
-                  <div class="code-line" class:hl={ln.highlight}>
-                    <span class="ln-no">{ln.num}</span>
-                    <span class="ln-txt">{ln.text}</span>
-                  </div>
-                {/each}
-              </div>
-              {#if ev.output}
-                <pre class="test-out">{ev.output}</pre>
+              {#if expandedKeys[key] && ev.snippet}
+                <div class="snippet-box">
+                  {#each formatNumberedLines(ev) as ln (ln.num)}
+                    <div class="code-line" class:hl={ln.highlight}>
+                      <span class="ln-no">{ln.num}</span>
+                      <span class="ln-txt">{ln.text}</span>
+                    </div>
+                  {/each}
+                </div>
               {/if}
-            {/if}
-          </div>
-        {/each}
+            </div>
+          {/each}
+        </div>
+      {:else if fallbackImplFiles.length > 0}
+        <div class="ev-list">
+          {#each fallbackImplFiles as file (file)}
+            <div class="ev-item" data-testid="evidence-impl-row">
+              <div class="ev-item-top">
+                <div class="ev-meta">
+                  <code class="ev-symbol">{file}</code>
+                </div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="ev-empty">
+          <Icon name="alert-triangle" size={13} />
+          実装コード内に <code>@relation</code> が見つかりません。
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if showTest}
+    <div class="ev-column" data-testid="evidence-test-panel">
+      <div class="ev-col-head">
+        <span class="ev-col-title">
+          <Icon name="flask" size={14} class="ico-muted" />
+          {GLOSSARY.testEvidence.label}
+        </span>
+        <span class="ev-count">{testCount}件</span>
       </div>
-    {/if}
-  </div>
+      {#if tests.length > 0}
+        <div class="ev-list">
+          {#each tests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
+            {@const key = `test-${ev.file}-${ev.line}-${idx}`}
+            <div class="ev-item" data-testid="evidence-test-row">
+              <div class="ev-item-top">
+                <div class="ev-meta">
+                  <div class="ev-test-row">
+                    {#if ev.status === 'pass'}
+                      <Icon name="check-circle" size={14} class="ico-ok" />
+                    {:else if ev.status === 'fail'}
+                      <Icon name="x-circle" size={14} class="ico-ng" />
+                    {:else}
+                      <Icon name="clock" size={14} class="ico-muted" />
+                    {/if}
+                    <code class="ev-symbol">{ev.symbol}</code>
+                    {#if ev.status === 'pass'}
+                      <span class="dur-tag ico-ok">{formatDurationMS(ev.duration_ms)}</span>
+                    {:else if ev.status === 'fail'}
+                      <span class="badge ng">FAIL {formatDurationMS(ev.duration_ms)}</span>
+                    {:else if ev.status === 'skip'}
+                      <span class="badge neutral">SKIP</span>
+                    {:else}
+                      <span class="dur-tag ico-muted">未実行</span>
+                    {/if}
+                  </div>
+                  <span class="ev-loc">{ev.file}:{ev.line}</span>
+                </div>
+                {#if ev.snippet}
+                  <button type="button" class="btn ghost small" onclick={() => toggleSnippet(key)}>
+                    <Icon name={expandedKeys[key] ? 'chevron-down' : 'chevron-right'} size={12} />
+                    {expandedKeys[key] ? '閉じる' : '抜粋'}
+                  </button>
+                {/if}
+              </div>
+              {#if expandedKeys[key] && ev.snippet}
+                <div class="snippet-box">
+                  {#each formatNumberedLines(ev) as ln (ln.num)}
+                    <div class="code-line" class:hl={ln.highlight}>
+                      <span class="ln-no">{ln.num}</span>
+                      <span class="ln-txt">{ln.text}</span>
+                    </div>
+                  {/each}
+                </div>
+                {#if ev.output}
+                  <pre class="test-out">{ev.output}</pre>
+                {/if}
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {:else if fallbackTestFiles.length > 0}
+        <div class="ev-list">
+          {#each fallbackTestFiles as file (file)}
+            <div class="ev-item" data-testid="evidence-test-row">
+              <div class="ev-item-top">
+                <div class="ev-meta">
+                  <code class="ev-symbol">{file}</code>
+                </div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="ev-empty">
+          <Icon name="alert-triangle" size={13} />
+          テストコード内に <code>@relation</code> が見つかりません。
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -141,6 +192,10 @@
     grid-template-columns: 1fr 1fr;
     gap: 12px;
     margin-top: 12px;
+  }
+  .evidence-grid.stack {
+    grid-template-columns: 1fr;
+    margin-top: 0;
   }
   @media (max-width: 1050px) {
     .evidence-grid {
@@ -218,6 +273,7 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text);
+    word-break: break-all;
   }
   .dur-tag {
     font-family: var(--mono);
@@ -228,6 +284,7 @@
     font-family: var(--mono);
     font-size: 11px;
     color: var(--muted);
+    word-break: break-all;
   }
   .snippet-box {
     margin-top: 8px;

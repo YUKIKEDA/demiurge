@@ -27,6 +27,8 @@
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
+  import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import { layerLabelJa } from '../lib/features';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -499,10 +501,10 @@
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
     <div class="graph-legend" aria-label="ノード状態凡例">
-      <span class="legend-item"><span class="legend-dot ok"></span>検証済</span>
+      <span class="legend-item"><span class="legend-dot ok"></span>整合済</span>
       <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
-      <span class="legend-item"><span class="legend-dot warn"></span>警告</span>
-      <span class="legend-item"><span class="legend-dot ng"></span>失敗</span>
+      <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
+      <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
       <HelpTooltip
         text="ドラッグで移動・Ctrl/Cmd+ホイールで拡縮（最大化時はホイール単体で拡縮）・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
         label="グラフ操作ヘルプ"
@@ -740,7 +742,7 @@
           <div class="inspector-head">
             <div class="inspector-title">
               <Icon name={layerIcon(selectedNode.layer)} size={15} class="ico-muted" />
-              <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
+              <span class="badge neutral">{layerLabelJa(selectedNode.layer)}</span>
               <strong>{selectedNode.key}</strong>
             </div>
             <div class="row-actions inspector-header-actions" style="margin-top:0;">
@@ -809,6 +811,7 @@
               </div>
             {:else if selectedNode.layer === 'story' && selectedNode.refKey && storyByKey.get(selectedNode.refKey)}
               {@const st = storyByKey.get(selectedNode.refKey)!}
+              <SpecMetaStrip itemType="story" status={st.story.status} verdict={st.health_status} />
               {#if st.story.body_md}
                 <div class="md-rendered">
                   {@html renderMarkdown(st.story.body_md)}
@@ -831,12 +834,13 @@
               </div>
             {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
               {@const rq = reqByKey.get(selectedNode.refKey)!}
+              <SpecMetaStrip itemType="req" status={rq.req.status} component={rq.req.component} verdict={rq.health_status} />
               {#if rq.req.body_md}
                 <div class="md-rendered">
                   {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
                 </div>
               {/if}
-              <div class="insp-label mt-8"><Icon name="file-code" size={13} /> 紐づく SPEC</div>
+              <div class="insp-label mt-8"><Icon name="file-code" size={13} /> 紐づく仕様</div>
               <div class="insp-spec-links">
                 {#each rq.specs as sp (sp.spec.key)}
                   <button
@@ -853,6 +857,14 @@
               </div>
             {:else if selectedNode.layer === 'spec' && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
               {@const sp = specByKey.get(selectedNode.refKey)!}
+              <SpecMetaStrip
+                itemType="spec"
+                status={sp.spec.status}
+                component={sp.spec.component}
+                verdict={sp.assurance_status}
+                prNumber={sp.latest_pr_check?.pr_number}
+                showExecutionEnv={true}
+              />
               <EarsCardList lint={sp.ears} compact={true} />
               <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
             {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}

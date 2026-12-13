@@ -421,17 +421,17 @@
       <input
         type="text"
         bind:value={searchText}
-        placeholder="STORY / REQ / SPEC キー・タイトル・コンポーネントで絞り込み..."
+        placeholder="STORY / REQ / SPEC キー・タイトル・機能領域で絞り込み..."
       />
     </div>
     <div class="toolbar-right">
       <div class="segmented">
         {#each [
-          { id: 'all', label: 'All' },
-          { id: 'verified', label: 'Verified' },
-          { id: 'static_ok', label: 'Static' },
-          { id: 'warning', label: 'Warn' },
-          { id: 'failed', label: 'Fail' },
+          { id: 'all', label: 'すべて' },
+          { id: 'verified', label: '整合済' },
+          { id: 'static_ok', label: '静的OK' },
+          { id: 'warning', label: '要確認' },
+          { id: 'failed', label: '不整合' },
         ] as opt (opt.id)}
           <button
             class="seg-btn {statusFilter === opt.id ? 'active' : ''}"
@@ -499,7 +499,7 @@
                 {adr.key}
               </button>
             {/each}
-            <div class="req-progress" title="{rq.passed_specs}/{rq.total_specs} 件の仕様が合格">
+            <div class="req-progress" title="{rq.passed_specs}/{rq.total_specs} 件の仕様が整合済">
               <div class="progress-track req-bar">
                 <div
                   class="progress-fill"
@@ -545,7 +545,7 @@
                     <Icon name="code" size={13} class={sp.implementations.length > 0 ? 'ico-muted' : 'ico-warn'} />
                     {sp.implementations.length}
                   </span>
-                  <span class="metric-chip {tm.cls}" title="保証テスト実測結果">
+                  <span class="metric-chip {tm.cls}" title="テスト保証の結果">
                     <Icon name="flask" size={13} />
                     {tm.text}
                   </span>
@@ -585,12 +585,10 @@
             <Icon name="users" size={16} class="ico-warn" />
             <span class="story-key">{st.story.key}</span>
             <h3 class="story-title">{st.story.title}</h3>
-            {#if st.story.component}
-              <span class="meta-tag">{st.story.component}</span>
-            {/if}
+
           </div>
           <div class="req-meta-right">
-            <div class="req-progress" title="{st.passed_specs}/{st.total_specs} 件の仕様が合格">
+            <div class="req-progress" title="{st.passed_specs}/{st.total_specs} 件の仕様が整合済">
               <div class="progress-track req-bar">
                 <div
                   class="progress-fill"

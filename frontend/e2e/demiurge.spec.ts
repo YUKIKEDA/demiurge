@@ -49,9 +49,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.keyboard.press('Escape');
 
     // 起動時自動読込された 6層ハイブリッド全体グラフが表示され、STORY-001・SPEC-014..016 も含まれること
-    await expect(page.getByText('1. Product Goal')).toBeVisible();
-    await expect(page.getByText('2. User Story')).toBeVisible();
-    await expect(page.getByText('6. Verification')).toBeVisible();
+    await expect(page.getByText('1. プロダクト方針')).toBeVisible();
+    await expect(page.getByText('2. ユーザーストーリー')).toBeVisible();
+    await expect(page.getByText('6. テスト保証')).toBeVisible();
     await expect(page.getByText('STORY-001').first()).toBeVisible();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await expect(page.getByText('SPEC-014').first()).toBeVisible();
@@ -79,11 +79,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const drawer = page.getByTestId('matrix-detail-drawer');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済/);
-    await expect(drawer.getByTestId('drawer-feature-label')).toHaveText('UI・操作性');
+    await expect(drawer.getByTestId('meta-feature-label')).toHaveText('UI・操作性');
     await expect(drawer.getByTestId('drawer-stage-structural')).toBeVisible();
     await expect(drawer.getByTestId('drawer-stage-behavioral')).toBeVisible();
     await expect(drawer.getByTestId('drawer-stage-semantic')).toBeVisible();
-    expect(await drawer.getByTestId('drawer-file-row').count()).toBeGreaterThanOrEqual(2);
+    expect(await drawer.getByTestId('evidence-impl-row').count()).toBeGreaterThanOrEqual(1);
+    expect(await drawer.getByTestId('evidence-test-row').count()).toBeGreaterThanOrEqual(1);
+    await expect(drawer.getByTestId('spec-meta-strip')).toBeVisible();
     await drawer.getByRole('button', { name: '閉じる' }).click();
     await expect(drawer).toHaveCount(0);
 
@@ -376,12 +378,12 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('1. Product Goal')).toBeVisible();
-    await expect(page.getByText('2. User Story')).toBeVisible();
-    await expect(page.getByText('3. Requirements')).toBeVisible();
-    await expect(page.getByText('4. Specifications')).toBeVisible();
-    await expect(page.getByText('5. Realization')).toBeVisible();
-    await expect(page.getByText('6. Verification')).toBeVisible();
+    await expect(page.getByText('1. プロダクト方針')).toBeVisible();
+    await expect(page.getByText('2. ユーザーストーリー')).toBeVisible();
+    await expect(page.getByText('3. 要件')).toBeVisible();
+    await expect(page.getByText('4. 仕様')).toBeVisible();
+    await expect(page.getByText('5. 実装証跡')).toBeVisible();
+    await expect(page.getByText('6. テスト保証')).toBeVisible();
 
     // 不要な3視点切替タブおよび常設の操作説明文が存在せず、デスクトップで外側スクロールが発生しないこと
     await expect(page.getByRole('tab', { name: 'ユーザー視点' })).toHaveCount(0);
@@ -812,7 +814,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('ローカル実行型')).toHaveCount(0);
     await expect(page.getByText('GitHub委譲型')).toHaveCount(0);
     await expect(page.getByTestId('specs-feature-filter')).toBeVisible();
-    await expect(page.getByTestId('detail-meta-strip')).toContainText('機能領域:');
+    await expect(page.getByTestId('detail-meta-strip')).toContainText('機能領域');
+    await expect(page.getByTestId('detail-meta-strip')).toContainText('種別');
+    await expect(page.getByTestId('detail-meta-strip')).toContainText('総合判定');
     await page.getByTestId('prompt-preview-btn').click();
     const promptBox = page.getByTestId('prompt-preview-box');
     await expect(promptBox).toBeVisible();

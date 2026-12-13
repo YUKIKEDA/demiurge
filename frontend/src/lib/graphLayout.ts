@@ -165,33 +165,33 @@ export function buildAssuranceGraph(
   if (showProduct) {
     activeLayers.push({
       layer: 'product',
-      label: `${colNum++}. Product Goal`,
-      sublabel: '目的・達成したいこと',
+      label: `${colNum++}. プロダクト方針`,
+      sublabel: '目的・設計原則',
     });
   }
   if (showStory) {
     activeLayers.push({
       layer: 'story',
-      label: `${colNum++}. User Story`,
-      sublabel: '利用フロー・ペルソナ',
+      label: `${colNum++}. ユーザーストーリー`,
+      sublabel: '対象ユーザー・価値',
     });
   }
   activeLayers.push({
     layer: 'req',
-    label: `${colNum++}. Requirements`,
-    sublabel: '要件・ユーザー価値',
+    label: `${colNum++}. 要件`,
+    sublabel: '業務要件',
   });
-  activeLayers.push({ layer: 'spec', label: `${colNum++}. Specifications`, sublabel: '外部仕様' });
+  activeLayers.push({ layer: 'spec', label: `${colNum++}. 仕様`, sublabel: '受け入れ条件' });
   if (showImplAndTest) {
     activeLayers.push({
       layer: 'impl',
-      label: `${colNum++}. Realization`,
-      sublabel: '実装コード (AST)',
+      label: `${colNum++}. 実装証跡`,
+      sublabel: '@relation シンボル',
     });
     activeLayers.push({
       layer: 'test',
-      label: `${colNum++}. Verification`,
-      sublabel: '保証テスト (実測)',
+      label: `${colNum++}. テスト保証`,
+      sublabel: '自動テスト実測',
     });
   }
 

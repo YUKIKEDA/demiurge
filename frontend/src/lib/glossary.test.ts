@@ -7,14 +7,21 @@ const componentSources = import.meta.glob('../components/*.svelte', {
   eager: true,
 }) as Record<string, string>;
 
-describe('Ubiquitous Language glossary (SPEC-011)', () => {
+describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SPEC-020)', () => {
   it('defines all canonical Japanese UI labels', () => {
     expect(GLOSSARY.navAssurance.label).toBe('品質ダッシュボード');
     expect(GLOSSARY.navSpecs.label).toBe('仕様一覧');
     expect(GLOSSARY.navMatrix.label).toBe('関連マトリクス');
+    expect(GLOSSARY.navTasks.label).toBe('タスク・リリース');
     expect(GLOSSARY.navIntake.label).toBe('要件・仕様作成');
     expect(GLOSSARY.navStats.label).toBe('カバレッジ分析');
     expect(GLOSSARY.productCharter.label).toBe('プロダクト方針');
+    expect(GLOSSARY.implEvidence.label).toBe('実装証跡');
+    expect(GLOSSARY.testEvidence.label).toBe('テスト保証');
+    expect(GLOSSARY.stageStructural.label).toBe('① 構造検証');
+    expect(GLOSSARY.stageBehavioral.label).toBe('② テスト検証');
+    expect(GLOSSARY.stageSemantic.label).toBe('③ AI 照合');
+    expect(GLOSSARY.overallVerdict.label).toBe('総合判定');
     expect(GLOSSARY.rerunTests.label).toBe('テストを再実行');
     expect(GLOSSARY.ruleCompliance.label).toBe('記述ルール準拠');
     expect(GLOSSARY.acceptanceCriteria.label).toBe('受け入れ条件');
@@ -31,14 +38,41 @@ describe('Ubiquitous Language glossary (SPEC-011)', () => {
     }
   });
 
-  it('bans non-general internal jargon across all UI components (SPEC-011 / SPEC-020)', () => {
+  it('bans inconsistent terminology and internal jargon across all UI components', () => {
     const entries = Object.entries(componentSources);
     expect(entries.length).toBeGreaterThan(0);
-    const bannedTerms = ['ローカル実行型', 'GitHub委譲型', 'コンポーネント別カバレッジ'];
+    const bannedTerms = [
+      'ローカル実行型',
+      'GitHub委譲型',
+      'コンポーネント別カバレッジ',
+      'コンポーネントで絞り込み',
+      '実装ファイル',
+      'テストファイル',
+      '紐づく SPEC',
+    ];
     for (const [file, content] of entries) {
       for (const term of bannedTerms) {
-        expect(content, `${file} must not contain banned jargon "${term}"`).not.toContain(term);
+        expect(content, `${file} must not contain inconsistent/banned term "${term}"`).not.toContain(term);
       }
     }
+  });
+
+  it('enforces shared SpecMetaStrip and EvidencePanel across all specification detail screens', () => {
+    const specsSrc = componentSources['../components/SpecsRunnerTab.svelte'] || '';
+    const matrixSrc = componentSources['../components/TraceMatrixTab.svelte'] || '';
+    const graphSrc = componentSources['../components/AssuranceGraph.svelte'] || '';
+
+    for (const [name, src] of [
+      ['SpecsRunnerTab.svelte', specsSrc],
+      ['TraceMatrixTab.svelte', matrixSrc],
+      ['AssuranceGraph.svelte', graphSrc],
+    ]) {
+      expect(src, `${name} must use shared SpecMetaStrip`).toContain('SpecMetaStrip');
+      expect(src, `${name} must use shared EvidencePanel`).toContain('EvidencePanel');
+    }
+
+    expect(matrixSrc).toContain('GLOSSARY.stageStructural.label');
+    expect(matrixSrc).toContain('GLOSSARY.stageBehavioral.label');
+    expect(matrixSrc).toContain('GLOSSARY.stageSemantic.label');
   });
 });

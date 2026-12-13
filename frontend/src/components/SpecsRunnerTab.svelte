@@ -14,7 +14,8 @@
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
-  import { FEATURE_CATALOG, featureLabel, itemTypeJa, statusJa } from '../lib/features';
+  import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
@@ -69,6 +70,29 @@
   let selectedEARS = $state<EARSSpecLint | null>(null);
   let selectedImpls = $state<CodeEvidence[]>([]);
   let selectedTests = $state<CodeEvidence[]>([]);
+
+  let selectedSpecAssurance = $derived.by(() => {
+    if (!selectedItem || selectedItem.item_type !== 'spec' || !assuranceTree) return null;
+    for (const st of assuranceTree.stories || []) {
+      for (const rq of st.requirements || []) {
+        const hit = rq.specs.find((sp) => sp.spec.key === selectedItem?.key);
+        if (hit) return hit;
+      }
+    }
+    for (const rq of assuranceTree.direct_requirements || []) {
+      const hit = rq.specs.find((sp) => sp.spec.key === selectedItem?.key);
+      if (hit) return hit;
+    }
+    return (assuranceTree.unlinked_specs || []).find((sp) => sp.spec.key === selectedItem?.key) || null;
+  });
+
+  let selectedParentReqKey = $derived.by(() => {
+    if (!selectedItem || selectedItem.item_type !== 'spec') return null;
+    const link = selectedLinks.find(
+      (l) => l.source_key === selectedItem?.key && l.link_type === 'derives_from' && l.target_key.startsWith('REQ-'),
+    );
+    return link?.target_key || null;
+  });
 
   let editMode = $state(false);
   let editTitle = $state('');
@@ -571,27 +595,36 @@
           </div>
         </div>
         <div class="detail-meta-strip" data-testid="detail-meta-strip">
-          <span class="badge neutral">{itemTypeJa(selectedItem.item_type)}</span>
-          <span class="badge {selectedItem.status === 'approved' || selectedItem.status === 'done' ? 'ok' : 'warn'}">{statusJa(selectedItem.status)}</span>
-          {#if selectedItem.item_type !== 'story'}
-            <span class="badge info">機能領域: {featureLabel(selectedItem.component)}</span>
-          {:else}
-            <span class="badge info">横断価値（配下の要件・仕様の機能領域で実現）</span>
-          {/if}
+          <SpecMetaStrip
+            itemType={selectedItem.item_type}
+            status={selectedItem.status}
+            component={selectedItem.component}
+            reqKey={selectedParentReqKey}
+            verdict={selectedSpecAssurance?.assurance_status}
+            prNumber={selectedSpecAssurance?.latest_pr_check?.pr_number}
+            showExecutionEnv={selectedItem.item_type === 'spec' && !!selectedSpecAssurance}
+            onSelectReq={selectItem}
+          />
         </div>
 
         <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
 
         {#if editMode}
           <div class="grid-3">
-            <input type="text" bind:value={editTitle} placeholder="タイトル" />
-            <input type="text" bind:value={editComponent} placeholder="コンポーネント" />
-            <select bind:value={editStatus}>
-              <option value="draft">draft</option>
-              <option value="approved">approved</option>
-              <option value="in_progress">in_progress</option>
-              <option value="done">done</option>
-              <option value="deprecated">deprecated</option>
+            <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
+            <select bind:value={editComponent} aria-label="機能領域">
+              <option value="">機能領域を選択</option>
+              {#each FEATURE_CATALOG as fc (fc.id)}
+                <option value={fc.id}>{fc.label}</option>
+              {/each}
+              {#if editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)}
+                <option value={editComponent}>{featureLabel(editComponent)}</option>
+              {/if}
+            </select>
+            <select bind:value={editStatus} aria-label="状態">
+              {#each Object.entries(STATUS_JA) as [val, lbl] (val)}
+                <option value={val}>{lbl}</option>
+              {/each}
             </select>
           </div>
           <div class="md-split mt-8">
