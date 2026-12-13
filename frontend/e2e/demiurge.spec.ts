@@ -1,10 +1,20 @@
 import { expect, test } from '@playwright/test';
 
-function parseTransform(style: string | null): { x: number; y: number; scale: number } {
-  if (!style) return { x: 0, y: 0, scale: 1 };
-  const m = style.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([-\d.]+)\)/);
-  if (!m) return { x: 0, y: 0, scale: 1 };
-  return { x: Number(m[1]), y: Number(m[2]), scale: Number(m[3]) };
+async function readViewportState(stage: import('@playwright/test').Locator): Promise<{
+  x: number;
+  y: number;
+  zoom: number;
+}> {
+  const [x, y, zoom] = await Promise.all([
+    stage.getAttribute('data-pan-x'),
+    stage.getAttribute('data-pan-y'),
+    stage.getAttribute('data-zoom'),
+  ]);
+  return {
+    x: Number(x ?? 0),
+    y: Number(y ?? 0),
+    zoom: Number(zoom ?? 1),
+  };
 }
 
 test.describe('Demiurge Commercial Assurance E2E', () => {
@@ -52,7 +62,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(errors).toEqual([]);
   });
 
-  test('supports interactive graph zoom, wheel zoom, drag pan, fit-to-view, and node inspector', async ({
+  test('supports collapsible/resizable sidebar and inspector, non-interfering wheel zoom, maximize mode, and crisp integer-pixel HTML nodes', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -65,35 +75,112 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.graph-viewport')).toBeVisible();
 
+    const sidebar = page.locator('aside.sidebar');
     const stage = page.locator('.graph-stage');
     const zoomLabel = page.locator('.zoom-label');
 
-    // 1. 拡大ボタンでズームが増加し、元に戻らないこと
-    const initialTransform = parseTransform(await stage.getAttribute('style'));
+    // 1. 左サイドバーのドラッグリサイズ・折りたたみ・展開
+    const initialSidebarBox = (await sidebar.boundingBox())!;
+    expect(Math.round(initialSidebarBox.width)).toBe(236);
+
+    const sidebarResizer = page.locator('.sidebar-resizer');
+    const sbResizerBox = (await sidebarResizer.boundingBox())!;
+    await page.mouse.move(sbResizerBox.x + sbResizerBox.width / 2, sbResizerBox.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(sbResizerBox.x + sbResizerBox.width / 2 + 64, sbResizerBox.y + 120, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    const resizedSidebarBox = (await sidebar.boundingBox())!;
+    expect(resizedSidebarBox.width).toBeGreaterThan(280);
+
+    // ダブルクリックで初期幅に戻る
+    await sidebarResizer.dblclick();
+    await page.waitForTimeout(160);
+    const resetSidebarBox = (await sidebar.boundingBox())!;
+    expect(Math.round(resetSidebarBox.width)).toBe(236);
+
+    // 折りたたみ -> 56px -> 展開
+    await page.getByRole('button', { name: 'サイドバーを折りたたむ' }).click();
+    await page.waitForTimeout(200);
+    const collapsedSidebarBox = (await sidebar.boundingBox())!;
+    expect(Math.round(collapsedSidebarBox.width)).toBe(56);
+    await page.getByRole('button', { name: 'サイドバーを展開' }).click();
+    await page.waitForTimeout(200);
+    const expandedSidebarBox = (await sidebar.boundingBox())!;
+    expect(Math.round(expandedSidebarBox.width)).toBe(236);
+
+    // 2. HTML ノード層に CSS transform: scale() が無く、整数ピクセル配置されていること
+    const crispCheck = await page.evaluate(() => {
+      const st = document.querySelector('.graph-stage');
+      const node = document.querySelector('.g-node') as HTMLElement | null;
+      if (!st || !node) return null;
+      return {
+        stageTransform: getComputedStyle(st).transform,
+        nodeTransform: getComputedStyle(node).transform,
+        left: node.style.left,
+        top: node.style.top,
+        width: node.style.width,
+        height: node.style.height,
+      };
+    });
+    expect(crispCheck).not.toBeNull();
+    expect(crispCheck!.stageTransform).toBe('none');
+    expect(crispCheck!.nodeTransform).toBe('none');
+    for (const val of [crispCheck!.left, crispCheck!.top, crispCheck!.width, crispCheck!.height]) {
+      expect(val).toMatch(/^-?\d+px$/);
+    }
+
+    // 3. 拡大・縮小ボタンでズームが変化し、元に戻らないこと
+    const initialState = await readViewportState(stage);
     await page.locator('button[title="拡大"]').click();
-    await page.waitForTimeout(150);
-    const afterPlus = parseTransform(await stage.getAttribute('style'));
-    expect(afterPlus.scale).toBeGreaterThan(initialTransform.scale);
+    await page.waitForTimeout(120);
+    const afterPlus = await readViewportState(stage);
+    expect(afterPlus.zoom).toBeGreaterThan(initialState.zoom);
 
-    // 2. 縮小ボタンでズームが減少すること
     await page.locator('button[title="縮小"]').click();
     await page.locator('button[title="縮小"]').click();
-    await page.waitForTimeout(150);
-    const afterMinus = parseTransform(await stage.getAttribute('style'));
-    expect(afterMinus.scale).toBeLessThan(afterPlus.scale);
+    await page.waitForTimeout(120);
+    const afterMinus = await readViewportState(stage);
+    expect(afterMinus.zoom).toBeLessThan(afterPlus.zoom);
 
-    // 3. Ctrl なしのマウスホイールで拡大縮小できること
+    // 4. 通常表示での単独ホイールはズームせずページスクロールを妨げないこと
     const vp = (await page.locator('.graph-viewport').boundingBox())!;
     await page.mouse.move(vp.x + vp.width / 2, vp.y + vp.height / 2);
+    await page.mouse.wheel(0, 180);
+    await page.waitForTimeout(150);
+    const afterPlainWheel = await readViewportState(stage);
+    expect(afterPlainWheel.zoom).toBe(afterMinus.zoom);
+    await expect(page.locator('.wheel-hint')).toBeVisible();
+
+    // 5. 通常表示での Ctrl+ホイールで拡大できること
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -180);
+    await page.keyboard.up('Control');
+    await page.waitForTimeout(150);
+    const afterCtrlWheel = await readViewportState(stage);
+    expect(afterCtrlWheel.zoom).toBeGreaterThan(afterPlainWheel.zoom);
+
+    // 6. 最大化モードでは単独ホイールで拡大縮小でき、元に戻せること
+    await page.locator('button[title="グラフを最大化"]').click();
+    await page.waitForTimeout(160);
+    await expect(page.locator('.graph-shell.maximized')).toBeVisible();
+    const maxVp = (await page.locator('.graph-viewport').boundingBox())!;
+    const beforeMaxWheel = await readViewportState(stage);
+    await page.mouse.move(maxVp.x + maxVp.width / 2, maxVp.y + maxVp.height / 2);
     await page.mouse.wheel(0, -180);
     await page.waitForTimeout(150);
-    const afterWheel = parseTransform(await stage.getAttribute('style'));
-    expect(afterWheel.scale).toBeGreaterThan(afterMinus.scale);
+    const afterMaxWheel = await readViewportState(stage);
+    expect(afterMaxWheel.zoom).toBeGreaterThan(beforeMaxWheel.zoom);
 
-    // 4. ノード上からのドラッグでもキャンバスがパン移動すること（かつ誤クリックにならないこと）
+    await page.locator('button[title="通常表示に戻す"]').click();
+    await page.waitForTimeout(160);
+    await expect(page.locator('.graph-shell.maximized')).toHaveCount(0);
+
+    // 7. ノード上からのドラッグでもキャンバスがパン移動すること（かつ誤クリックにならないこと）
     const firstNode = page.locator('.g-node').first();
     const nodeBox = (await firstNode.boundingBox())!;
-    const beforeDrag = parseTransform(await stage.getAttribute('style'));
+    const beforeDrag = await readViewportState(stage);
     await page.mouse.move(nodeBox.x + nodeBox.width / 2, nodeBox.y + nodeBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(nodeBox.x + nodeBox.width / 2 + 120, nodeBox.y + nodeBox.height / 2 + 70, {
@@ -101,17 +188,17 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     await page.mouse.up();
     await page.waitForTimeout(150);
-    const afterDrag = parseTransform(await stage.getAttribute('style'));
+    const afterDrag = await readViewportState(stage);
     expect(afterDrag.x - beforeDrag.x).toBeGreaterThan(80);
     expect(afterDrag.y - beforeDrag.y).toBeGreaterThan(40);
     await expect(page.locator('.inspector')).toHaveCount(0);
 
-    // 5. 全体表示ボタンで初期フィットへ戻ること
+    // 8. 全体表示ボタンで初期フィットへ戻ること
     await page.locator('button[title="全体を表示"]').click();
     await page.waitForTimeout(150);
     await expect(zoomLabel).toContainText('%');
 
-    // 6. ノードクリックで右ドックインスペクタが開き、系統ハイライトされること
+    // 9. ノードクリックで右ドックインスペクタが開き、リサイズ・折りたたみ・展開・閉じるができること
     const specNode = page.locator('.g-node.layer-spec').first();
     await specNode.click();
     await expect(page.locator('.inspector')).toBeVisible();
@@ -119,7 +206,28 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const dimCount = await page.locator('.g-node.dim').count();
     expect(dimCount).toBeGreaterThan(0);
 
-    // 7. 閉じるボタンでインスペクタが閉じること
+    const inspBoxBefore = (await page.locator('.inspector').boundingBox())!;
+    const inspResizer = page.locator('.inspector-resizer');
+    const inspResizerBox = (await inspResizer.boundingBox())!;
+    await page.mouse.move(inspResizerBox.x + inspResizerBox.width / 2, inspResizerBox.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(inspResizerBox.x + inspResizerBox.width / 2 - 90, inspResizerBox.y + 120, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    const inspBoxAfter = (await page.locator('.inspector').boundingBox())!;
+    expect(inspBoxAfter.width).toBeGreaterThan(inspBoxBefore.width + 60);
+
+    // インスペクタ折りたたみ -> 展開
+    await page.getByRole('button', { name: 'インスペクタを折りたたむ' }).click();
+    await expect(page.locator('.inspector.inspector-collapsed')).toBeVisible();
+    const collapsedInspBox = (await page.locator('.inspector.inspector-collapsed').boundingBox())!;
+    expect(Math.round(collapsedInspBox.width)).toBe(36);
+
+    await page.getByRole('button', { name: 'インスペクタを展開' }).click();
+    await expect(page.locator('.inspector').getByText('EARS 受け入れ条件')).toBeVisible();
+
+    // 閉じるボタンでインスペクタが閉じること
     await page.locator('.inspector button[title="閉じる"]').click();
     await expect(page.locator('.inspector')).toHaveCount(0);
 

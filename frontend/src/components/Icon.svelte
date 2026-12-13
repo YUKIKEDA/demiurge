@@ -49,7 +49,13 @@
     | 'list'
     | 'zoom-in'
     | 'zoom-out'
-    | 'maximize';
+    | 'maximize'
+    | 'minimize'
+    | 'scan'
+    | 'panel-left-close'
+    | 'panel-left-open'
+    | 'panel-right-close'
+    | 'panel-right-open';
 
   interface Props {
     name: IconName;
@@ -269,10 +275,36 @@
     <line x1="21" x2="16.65" y1="21" y2="16.65" />
     <line x1="8" x2="14" y1="11" y2="11" />
   {:else if name === 'maximize'}
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" x2="14" y1="3" y2="10" />
+    <line x1="3" x2="10" y1="21" y2="14" />
+  {:else if name === 'minimize'}
+    <polyline points="4 14 10 14 10 20" />
+    <polyline points="20 10 14 10 14 4" />
+    <line x1="14" x2="21" y1="10" y2="3" />
+    <line x1="3" x2="10" y1="21" y2="14" />
+  {:else if name === 'scan'}
     <path d="M8 3H5a2 2 0 0 0-2 2v3" />
     <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
     <path d="M3 16v3a2 2 0 0 0 2 2h3" />
     <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+  {:else if name === 'panel-left-close'}
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m16 15-3-3 3-3" />
+  {:else if name === 'panel-left-open'}
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m14 9 3 3-3 3" />
+  {:else if name === 'panel-right-close'}
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
+    <path d="m8 9 3 3-3 3" />
+  {:else if name === 'panel-right-open'}
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
+    <path d="m10 15-3-3 3-3" />
   {/if}
 </svg>
 

@@ -9,6 +9,17 @@
     type GraphNode,
     type NodeHealth,
   } from '../lib/graphLayout';
+  import {
+    INSPECTOR_DEFAULT_WIDTH,
+    INSPECTOR_MAX_WIDTH,
+    INSPECTOR_MIN_WIDTH,
+    clampInspectorWidth,
+    computeNodeTypography,
+    projectBezierPath,
+    projectRectToScreen,
+    shouldWheelZoom,
+    type ScreenRect,
+  } from '../lib/graphViewport';
   import { renderMarkdown } from '../lib/markdown';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
@@ -21,6 +32,18 @@
     onOpenSpec: (key: string) => void;
   }
 
+  const STORAGE_INSPECTOR_WIDTH = 'demi.inspector.width';
+
+  function loadInspectorWidth(): number {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_INSPECTOR_WIDTH);
+      if (raw !== null) return clampInspectorWidth(Number(raw));
+    } catch {
+      // Ignore storage access errors
+    }
+    return INSPECTOR_DEFAULT_WIDTH;
+  }
+
   let { report, requirements, unlinkedSpecs, onOpenSpec }: Props = $props();
 
   let graph = $derived(buildAssuranceGraph(report, requirements, unlinkedSpecs));
@@ -28,7 +51,21 @@
   let hoveredId = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
 
-  // Viewport transform (pan + zoom)
+  // Right inspector collapse & drag resize state
+  let inspectorWidth = $state(loadInspectorWidth());
+  let inspectorCollapsed = $state(false);
+  let resizingInspector = $state(false);
+  let graphBodyEl = $state<HTMLDivElement | null>(null);
+  let inspResizeStartX = 0;
+  let inspResizeStartWidth = INSPECTOR_DEFAULT_WIDTH;
+  let inspResizePointerId: number | null = null;
+
+  // Maximize mode & wheel hint state
+  let isMaximized = $state(false);
+  let wheelHintVisible = $state(false);
+  let wheelHintTimer: number | undefined;
+
+  // Viewport transform (pan + zoom) — projected to integer CSS pixels without CSS scale()
   const MIN_ZOOM = 0.25;
   const MAX_ZOOM = 2.2;
   const DRAG_THRESHOLD_PX = 5;
@@ -48,6 +85,22 @@
   let dragOriginY = 0;
   let suppressNextClick = false;
   let lastFitSignature = '';
+
+  $effect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_INSPECTOR_WIDTH, String(inspectorWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  });
+
+  function showWheelHint() {
+    wheelHintVisible = true;
+    clearTimeout(wheelHintTimer);
+    wheelHintTimer = window.setTimeout(() => {
+      wheelHintVisible = false;
+    }, 1800);
+  }
 
   function clampZoom(z: number): number {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 1000) / 1000));
@@ -104,6 +157,14 @@
     panY = Math.round(rect.height / 2 - cy * targetZoom);
   }
 
+  function toggleMaximize() {
+    isMaximized = !isMaximized;
+    wheelHintVisible = false;
+    window.requestAnimationFrame(() => {
+      fitToView();
+    });
+  }
+
   // Initial & dimension-change auto-fit (strictly untracked so zoom/pan changes NEVER re-trigger fitToView)
   $effect(() => {
     const el = containerEl;
@@ -116,15 +177,33 @@
     }
   });
 
+  // Exit maximized mode on Escape anywhere in window
+  $effect(() => {
+    if (!isMaximized) return;
+    const onWinKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        isMaximized = false;
+        window.requestAnimationFrame(() => fitToView());
+      }
+    };
+    window.addEventListener('keydown', onWinKeyDown);
+    return () => window.removeEventListener('keydown', onWinKeyDown);
+  });
+
   function handleWheel(e: WheelEvent) {
+    if (!shouldWheelZoom(e, isMaximized)) {
+      // Normal embedded view: allow page scrolling without hijacking wheel
+      showWheelHint();
+      return;
+    }
     e.preventDefault();
-    // Normalize trackpad pinch / mouse wheel delta smoothly
-    const intensity = e.ctrlKey ? 0.006 : 0.0018;
+    const intensity = e.ctrlKey || e.metaKey ? 0.005 : 0.0018;
     const factor = Math.exp(-e.deltaY * intensity);
     zoomAroundPoint(zoom * factor, e.clientX, e.clientY);
   }
 
-  // Attach non-passive wheel listener so wheel zoom never scrolls the page or triggers passive warnings
+  // Attach non-passive wheel listener so Ctrl/Cmd+wheel, pinch, and maximized wheel zoom cleanly
   $effect(() => {
     const el = containerEl;
     if (!el) return;
@@ -135,7 +214,7 @@
   function onPointerDown(e: PointerEvent) {
     // Allow left-click or middle-click drag from anywhere inside viewport (including starting on nodes)
     if (e.button !== 0 && e.button !== 1) return;
-    if ((e.target as HTMLElement)?.closest('.graph-controls, .inspector')) return;
+    if ((e.target as HTMLElement)?.closest('.graph-controls, .inspector, .inspector-resizer')) return;
 
     pointerActive = true;
     activePointerId = e.pointerId;
@@ -185,7 +264,13 @@
       suppressNextClick = false;
       return;
     }
-    selectedId = selectedId === node.id ? null : node.id;
+    if (selectedId === node.id) {
+      selectedId = null;
+      inspectorCollapsed = false;
+    } else {
+      selectedId = node.id;
+      inspectorCollapsed = false;
+    }
   }
 
   function onViewportKeyDown(e: KeyboardEvent) {
@@ -199,7 +284,63 @@
       e.preventDefault();
       fitToView();
     } else if (e.key === 'Escape') {
-      selectedId = null;
+      if (isMaximized) {
+        isMaximized = false;
+        window.requestAnimationFrame(() => fitToView());
+      } else {
+        selectedId = null;
+      }
+    }
+  }
+
+  // Right inspector drag resize handlers
+  function onInspectorResizeDown(e: PointerEvent) {
+    if (inspectorCollapsed || e.button !== 0) return;
+    e.preventDefault();
+    resizingInspector = true;
+    inspResizePointerId = e.pointerId;
+    inspResizeStartX = e.clientX;
+    inspResizeStartWidth = inspectorWidth;
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  }
+
+  function onInspectorResizeMove(e: PointerEvent) {
+    if (!resizingInspector || inspResizePointerId !== e.pointerId) return;
+    const dx = e.clientX - inspResizeStartX;
+    inspectorWidth = clampInspectorWidth(inspResizeStartWidth - dx, graphBodyEl?.clientWidth);
+  }
+
+  function endInspectorResize(e?: PointerEvent) {
+    if (!resizingInspector) return;
+    if (e) {
+      const target = e.currentTarget as HTMLElement | null;
+      if (target?.hasPointerCapture(e.pointerId)) {
+        try {
+          target.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    resizingInspector = false;
+    inspResizePointerId = null;
+  }
+
+  function onInspectorResizeKeyDown(e: KeyboardEvent) {
+    if (inspectorCollapsed) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      inspectorWidth = clampInspectorWidth(inspectorWidth + 20, graphBodyEl?.clientWidth);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      inspectorWidth = clampInspectorWidth(inspectorWidth - 20, graphBodyEl?.clientWidth);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      inspectorWidth = INSPECTOR_DEFAULT_WIDTH;
     }
   }
 
@@ -209,6 +350,40 @@
   let selectedNode = $derived<GraphNode | null>(
     selectedId ? (graph.nodes.find((n) => n.id === selectedId) ?? null) : null,
   );
+
+  // Screen-space integer-pixel projection (zero CSS transform: scale() on HTML nodes)
+  let typo = $derived(computeNodeTypography(zoom));
+  let gridStepPx = $derived(Math.max(10, Math.round(20 * zoom)));
+
+  let projectedColumns = $derived(
+    graph.columns.map((col) => ({
+      col,
+      rect: projectRectToScreen(col.x, 10, col.w, 30, panX, panY, zoom),
+    })),
+  );
+
+  let projectedNodes = $derived(
+    graph.nodes.map((node) => ({
+      node,
+      rect: projectRectToScreen(node.x, node.y, node.w, node.h, panX, panY, zoom),
+    })),
+  );
+
+  let projectedEdges = $derived.by(() => {
+    const rectMap = new Map<string, ScreenRect>();
+    for (const pn of projectedNodes) rectMap.set(pn.node.id, pn.rect);
+    return graph.edges
+      .map((edge) => {
+        const fromRect = rectMap.get(edge.from);
+        const toRect = rectMap.get(edge.to);
+        if (!fromRect || !toRect) return null;
+        return {
+          edge,
+          path: projectBezierPath(fromRect, toRect),
+        };
+      })
+      .filter((item): item is { edge: (typeof graph.edges)[number]; path: string } => item !== null);
+  });
 
   // Lookup maps for inspector
   let reqByKey = $derived.by(() => {
@@ -266,11 +441,19 @@
   }
 </script>
 
-<div class="graph-shell">
+{#if isMaximized}
+  <div class="graph-backdrop" role="presentation" onclick={toggleMaximize}></div>
+{/if}
+
+<div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
     <div class="graph-hint">
       <Icon name="network" size={14} class="ico-muted" />
-      <span>ドラッグで移動 · ホイールで拡大縮小 · クリックで詳細 · ダブルクリックで中央フォーカス</span>
+      {#if isMaximized}
+        <span>ドラッグで移動 · ホイールで拡大縮小 · Escで通常表示 · クリックで詳細</span>
+      {:else}
+        <span>ドラッグで移動 · Ctrl/Cmd+ホイールで拡大縮小 · クリックで詳細 · ダブルクリックで中央フォーカス</span>
+      {/if}
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
@@ -281,13 +464,30 @@
         <Icon name="zoom-in" size={13} />
       </button>
       <button type="button" class="btn ghost small" onclick={fitToView} title="全体を表示">
-        <Icon name="maximize" size={13} />
+        <Icon name="scan" size={13} />
         全体表示
+      </button>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={toggleMaximize}
+        title={isMaximized ? '通常表示に戻す' : 'グラフを最大化'}
+        aria-pressed={isMaximized}
+      >
+        <Icon name={isMaximized ? 'minimize' : 'maximize'} size={13} />
+        {isMaximized ? '元に戻す' : '最大化'}
       </button>
     </div>
   </div>
 
-  <div class="graph-body" class:has-inspector={!!selectedNode}>
+  <div
+    class="graph-body"
+    class:has-inspector={!!selectedNode}
+    class:inspector-is-collapsed={!!selectedNode && inspectorCollapsed}
+    class:resizing-inspector={resizingInspector}
+    style={selectedNode && !inspectorCollapsed ? `--inspector-w: ${inspectorWidth}px;` : undefined}
+    bind:this={graphBodyEl}
+  >
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
@@ -296,6 +496,7 @@
       role="application"
       aria-label="5層トレーサビリティ・ノードグラフ"
       tabindex="0"
+      style="background-size: {gridStepPx}px {gridStepPx}px; background-position: {Math.round(panX)}px {Math.round(panY)}px;"
       bind:this={containerEl}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
@@ -305,35 +506,44 @@
     >
       <div
         class="graph-stage"
-        style="transform: translate({panX}px, {panY}px) scale({zoom}); width:{graph.width}px; height:{graph.height}px;"
+        data-zoom={zoom}
+        data-pan-x={panX}
+        data-pan-y={panY}
       >
-        <!-- Column Headers -->
-        {#each graph.columns as col (col.layer)}
-          <div class="col-header" style="left:{col.x}px; width:{col.w}px;">
-            <Icon name={layerIcon(col.layer)} size={13} class="ico-muted" />
-            <span class="col-title">{col.label}</span>
-            <span class="col-sub">{col.sublabel}</span>
-          </div>
-        {/each}
-
-        <!-- Edges SVG Layer -->
-        <svg class="edges-svg" width={graph.width} height={graph.height} viewBox="0 0 {graph.width} {graph.height}">
-          {#each graph.edges as edge (edge.id)}
-            {@const isHighlighted = !lineage || lineage.edgeIds.has(edge.id)}
-            {@const isFocusEdge = !!lineage && lineage.edgeIds.has(edge.id)}
+        <!-- Edges SVG Layer (Screen-space native DPR vectors) -->
+        <svg class="edges-svg" aria-hidden="true">
+          {#each projectedEdges as pe (pe.edge.id)}
+            {@const isHighlighted = !lineage || lineage.edgeIds.has(pe.edge.id)}
+            {@const isFocusEdge = !!lineage && lineage.edgeIds.has(pe.edge.id)}
             <path
-              d={edge.path}
+              d={pe.path}
               fill="none"
-              stroke={edgeColor(edge.status, isFocusEdge)}
-              stroke-width={isFocusEdge ? 2.2 : 1.4}
+              stroke={edgeColor(pe.edge.status, isFocusEdge)}
+              stroke-width={isFocusEdge ? Math.max(1.5, 2.2 * zoom) : Math.max(1, 1.4 * zoom)}
               stroke-opacity={isHighlighted ? (isFocusEdge ? 0.95 : 0.65) : 0.14}
-              stroke-dasharray={edge.status === 'warn' ? '5 4' : undefined}
+              stroke-dasharray={pe.edge.status === 'warn' ? '5 4' : undefined}
             />
           {/each}
         </svg>
 
-        <!-- Nodes HTML Layer -->
-        {#each graph.nodes as node (node.id)}
+        <!-- Column Headers (Integer pixel placement, zero CSS scale) -->
+        {#each projectedColumns as pc (pc.col.layer)}
+          <div
+            class="col-header"
+            style="left:{pc.rect.left}px; top:{pc.rect.top}px; width:{pc.rect.width}px; padding:{typo.headerPadY}px {typo.headerPadX}px; border-radius:{typo.headerRadiusPx}px;"
+          >
+            <Icon name={layerIcon(pc.col.layer)} size={typo.headerIconPx} class="ico-muted" />
+            <span class="col-title" style="font-size:{typo.headerTitlePx}px;">{pc.col.label}</span>
+            {#if typo.showColumnSublabel}
+              <span class="col-sub" style="font-size:{typo.headerSubPx}px;">{pc.col.sublabel}</span>
+            {/if}
+          </div>
+        {/each}
+
+        <!-- Nodes HTML Layer (Integer pixel placement + native DPR typography, zero CSS scale) -->
+        {#each projectedNodes as pn (pn.node.id)}
+          {@const node = pn.node}
+          {@const rect = pn.rect}
           {@const isHighlighted = !lineage || lineage.nodeIds.has(node.id)}
           {@const isSelected = selectedId === node.id}
           <button
@@ -342,18 +552,19 @@
             class:dim={!isHighlighted}
             class:selected={isSelected}
             class:missing={node.missing}
-            style="left:{node.x}px; top:{node.y}px; width:{node.w}px; height:{node.h}px;"
+            style="left:{rect.left}px; top:{rect.top}px; width:{rect.width}px; height:{rect.height}px; padding:{typo.padY}px {typo.padRight}px {typo.padY}px {typo.padLeft}px; gap:{typo.gapPx}px; border-radius:{typo.radiusPx}px; border-left-width:{typo.borderLeftPx}px;"
             title={node.fullTitle}
             onmouseenter={() => (hoveredId = node.id)}
             onmouseleave={() => (hoveredId = null)}
             onclick={() => onNodeClick(node)}
             ondblclick={() => {
               selectedId = node.id;
+              inspectorCollapsed = false;
               focusNode(node);
             }}
           >
             <div class="g-node-top">
-              <span class="g-node-key">
+              <span class="g-node-key" style="font-size:{typo.keyFontPx}px;">
                 <Icon
                   name={node.status === 'ok'
                     ? node.layer === 'test'
@@ -364,7 +575,7 @@
                       : node.status === 'warn'
                         ? 'alert-triangle'
                         : layerIcon(node.layer)}
-                  size={13}
+                  size={typo.iconPx}
                   class={node.status === 'ok'
                     ? 'ico-ok'
                     : node.status === 'ng'
@@ -376,141 +587,228 @@
                 <span class="g-key-txt">{node.key}</span>
               </span>
             </div>
-            <div class="g-node-title">{node.title}</div>
-            {#if node.layer === 'product' || node.layer === 'req' || node.layer === 'spec'}
-              <div class="g-node-sub">{node.subtitle}</div>
+            <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
+            {#if typo.showSubtitle && (node.layer === 'product' || node.layer === 'req' || node.layer === 'spec')}
+              <div class="g-node-sub" style="font-size:{typo.subFontPx}px;">{node.subtitle}</div>
             {/if}
           </button>
         {/each}
       </div>
+
+      {#if wheelHintVisible && !isMaximized}
+        <div class="wheel-hint" role="status" aria-live="polite">
+          Ctrl / Cmd + ホイールでズーム（最大化時はホイール単独でズーム）
+        </div>
+      {/if}
     </div>
 
-    <!-- Docked Right-Side Node Inspector (visible immediately without scrolling) -->
+    <!-- Docked Right-Side Node Inspector (collapsible + drag-resizable) -->
     {#if selectedNode}
-      <aside class="inspector" aria-label="ノード詳細インスペクタ">
-        <div class="inspector-head">
-          <div class="inspector-title">
-            <Icon name={layerIcon(selectedNode.layer)} size={15} class="ico-muted" />
-            <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
-            <strong>{selectedNode.key}</strong>
-          </div>
-          <div class="row-actions" style="margin-top:0;">
-            <button
-              type="button"
-              class="btn ghost small"
-              onclick={() => focusNode(selectedNode!)}
-              title="このノードを中央に表示"
-            >
-              <Icon name="target" size={12} />
-            </button>
-            <button type="button" class="btn ghost small" onclick={() => (selectedId = null)} title="閉じる">
-              <Icon name="x" size={13} />
-            </button>
-          </div>
-        </div>
+      {#if inspectorCollapsed}
+        <aside class="inspector inspector-collapsed" aria-label="折りたたまれたノード詳細インスペクタ">
+          <button
+            type="button"
+            class="btn ghost small"
+            onclick={() => (inspectorCollapsed = false)}
+            title="インスペクタを展開"
+            aria-label="インスペクタを展開"
+          >
+            <Icon name="panel-right-open" size={14} />
+          </button>
+          <span class="collapsed-key" title={selectedNode.key}>{selectedNode.key}</span>
+          <button
+            type="button"
+            class="btn ghost small"
+            onclick={() => {
+              selectedId = null;
+              inspectorCollapsed = false;
+            }}
+            title="閉じる"
+            aria-label="インスペクタを閉じる"
+          >
+            <Icon name="x" size={13} />
+          </button>
+        </aside>
+      {:else}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="inspector-resizer"
+          class:active={resizingInspector}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="インスペクタの幅を変更"
+          aria-valuemin={INSPECTOR_MIN_WIDTH}
+          aria-valuemax={INSPECTOR_MAX_WIDTH}
+          aria-valuenow={inspectorWidth}
+          tabindex="0"
+          title="ドラッグで幅変更 · ダブルクリックでリセット"
+          onpointerdown={onInspectorResizeDown}
+          onpointermove={onInspectorResizeMove}
+          onpointerup={endInspectorResize}
+          onpointercancel={endInspectorResize}
+          ondblclick={() => (inspectorWidth = INSPECTOR_DEFAULT_WIDTH)}
+          onkeydown={onInspectorResizeKeyDown}
+        ></div>
 
-        <div class="inspector-body">
-          {#if selectedNode.layer !== 'product'}
-            <div class="insp-fulltitle">{selectedNode.fullTitle}</div>
-          {/if}
-
-          {#if selectedNode.refKey && (selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
-            <div class="insp-actions">
-              <button type="button" class="btn secondary small" onclick={() => onOpenSpec(selectedNode!.refKey!)}>
-                <Icon name="external-link" size={12} />
-                Specs &amp; EARS で開く
+        <aside class="inspector" aria-label="ノード詳細インスペクタ">
+          <div class="inspector-head">
+            <div class="inspector-title">
+              <Icon name={layerIcon(selectedNode.layer)} size={15} class="ico-muted" />
+              <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
+              <strong>{selectedNode.key}</strong>
+            </div>
+            <div class="row-actions" style="margin-top:0;">
+              <button
+                type="button"
+                class="btn ghost small"
+                onclick={() => focusNode(selectedNode!)}
+                title="このノードを中央に表示"
+              >
+                <Icon name="target" size={12} />
+              </button>
+              <button
+                type="button"
+                class="btn ghost small"
+                onclick={() => (inspectorCollapsed = true)}
+                title="インスペクタを折りたたむ"
+                aria-label="インスペクタを折りたたむ"
+              >
+                <Icon name="panel-right-close" size={13} />
+              </button>
+              <button
+                type="button"
+                class="btn ghost small"
+                onclick={() => {
+                  selectedId = null;
+                  inspectorCollapsed = false;
+                }}
+                title="閉じる"
+              >
+                <Icon name="x" size={13} />
               </button>
             </div>
-          {/if}
+          </div>
 
-          {#if selectedNode.layer === 'product'}
-            <p class="mt-0" style="font-size:13px; line-height:1.6;">{report.product.purpose}</p>
-            <div class="insp-stack">
-              <div>
-                <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
-                <ul class="insp-list">
-                  {#each report.product.personas as p (p.role)}
-                    <li><strong>{p.role}:</strong> {p.goal}</li>
-                  {/each}
-                </ul>
-              </div>
-              <div>
-                <div class="insp-label"><Icon name="layers" size={13} /> 設計原則</div>
-                <ul class="insp-list">
-                  {#each report.product.principles as pr, i (i)}
-                    <li>{pr}</li>
-                  {/each}
-                </ul>
-              </div>
-              <div>
-                <div class="insp-label"><Icon name="ban" size={13} /> 非目標</div>
-                <ul class="insp-list">
-                  {#each report.product.non_goals as ng, i (i)}
-                    <li>{ng}</li>
-                  {/each}
-                </ul>
-              </div>
-            </div>
-          {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
-            {@const rq = reqByKey.get(selectedNode.refKey)!}
-            {#if rq.req.body_md}
-              <div class="md-rendered">
-                {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
-              </div>
+          <div class="inspector-body">
+            {#if selectedNode.layer !== 'product'}
+              <div class="insp-fulltitle">{selectedNode.fullTitle}</div>
             {/if}
-            <div class="insp-label mt-8"><Icon name="file-code" size={13} /> 紐づく SPEC</div>
-            <div class="insp-spec-links">
-              {#each rq.specs as sp (sp.spec.key)}
-                <button
-                  type="button"
-                  class="btn ghost small"
-                  onclick={() => {
-                    selectedId = `spec:${sp.spec.key}`;
-                  }}
-                >
-                  <Icon name="file-code" size={12} />
-                  {sp.spec.key}: {sp.spec.title}
+
+            {#if selectedNode.refKey && (selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
+              <div class="insp-actions">
+                <button type="button" class="btn secondary small" onclick={() => onOpenSpec(selectedNode!.refKey!)}>
+                  <Icon name="external-link" size={12} />
+                  Specs &amp; EARS で開く
                 </button>
-              {/each}
-            </div>
-          {:else if selectedNode.layer === 'spec' && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
-            {@const sp = specByKey.get(selectedNode.refKey)!}
-            <EarsCardList lint={sp.ears} compact={true} />
-            <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
-          {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
-            {@const detail = getSelectedEvidence(selectedNode)!}
-            <div class="ev-detail-meta">
-              <code>{detail.ev.symbol}</code>
-              <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
-              {#if detail.ev.is_test}
-                <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
-                  {detail.ev.status?.toUpperCase() || 'NOT RUN'}
-                  {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
-                    · {formatDurationMS(detail.ev.duration_ms)}
-                  {/if}
-                </span>
-              {/if}
-            </div>
-            <pre class="log-view mt-8">{detail.ev.snippet}</pre>
-            {#if detail.ev.output}
-              <pre class="log-view mt-8">{detail.ev.output}</pre>
+              </div>
             {/if}
-          {:else}
-            <p class="muted mb-0">{selectedNode.fullTitle}</p>
-          {/if}
-        </div>
-      </aside>
+
+            {#if selectedNode.layer === 'product'}
+              <p class="mt-0" style="font-size:13px; line-height:1.6;">{report.product.purpose}</p>
+              <div class="insp-stack">
+                <div>
+                  <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
+                  <ul class="insp-list">
+                    {#each report.product.personas as p (p.role)}
+                      <li><strong>{p.role}:</strong> {p.goal}</li>
+                    {/each}
+                  </ul>
+                </div>
+                <div>
+                  <div class="insp-label"><Icon name="layers" size={13} /> 設計原則</div>
+                  <ul class="insp-list">
+                    {#each report.product.principles as pr, i (i)}
+                      <li>{pr}</li>
+                    {/each}
+                  </ul>
+                </div>
+                <div>
+                  <div class="insp-label"><Icon name="ban" size={13} /> 非目標</div>
+                  <ul class="insp-list">
+                    {#each report.product.non_goals as ng, i (i)}
+                      <li>{ng}</li>
+                    {/each}
+                  </ul>
+                </div>
+              </div>
+            {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
+              {@const rq = reqByKey.get(selectedNode.refKey)!}
+              {#if rq.req.body_md}
+                <div class="md-rendered">
+                  {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
+                </div>
+              {/if}
+              <div class="insp-label mt-8"><Icon name="file-code" size={13} /> 紐づく SPEC</div>
+              <div class="insp-spec-links">
+                {#each rq.specs as sp (sp.spec.key)}
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    onclick={() => {
+                      selectedId = `spec:${sp.spec.key}`;
+                    }}
+                  >
+                    <Icon name="file-code" size={12} />
+                    {sp.spec.key}: {sp.spec.title}
+                  </button>
+                {/each}
+              </div>
+            {:else if selectedNode.layer === 'spec' && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
+              {@const sp = specByKey.get(selectedNode.refKey)!}
+              <EarsCardList lint={sp.ears} compact={true} />
+              <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
+            {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
+              {@const detail = getSelectedEvidence(selectedNode)!}
+              <div class="ev-detail-meta">
+                <code>{detail.ev.symbol}</code>
+                <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
+                {#if detail.ev.is_test}
+                  <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
+                    {detail.ev.status?.toUpperCase() || 'NOT RUN'}
+                    {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
+                      · {formatDurationMS(detail.ev.duration_ms)}
+                    {/if}
+                  </span>
+                {/if}
+              </div>
+              <pre class="log-view mt-8">{detail.ev.snippet}</pre>
+              {#if detail.ev.output}
+                <pre class="log-view mt-8">{detail.ev.output}</pre>
+              {/if}
+            {:else}
+              <p class="muted mb-0">{selectedNode.fullTitle}</p>
+            {/if}
+          </div>
+        </aside>
+      {/if}
     {/if}
   </div>
 </div>
 
 <style>
+  .graph-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 10, 16, 0.72);
+    z-index: 44;
+  }
   .graph-shell {
     background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
     margin-bottom: 14px;
+  }
+  .graph-shell.maximized {
+    position: fixed;
+    inset: 12px;
+    z-index: 45;
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.7);
+    border-color: var(--border-strong);
   }
   .graph-topbar {
     display: flex;
@@ -521,6 +819,7 @@
     background: var(--panel);
     gap: 10px;
     flex-wrap: wrap;
+    flex-shrink: 0;
   }
   .graph-hint {
     display: flex;
@@ -533,6 +832,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
   }
   .zoom-label {
     font-family: var(--mono);
@@ -547,21 +847,44 @@
     height: min(68vh, 680px);
     min-height: 460px;
   }
+  .graph-shell.maximized .graph-body {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
   .graph-body.has-inspector {
-    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-columns: minmax(0, 1fr) 6px var(--inspector-w, 400px);
+  }
+  .graph-body.has-inspector.inspector-is-collapsed {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+  .graph-body.resizing-inspector {
+    user-select: none;
   }
   @media (max-width: 1080px) {
-    .graph-body.has-inspector {
+    .graph-body.has-inspector,
+    .graph-body.has-inspector.inspector-is-collapsed {
       grid-template-columns: 1fr;
       height: auto;
     }
     .graph-body.has-inspector .graph-viewport {
       height: 440px;
     }
+    .inspector-resizer {
+      display: none;
+    }
     .inspector {
       border-left: none;
       border-top: 1px solid var(--border);
       max-height: 420px;
+    }
+    .inspector.inspector-collapsed {
+      flex-direction: row;
+      justify-content: space-between;
+      padding: 6px 10px;
+    }
+    .collapsed-key {
+      writing-mode: horizontal-tb;
     }
   }
   .graph-viewport {
@@ -570,12 +893,14 @@
     height: 100%;
     overflow: hidden;
     cursor: grab;
-    touch-action: none;
+    touch-action: pan-y;
     background-color: var(--bg-elev);
     background-image: radial-gradient(rgba(139, 148, 158, 0.16) 1px, transparent 1px);
-    background-size: 20px 20px;
     user-select: none;
     outline: none;
+  }
+  .graph-shell.maximized .graph-viewport {
+    touch-action: none;
   }
   .graph-viewport:focus-visible {
     box-shadow: inset 0 0 0 1px var(--blue);
@@ -585,51 +910,65 @@
   }
   .graph-stage {
     position: absolute;
-    top: 0;
-    left: 0;
-    transform-origin: 0 0;
-    will-change: transform;
+    inset: 0;
+    overflow: hidden;
+  }
+  .wheel-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    background: rgba(19, 25, 36, 0.94);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-size: 11.5px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+    z-index: 5;
   }
   .col-header {
     position: absolute;
-    top: 10px;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    background: rgba(19, 25, 36, 0.9);
+    gap: 5px;
+    background: rgba(19, 25, 36, 0.92);
     border: 1px solid var(--border);
-    border-radius: 6px;
     pointer-events: none;
+    overflow: hidden;
   }
   .col-title {
-    font-size: 11.5px;
     font-weight: 700;
     color: var(--text);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .col-sub {
-    font-size: 10.5px;
     color: var(--muted);
     margin-left: auto;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .edges-svg {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
+    overflow: visible;
   }
   .g-node {
     position: absolute;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 2px;
-    padding: 6px 10px 6px 12px;
     background: var(--panel);
     border: 1px solid var(--border-strong);
-    border-left-width: 3px;
-    border-radius: 7px;
+    border-left-style: solid;
     color: var(--text);
     text-align: left;
     cursor: pointer;
@@ -677,17 +1016,18 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
+    min-width: 0;
   }
   .g-node-key {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-family: var(--mono);
-    font-size: 11.5px;
     font-weight: 700;
     color: var(--text);
     min-width: 0;
+    line-height: 1.2;
   }
   .g-key-txt {
     overflow: hidden;
@@ -695,11 +1035,11 @@
     white-space: nowrap;
   }
   .g-node-title {
-    font-size: 11.5px;
     color: #c9d1d9;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.25;
   }
   .g-node.layer-product .g-node-title {
     white-space: normal;
@@ -707,24 +1047,58 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
-    line-height: 1.35;
+    line-height: 1.3;
   }
   .g-node-sub {
     font-family: var(--mono);
-    font-size: 10.5px;
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.2;
   }
 
+  .inspector-resizer {
+    position: relative;
+    width: 6px;
+    cursor: col-resize;
+    background: var(--border);
+    background-clip: content-box;
+    padding: 0 2px;
+    touch-action: none;
+    outline: none;
+    transition: background-color 0.12s ease;
+  }
+  .inspector-resizer:hover,
+  .inspector-resizer:focus-visible,
+  .inspector-resizer.active {
+    background-color: var(--blue);
+  }
   .inspector {
     background: var(--panel);
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     overflow: hidden;
+  }
+  .inspector.inspector-collapsed {
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 4px;
+    gap: 8px;
+  }
+  .collapsed-key {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-height: 220px;
   }
   .inspector-head {
     display: flex;
