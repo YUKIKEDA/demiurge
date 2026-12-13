@@ -763,6 +763,42 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByTestId('back-to-step-1-btn').click();
     await expect(page.getByTestId('wizard-panel-1')).toBeVisible();
 
+    // 10. 6層ノードグラフに「機能軸」フィルタと各ノードの機能バッジが表示され、クリックで系譜ハイライトできること
+    await page.getByRole('button', { name: '品質ダッシュボード' }).click();
+    await page.getByRole('button', { name: '全体グラフ' }).click();
+    const featBar = page.getByTestId('graph-feature-filter');
+    await expect(featBar).toBeVisible();
+    await expect(page.getByTestId('node-feature-pill').first()).toBeVisible();
+    await featBar.getByTestId('feature-chip-verify').click();
+    await expect(featBar.getByTestId('feature-chip-verify')).toHaveClass(/active/);
+
+    // 11. 個人PATフォームが中央寄せされず左揃えで全幅表示されること
+    await page.getByTestId('sidebar-copilot-btn').click();
+    const copilotDlg = page.getByRole('dialog');
+    await expect(copilotDlg).toBeVisible();
+    const segBox = await copilotDlg.getByTestId('personal-method-tabs').boundingBox();
+    const patBox = await copilotDlg.getByTestId('personal-pat-input').boundingBox();
+    expect(segBox).not.toBeNull();
+    expect(patBox).not.toBeNull();
+    if (segBox && patBox) {
+      expect(Math.abs(patBox.x - segBox.x)).toBeLessThanOrEqual(4);
+    }
+    await copilotDlg.getByTestId('modal-close-btn').click();
+
+    // 12. 仕様詳細の実装ボタンに造語が無く、プロンプト確認ボックスが潰れず十分読める高さ(>=160px)で表示されること
+    await page.getByRole('button', { name: '仕様一覧' }).click();
+    await page.locator('[data-testid="specs-hierarchy-tree"]').getByText('SPEC-001').first().click();
+    await expect(page.getByText('ローカル実行型')).toHaveCount(0);
+    await expect(page.getByText('GitHub委譲型')).toHaveCount(0);
+    await page.getByTestId('prompt-preview-btn').click();
+    const promptBox = page.getByTestId('prompt-preview-box');
+    await expect(promptBox).toBeVisible();
+    const promptRect = await promptBox.boundingBox();
+    expect(promptRect).not.toBeNull();
+    if (promptRect) {
+      expect(promptRect.height).toBeGreaterThanOrEqual(160);
+    }
+
     expect(errors).toEqual([]);
   });
 });

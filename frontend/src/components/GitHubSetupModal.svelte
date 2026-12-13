@@ -1102,7 +1102,6 @@
     border: 1px solid rgba(63, 185, 80, 0.35);
     color: #7ee787;
   }
-  .personal-box,
   .personal-head {
     display: flex;
     align-items: center;

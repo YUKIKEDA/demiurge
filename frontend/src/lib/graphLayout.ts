@@ -5,6 +5,35 @@ import { formatDurationMS } from './ears';
 export type GraphLayer = 'product' | 'story' | 'req' | 'spec' | 'impl' | 'test';
 export type NodeHealth = 'ok' | 'warn' | 'ng' | 'muted';
 
+export interface FeatureTag {
+  id: string;
+  label: string;
+}
+
+export interface FeatureSummary {
+  id: string;
+  label: string;
+  specCount: number;
+}
+
+export const FEATURE_LABEL_MAP: Record<string, string> = {
+  verify: '品質検証・自動保証',
+  db: '仕様検索・トレース',
+  ai: 'AI対話・ドラフト',
+  'web-ui': 'UI・可視化',
+  ui: 'UI・操作性',
+  config: '設定・運用基盤',
+  github: 'GitHub連携',
+  ops: '運用・デプロイ',
+  runner: '自動実装ランナー',
+};
+
+export function featureLabel(component?: string): string {
+  const key = (component || '').trim().toLowerCase();
+  if (!key) return '共通機能';
+  return FEATURE_LABEL_MAP[key] ?? component!.trim();
+}
+
 export interface GraphNode {
   id: string;
   layer: GraphLayer;
@@ -20,6 +49,9 @@ export interface GraphNode {
   missing?: boolean;
   refKey?: string;
   evidenceIndex?: number;
+  feature?: string;
+  featureLabel?: string;
+  features?: FeatureTag[];
 }
 
 export interface GraphEdge {
@@ -43,15 +75,16 @@ export interface AssuranceGraphModel {
   nodes: GraphNode[];
   edges: GraphEdge[];
   columns: GraphColumn[];
+  features: FeatureSummary[];
   width: number;
   height: number;
 }
 
 const COL_W = {
-  product: 224,
-  story: 226,
-  req: 226,
-  spec: 244,
+  product: 230,
+  story: 256,
+  req: 248,
+  spec: 262,
   impl: 236,
   test: 236,
 } as const;
@@ -62,7 +95,7 @@ const HEADER_H = 54;
 const PAD_BOTTOM = 28;
 const LEAF_H = 52;
 const LEAF_GAP = 10;
-const SPEC_H = 58;
+const SPEC_H = 66;
 const SPEC_GAP = 14;
 const REQ_GAP = 22;
 const STORY_GAP = 28;
@@ -103,6 +136,7 @@ interface ReqGroupInput {
   status: NodeHealth;
   missing?: boolean;
   refKey?: string;
+  component?: string;
   specs: SpecAssurance[];
 }
 
@@ -112,13 +146,15 @@ interface StoryClusterInput {
 }
 
 function toReqGroup(rq: ReqAssurance): ReqGroupInput {
+  const comp = rq.req.component || rq.specs[0]?.spec.component || '';
   return {
     id: `req:${rq.req.key}`,
     key: rq.req.key,
     title: rq.req.title,
-    subtitle: `${rq.passed_specs}/${rq.total_specs} SPEC${rq.req.component ? ` · ${rq.req.component}` : ''}`,
+    subtitle: `${rq.passed_specs}/${rq.total_specs} SPEC`,
     status: mapAssuranceHealth(rq.health_status),
     refKey: rq.req.key,
+    component: comp,
     specs: rq.specs,
   };
 }
@@ -297,6 +333,7 @@ export function buildAssuranceGraph(
           const specId = `spec:${sp.spec.key}`;
           const specHealth = mapAssuranceHealth(sp.assurance_status);
           const specY = specStartY + (blockH - SPEC_H) / 2;
+          const specComp = (sp.spec.component || grp.component || '').trim().toLowerCase();
           addNode({
             id: specId,
             layer: 'spec',
@@ -305,11 +342,13 @@ export function buildAssuranceGraph(
             w: COL_W.spec,
             h: SPEC_H,
             key: sp.spec.key,
-            title: clip(sp.spec.title, 20),
+            title: clip(sp.spec.title, 26),
             fullTitle: sp.spec.title,
-            subtitle: `受け入れ条件 ${sp.ears.clauses.length}件${sp.spec.component ? ` · ${sp.spec.component}` : ''}`,
+            subtitle: `受け入れ条件 ${sp.ears.clauses.length}件`,
             status: specHealth,
             refKey: sp.spec.key,
+            feature: specComp || undefined,
+            featureLabel: specComp ? featureLabel(specComp) : undefined,
           });
           specNodeIds.push(specId);
 
@@ -426,8 +465,18 @@ export function buildAssuranceGraph(
       }
 
       const groupH = cursorY - groupStartY;
-      const reqH = 62;
+      const reqH = 70;
       const reqY = groupStartY + (groupH - reqH) / 2;
+      const reqFeatSet = new Map<string, string>();
+      if (grp.component) {
+        const k = grp.component.trim().toLowerCase();
+        if (k) reqFeatSet.set(k, featureLabel(k));
+      }
+      for (const sp of grp.specs) {
+        const k = (sp.spec.component || '').trim().toLowerCase();
+        if (k) reqFeatSet.set(k, featureLabel(k));
+      }
+      const reqFeatures: FeatureTag[] = Array.from(reqFeatSet.entries()).map(([id, label]) => ({ id, label }));
       addNode({
         id: grp.id,
         layer: 'req',
@@ -436,12 +485,15 @@ export function buildAssuranceGraph(
         w: COL_W.req,
         h: reqH,
         key: grp.key,
-        title: clip(grp.title, 18),
+        title: clip(grp.title, 24),
         fullTitle: grp.title,
         subtitle: grp.subtitle,
         status: grp.status,
         missing: grp.missing,
         refKey: grp.refKey,
+        feature: reqFeatures[0]?.id,
+        featureLabel: reqFeatures[0]?.label,
+        features: reqFeatures,
       });
       clusterReqIds.push(grp.id);
 
@@ -457,10 +509,22 @@ export function buildAssuranceGraph(
 
     if (showStory && cluster.story) {
       const clusterH = cursorY - clusterStartY;
-      const storyH = 66;
+      const storyH = 82;
       const storyY = clusterStartY + (clusterH - storyH) / 2;
       const storyId = `story:${cluster.story.story.key}`;
       const storyHealth = mapAssuranceHealth(cluster.story.health_status);
+      const storyFeatMap = new Map<string, string>();
+      for (const g of cluster.groups) {
+        if (g.component) {
+          const k = g.component.trim().toLowerCase();
+          if (k) storyFeatMap.set(k, featureLabel(k));
+        }
+        for (const sp of g.specs) {
+          const k = (sp.spec.component || '').trim().toLowerCase();
+          if (k) storyFeatMap.set(k, featureLabel(k));
+        }
+      }
+      const storyFeatures: FeatureTag[] = Array.from(storyFeatMap.entries()).map(([id, label]) => ({ id, label }));
       addNode({
         id: storyId,
         layer: 'story',
@@ -469,11 +533,12 @@ export function buildAssuranceGraph(
         w: COL_W.story,
         h: storyH,
         key: cluster.story.story.key,
-        title: clip(cluster.story.story.title, 18),
+        title: clip(cluster.story.story.title, 24),
         fullTitle: cluster.story.story.title,
         subtitle: `${cluster.groups.length} REQ · ${cluster.story.passed_specs}/${cluster.story.total_specs} SPEC`,
         status: storyHealth,
         refKey: cluster.story.story.key,
+        features: storyFeatures,
       });
       storyNodeIds.push(storyId);
       for (const rid of clusterReqIds) {
@@ -533,7 +598,42 @@ export function buildAssuranceGraph(
   const width = lastCol ? lastCol.x + lastCol.w + PAD_X : 600;
   const height = contentBottom + PAD_BOTTOM;
 
-  return { nodes, edges, columns, width, height };
+  const featCounts = new Map<string, number>();
+  for (const n of nodes) {
+    if (n.layer === 'spec' && n.feature) {
+      featCounts.set(n.feature, (featCounts.get(n.feature) ?? 0) + 1);
+    }
+  }
+  const features: FeatureSummary[] = Array.from(featCounts.entries(), ([id, specCount]) => ({
+    id,
+    label: featureLabel(id),
+    specCount,
+  }));
+  // oxlint-disable-next-line unicorn/no-array-sort
+  features.sort((a, b) => b.specCount - a.specCount || a.label.localeCompare(b.label, 'ja'));
+
+  return { nodes, edges, columns, features, width, height };
+}
+
+/**
+ * Collects all nodes and edges across all 6 layers that belong to or realize a given feature/component.
+ */
+export function collectFeatureLineage(
+  featureId: string,
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+): { nodeIds: Set<string>; edgeIds: Set<string> } {
+  const nodeIds = new Set<string>();
+  const edgeIds = new Set<string>();
+  const seedIds = nodes
+    .filter((n) => (n.layer === 'spec' || n.layer === 'req') && (n.feature === featureId || n.features?.some((f) => f.id === featureId)))
+    .map((n) => n.id);
+  for (const sid of seedIds) {
+    const sub = collectLineage(sid, edges);
+    for (const id of sub.nodeIds) nodeIds.add(id);
+    for (const eid of sub.edgeIds) edgeIds.add(eid);
+  }
+  return { nodeIds, edgeIds };
 }
 
 export function collectLineage(

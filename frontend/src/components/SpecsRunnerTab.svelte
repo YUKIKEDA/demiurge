@@ -599,25 +599,70 @@
         {/if}
 
         {#if selectedItem.item_type === 'spec'}
-          <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
-            <button class="btn" onclick={() => startRunner('local')}>
-              <Icon name="terminal" size={14} />
-              ローカル実行型で実装
-            </button>
-            <button class="btn secondary" onclick={() => startRunner('github')}>
-              <Icon name="git-pull-request" size={14} />
-              GitHub委譲型 (Issue)
-            </button>
-            <button class="btn ghost" onclick={loadPromptPreview}>
-              <Icon name="code" size={14} />
-              プロンプト確認
-            </button>
+          <div class="impl-actions-section">
+            <div class="impl-actions-head">
+              <strong>この仕様をもとに実装を進める</strong>
+              <span class="muted impl-actions-help">
+                手元のPCで直接実装するか、GitHub Issue を起票して AI エージェントへ実装を依頼できます。
+              </span>
+            </div>
+            <div class="row-actions" style="margin-top:6px;">
+              <button
+                type="button"
+                class="btn"
+                onclick={() => startRunner('local')}
+                title="このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います"
+              >
+                <Icon name="terminal" size={14} />
+                このマシンで自動実装
+              </button>
+              <button
+                type="button"
+                class="btn secondary"
+                onclick={() => startRunner('github')}
+                title="GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます"
+              >
+                <Icon name="git-pull-request" size={14} />
+                GitHub Issue を起票して実装依頼
+              </button>
+              <button
+                type="button"
+                class="btn ghost"
+                onclick={loadPromptPreview}
+                title="AI に渡す実装指示プロンプトの全文を確認・コピーします"
+                data-testid="prompt-preview-btn"
+              >
+                <Icon name="code" size={14} />
+                実装プロンプトを確認
+              </button>
+            </div>
           </div>
         {/if}
 
         {#if promptPreview}
-          <h4 class="mt-8">生成された実装プロンプト</h4>
-          <pre class="log-view">{promptPreview}</pre>
+          <div class="prompt-preview-card" data-testid="prompt-preview-box">
+            <div class="prompt-preview-head">
+              <h4 class="mt-0 mb-0">生成された実装プロンプト</h4>
+              <div class="prompt-preview-actions">
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() => {
+                    navigator.clipboard?.writeText(promptPreview);
+                    onNotify('実装プロンプトをコピーしました');
+                  }}
+                >
+                  <Icon name="file-code" size={12} />
+                  コピー
+                </button>
+                <button type="button" class="btn ghost small" onclick={() => (promptPreview = '')}>
+                  <Icon name="x" size={12} />
+                  閉じる
+                </button>
+              </div>
+            </div>
+            <pre class="log-view prompt-preview-pre">{promptPreview}</pre>
+          </div>
         {/if}
       {/if}
     </div>
@@ -1021,5 +1066,48 @@
     padding: 8px 12px 4px;
     border-top: 1px solid var(--border);
     margin-top: 4px;
+  }
+  .impl-actions-section {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-top: 14px;
+    flex-shrink: 0;
+  }
+  .impl-actions-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12.5px;
+  }
+  .impl-actions-help {
+    font-size: 11.5px;
+  }
+  .prompt-preview-card {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .prompt-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .prompt-preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .prompt-preview-pre {
+    min-height: 220px;
+    max-height: 420px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
   }
 </style>

@@ -7,6 +7,7 @@
   import { formatDurationMS } from '../lib/ears';
   import {
     buildAssuranceGraph,
+    collectFeatureLineage,
     collectLineage,
     type GraphLayer,
     type GraphNode,
@@ -56,6 +57,7 @@
 
   let hoveredId = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
+  let selectedFeature = $state<string>('');
 
   // Right inspector collapse & drag resize state
   let inspectorWidth = $state(loadInspectorWidth());
@@ -374,7 +376,11 @@
   }
 
   let activeFocusId = $derived(hoveredId ?? selectedId);
-  let lineage = $derived(activeFocusId ? collectLineage(activeFocusId, graph.edges) : null);
+  let lineage = $derived.by(() => {
+    if (activeFocusId) return collectLineage(activeFocusId, graph.edges);
+    if (selectedFeature) return collectFeatureLineage(selectedFeature, graph.nodes, graph.edges);
+    return null;
+  });
 
   let selectedNode = $derived<GraphNode | null>(
     selectedId ? (graph.nodes.find((n) => n.id === selectedId) ?? null) : null,
@@ -528,6 +534,34 @@
     </div>
   </div>
 
+  {#if graph.features.length > 0}
+    <div class="feature-axis-bar" role="toolbar" aria-label="機能軸フィルタ" data-testid="graph-feature-filter">
+      <span class="feature-axis-label">
+        <Icon name="layers" size={12} class="ico-blue" />
+        機能軸:
+      </span>
+      <button
+        type="button"
+        class="feature-chip {selectedFeature === '' ? 'active' : ''}"
+        onclick={() => (selectedFeature = '')}
+      >
+        すべて
+      </button>
+      {#each graph.features as feat (feat.id)}
+        <button
+          type="button"
+          class="feature-chip {selectedFeature === feat.id ? 'active' : ''}"
+          onclick={() => (selectedFeature = selectedFeature === feat.id ? '' : feat.id)}
+          title={`「${feat.label}」に関わるストーリー・要件・仕様・実装・テストをハイライト`}
+          data-testid={`feature-chip-${feat.id}`}
+        >
+          <span>{feat.label}</span>
+          <span class="feature-chip-cnt">{feat.specCount}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <div
     class="graph-body"
     class:has-inspector={!!selectedNode}
@@ -635,9 +669,23 @@
                 />
                 <span class="g-key-txt">{node.key}</span>
               </span>
+              {#if (node.layer === 'req' || node.layer === 'spec') && node.featureLabel}
+                <span class="g-feature-pill" data-testid="node-feature-pill" title={`機能領域: ${node.featureLabel}`}>
+                  {node.featureLabel}
+                </span>
+              {/if}
             </div>
             <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
-            {#if typo.showSubtitle && (node.layer === 'product' || node.layer === 'story' || node.layer === 'req' || node.layer === 'spec')}
+            {#if node.layer === 'story' && node.features && node.features.length > 0}
+              <div class="g-story-features" title={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}>
+                {#each node.features.slice(0, 2) as ft (ft.id)}
+                  <span class="g-feature-pill" data-testid="node-feature-pill">{ft.label}</span>
+                {/each}
+                {#if node.features.length > 2}
+                  <span class="g-feature-more">+{node.features.length - 2}</span>
+                {/if}
+              </div>
+            {:else if typo.showSubtitle && (node.layer === 'product' || node.layer === 'story' || node.layer === 'req' || node.layer === 'spec')}
               <div class="g-node-sub" style="font-size:{typo.subFontPx}px;">{node.subtitle}</div>
             {/if}
           </button>
@@ -1253,5 +1301,95 @@
     gap: 8px;
     flex-wrap: wrap;
     font-size: 12px;
+  }
+  .feature-axis-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elev);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .feature-axis-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+    margin-right: 2px;
+  }
+  .feature-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .feature-chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .feature-chip.active {
+    background: rgba(88, 166, 255, 0.16);
+    border-color: var(--blue);
+    color: var(--text);
+  }
+  .feature-chip-cnt {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--muted);
+  }
+  .feature-chip.active .feature-chip-cnt {
+    background: rgba(88, 166, 255, 0.25);
+    color: var(--blue);
+  }
+  .g-node-key {
+    flex-shrink: 0;
+  }
+  .g-feature-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.25;
+    background: rgba(88, 166, 255, 0.14);
+    border: 1px solid rgba(88, 166, 255, 0.35);
+    color: #93c5fd;
+    white-space: nowrap;
+    max-width: 110px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+  }
+  .g-story-features {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    max-width: 100%;
+  }
+  .g-feature-more {
+    font-size: 9.5px;
+    color: var(--muted);
+    font-weight: 600;
+    flex-shrink: 0;
   }
 </style>
