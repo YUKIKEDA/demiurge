@@ -2,6 +2,8 @@
   // @relation(SPEC-011)
   // @relation(SPEC-012)
   // @relation(SPEC-016)
+  // @relation(SPEC-017)
+  // @relation(SPEC-018)
   import { onMount } from 'svelte';
   import { apiFetch, type HealthInfo } from './lib/api';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
@@ -27,6 +29,7 @@
   import IntakeGrillTab from './components/IntakeGrillTab.svelte';
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
   import GitHubSetupModal from './components/GitHubSetupModal.svelte';
+  import AiChatPanel from './components/AiChatPanel.svelte';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -68,6 +71,13 @@
   let toast = $state('');
   let logModal = $state<{ title: string; text: string } | null>(null);
   let showGitHubModal = $state(false);
+  let githubModalTab = $state<'github' | 'copilot'>('github');
+  let showAiChat = $state(false);
+
+  function openSettingsModal(tab: 'github' | 'copilot' = 'github') {
+    githubModalTab = tab;
+    showGitHubModal = true;
+  }
 
   // Collapsible & resizable left sidebar state
   let sidebarWidth = $state(loadSidebarWidth());
@@ -125,6 +135,13 @@
     window.history.forward();
   }
 
+  function onGlobalKeyDown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      showAiChat = !showAiChat;
+    }
+  }
+
   onMount(() => {
     const existingState = window.history.state as Partial<HistoryEntryState> | null;
     const initIdx = typeof existingState?.historyIndex === 'number' ? existingState.historyIndex : 0;
@@ -148,7 +165,11 @@
       }
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('keydown', onGlobalKeyDown);
+    };
   });
 
   $effect(() => {
@@ -323,7 +344,7 @@
         <button
           type="button"
           class="btn ghost icon-only"
-          onclick={() => (showGitHubModal = true)}
+          onclick={() => openSettingsModal('github')}
           title={GLOSSARY.githubSetup.help}
           aria-label="GitHub 連携設定を開く"
         >
@@ -333,13 +354,22 @@
         <button
           type="button"
           class="btn secondary icon-only gh-setup-btn"
-          onclick={() => (showGitHubModal = true)}
+          onclick={() => openSettingsModal('github')}
           title={health?.github_reason || GLOSSARY.githubSetup.help}
           aria-label={GLOSSARY.githubSetup.label}
         >
           <Icon name="sliders" size={14} />
         </button>
       {/if}
+      <button
+        type="button"
+        class="btn ghost icon-only"
+        onclick={() => openSettingsModal('copilot')}
+        title={health?.ai_reason || GLOSSARY.copilotSdkSetup.help}
+        aria-label={GLOSSARY.copilotSdkSetup.label}
+      >
+        <Icon name="cpu" size={14} />
+      </button>
     {:else}
       <div class="sys-card">
         <div class="sys-row">
@@ -352,10 +382,17 @@
             <Icon name="folder" size={12} />
             {health?.specs_loaded ? health.specs_dir || './specs' : 'not loaded'}
           </span>
-          <span class="sys-meta-line">
+          <button
+            type="button"
+            class="sys-meta-btn"
+            onclick={() => openSettingsModal('copilot')}
+            title={health?.ai_reason || GLOSSARY.copilotSdkSetup.help}
+            data-testid="sidebar-copilot-btn"
+          >
             <Icon name="cpu" size={12} />
-            {health ? health.ai_provider : '-'}
-          </span>
+            <span class="sys-meta-text">{health ? health.ai_provider : '-'}</span>
+            <span class="ai-dot {health?.ai_configured ? 'online' : 'warn'}"></span>
+          </button>
         </div>
       </div>
       {#if health?.github_configured}
@@ -372,7 +409,7 @@
           <button
             type="button"
             class="btn secondary icon-only"
-            onclick={() => (showGitHubModal = true)}
+            onclick={() => openSettingsModal('github')}
             title="GitHub 連携設定・監視リポジトリを確認"
             aria-label="GitHub 連携設定を開く"
           >
@@ -383,7 +420,7 @@
         <button
           type="button"
           class="btn secondary full gh-setup-btn"
-          onclick={() => (showGitHubModal = true)}
+          onclick={() => openSettingsModal('github')}
           title={health?.github_reason || GLOSSARY.githubSetup.help}
         >
           <Icon name="sliders" size={14} />
@@ -454,9 +491,23 @@
         <code class="crumb-key">{selectedItemKey}</code>
       {/if}
     </nav>
+    <div class="history-right">
+      <button
+        type="button"
+        class="btn {showAiChat ? 'secondary ai-btn-active' : 'ghost'} small ai-toggle-btn"
+        onclick={() => (showAiChat = !showAiChat)}
+        aria-pressed={showAiChat}
+        data-testid="ai-chat-toggle-btn"
+        title="{GLOSSARY.aiChat.help} (Ctrl+K)"
+      >
+        <Icon name="sparkles" size={13} class="ico-warn" />
+        <span>{GLOSSARY.aiChat.label}</span>
+        <kbd class="kbd-hint">Ctrl+K</kbd>
+      </button>
+    </div>
   </div>
 
-  <div class="tab-stage" class:scrollable={activeTab !== 'assurance' && activeTab !== 'matrix'}>
+  <div class="tab-stage">
     {#if activeTab === 'assurance'}
       <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
     {:else if activeTab === 'specs'}
@@ -482,6 +533,17 @@
   </div>
 </main>
 
+{#if showAiChat}
+  <AiChatPanel
+    {activeTab}
+    selectedKey={selectedItemKey}
+    {health}
+    onClose={() => (showAiChat = false)}
+    onOpenCopilotSettings={() => openSettingsModal('copilot')}
+    onNotify={notify}
+  />
+{/if}
+
 {#if logModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (logModal = null)}></div>
   <div class="modal">
@@ -501,6 +563,7 @@
 {#if showGitHubModal}
   <GitHubSetupModal
     {health}
+    initialTab={githubModalTab}
     onClose={() => (showGitHubModal = false)}
     onNotify={notify}
     onRefreshHealth={loadHealth}
@@ -769,9 +832,74 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .tab-stage.scrollable {
-    display: block;
-    overflow-y: auto;
+  .sys-meta-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 3px 5px;
+    margin: 0 -5px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sys-meta-btn:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .sys-meta-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ai-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .ai-dot.online {
+    background: var(--green);
+  }
+  .ai-dot.warn {
+    background: var(--amber);
+  }
+  .history-right {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ai-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ai-btn-active {
+    border-color: rgba(245, 158, 11, 0.55);
+    color: var(--text);
+  }
+  .kbd-hint {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  @media (max-width: 720px) {
+    .kbd-hint {
+      display: none;
+    }
   }
   .history-bar {
     display: flex;
@@ -789,8 +917,7 @@
       overflow-y: auto;
       padding: 12px 14px 20px;
     }
-    .tab-stage,
-    .tab-stage.scrollable {
+    .tab-stage {
       overflow: visible;
       flex: none;
     }

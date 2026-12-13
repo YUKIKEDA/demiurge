@@ -408,15 +408,17 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByRole('button', { name: '条件リセット' }).click();
     await expect(countBadge).toHaveText(initialBadgeText);
 
-    // REQ 絞り込み
+    // REQ 絞り込み (REQ-006 は SPEC-011/012/013/015/017 の 5 件)
     await page.getByLabel('要件絞り込み').selectOption('REQ-006');
-    await expect(countBadge).toContainText(`表示 4 / ${totalRows} 件`);
+    const req6Count = await page.locator('.desktop-table-card tbody tr').count();
+    expect(req6Count).toBeGreaterThanOrEqual(5);
+    await expect(countBadge).toContainText(`表示 ${req6Count} / ${totalRows} 件`);
 
     // 狭幅画面 (760px <= 860px) でテーブルが非表示になりカードレイアウトへ切替わること
     await page.setViewportSize({ width: 760, height: 900 });
     await expect(page.locator('.desktop-table-card')).toBeHidden();
     await expect(page.locator('.matrix-cards')).toBeVisible();
-    await expect(page.locator('.matrix-card')).toHaveCount(4);
+    await expect(page.locator('.matrix-card')).toHaveCount(req6Count);
 
     // カードクリックで検証詳細ドロワーが開くこと
     await page.locator('.matrix-card').first().click();
@@ -460,6 +462,135 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('enforces 100dvh app shell with zero outer scroll and zero horizontal clipping across all 5 tabs and desktop viewports (SPEC-017)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    const tabs: { id: string; heading: RegExp }[] = [
+      { id: 'assurance', heading: /品質ダッシュボード/ },
+      { id: 'specs', heading: /仕様一覧/ },
+      { id: 'matrix', heading: /関連マトリクス/ },
+      { id: 'intake', heading: /仕様作成/ },
+      { id: 'stats', heading: /カバレッジ分析/ },
+    ];
+    const viewports = [
+      { width: 1024, height: 768 },
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+      { width: 1920, height: 1080 },
+    ];
+
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      for (const t of tabs) {
+        await page.goto(`/?tab=${t.id}`, { waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('heading', { name: t.heading })).toBeVisible();
+        await page.waitForTimeout(120);
+        const metrics = await page.evaluate(() => {
+          const main = document.querySelector('main') as HTMLElement | null;
+          return {
+            mainVOverflow: main ? main.scrollHeight - main.clientHeight : 999,
+            docHOverflow: document.documentElement.scrollWidth - window.innerWidth,
+            bodyHOverflow: document.body.scrollWidth - window.innerWidth,
+          };
+        });
+        expect(
+          metrics.mainVOverflow,
+          `Outer <main> vertical scroll on tab=${t.id} at ${vp.width}x${vp.height}`,
+        ).toBeLessThanOrEqual(2);
+        expect(
+          metrics.docHOverflow,
+          `Horizontal clipping on tab=${t.id} at ${vp.width}x${vp.height}`,
+        ).toBeLessThanOrEqual(1);
+        expect(
+          metrics.bodyHOverflow,
+          `Body horizontal overflow on tab=${t.id} at ${vp.width}x${vp.height}`,
+        ).toBeLessThanOrEqual(1);
+      }
+    }
+
+    // 仕様一覧の実装ジョブ履歴ドロワーが初期折りたたみで展開可能であること
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?tab=specs', { waitUntil: 'domcontentloaded' });
+    const drawerBtn = page.getByRole('button', { name: /実装ジョブ履歴/ });
+    await expect(drawerBtn).toHaveAttribute('aria-expanded', 'false');
+    await drawerBtn.click();
+    await expect(drawerBtn).toHaveAttribute('aria-expanded', 'true');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('provides GitHub Copilot SDK config tab, compact setup modal, and dockable AI chat panel (SPEC-018)', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    // 1. GitHub 連携モーダルを開いたとき、スクロール不要で監視リポジトリ登録フォームが画面内に収まること
+    await page.getByRole('button', { name: 'GitHub 連携を設定' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const repoInput = dialog.getByLabel('GitHub オーナー');
+    await expect(repoInput).toBeVisible();
+    const modalMetrics = await dialog.evaluate((el) => {
+      const body = el.querySelector('.gh-modal-body') as HTMLElement | null;
+      return body ? body.scrollHeight - body.clientHeight : 0;
+    });
+    expect(modalMetrics).toBeLessThanOrEqual(8);
+
+    // 2. GitHub Copilot SDK タブへ切り替え、設定変更・接続テストができること
+    await dialog.getByRole('tab', { name: /GitHub Copilot SDK/ }).click();
+    await expect(dialog.getByLabel('AI プロバイダ')).toBeVisible();
+    await dialog.getByRole('button', { name: '接続テスト' }).click();
+    await expect(dialog.getByText(/疎通OK/)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // 3. サイドバーの AI プロバイダー表示クリックで直接 Copilot SDK タブが開くこと
+    await page.getByTestId('sidebar-copilot-btn').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('tab', { name: /GitHub Copilot SDK/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+
+    // 4. グローバル AI アシスタントパネルの開閉・質問送信・文脈付き応答
+    const chatToggle = page.getByTestId('ai-chat-toggle-btn');
+    await chatToggle.click();
+    const chatPanel = page.locator('.ai-dock');
+    await expect(chatPanel).toBeVisible();
+    await chatPanel.locator('textarea').fill('現在の品質保証スコアを教えて');
+    await chatPanel.getByRole('button', { name: '送信' }).click();
+    await expect(chatPanel.locator('.chat-msg.assistant')).toBeVisible();
+
+    // パネル表示中でも横はみ出し・外側縦スクロールが発生しないこと
+    const dockedMetrics = await page.evaluate(() => ({
+      docHOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      mainVOverflow: (document.querySelector('main')?.scrollHeight ?? 0) - (document.querySelector('main')?.clientHeight ?? 0),
+    }));
+    expect(dockedMetrics.docHOverflow).toBeLessThanOrEqual(1);
+    expect(dockedMetrics.mainVOverflow).toBeLessThanOrEqual(2);
+
+    // 閉じるボタンでパネルが閉じること
+    await chatPanel.getByRole('button', { name: 'AI アシスタントを閉じる' }).click();
+    await expect(chatPanel).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });

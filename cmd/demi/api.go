@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"demiurge/internal/ai"
@@ -27,6 +29,8 @@ type Server struct {
 	SpecsDir    string
 	SpecsLoaded bool
 	RepoRoot    string
+	aiMu        sync.RWMutex
+	aiToken     string
 }
 
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {
@@ -67,6 +71,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
 
+	// AI / GitHub Copilot SDK Config, Connection Test & Contextual Chat (SPEC-018)
+	mux.HandleFunc("GET /api/ai/config", s.handleGetAIConfig)
+	mux.HandleFunc("POST /api/ai/config", s.handleUpdateAIConfig)
+	mux.HandleFunc("POST /api/ai/test", s.handleTestAI)
+	mux.HandleFunc("POST /api/ai/chat", s.handleAIChat)
+
 	// Optional API-only demo seed endpoint (excluded from production UI navigation)
 	mux.HandleFunc("POST /api/demo/seed", s.handleDemoSeed)
 }
@@ -104,9 +114,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	tokenSet := strings.TrimSpace(s.GHToken) != ""
 	ghConfigured, ghReason := evaluateGitHubHealth(tokenSet, repoCount)
 
+	s.aiMu.RLock()
+	aiDesc := ai.DescribeClient(s.AI)
+	s.aiMu.RUnlock()
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":            "ok",
-		"ai_provider":       s.AI.Name(),
+		"ai_provider":       aiDesc.ActiveName,
+		"ai_configured":     aiDesc.Configured,
+		"ai_reason":         aiDesc.Reason,
 		"github_configured": ghConfigured,
 		"github_token_set":  tokenSet,
 		"github_repo_count": repoCount,
@@ -567,6 +583,159 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key}})
+}
+
+// @relation(SPEC-018)
+func (s *Server) handleGetAIConfig(w http.ResponseWriter, _ *http.Request) {
+	s.aiMu.RLock()
+	desc := ai.DescribeClient(s.AI)
+	s.aiMu.RUnlock()
+	writeJSON(w, http.StatusOK, desc)
+}
+
+// @relation(SPEC-018)
+func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
+	var in ai.ProviderConfig
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.aiMu.Lock()
+	existingTok := s.aiToken
+	if existingTok == "" {
+		existingTok = s.GHToken
+	}
+	cl, desc, err := ai.BuildClientFromConfig(in, existingTok)
+	if err != nil {
+		s.aiMu.Unlock()
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if prev, ok := s.AI.(*ai.CopilotSDKClient); ok && prev != nil {
+		_ = prev.Close()
+	}
+	s.AI = cl
+	if strings.TrimSpace(in.Token) != "" {
+		s.aiToken = strings.TrimSpace(in.Token)
+	}
+	if s.Grill != nil {
+		s.Grill.Client = cl
+	}
+	if s.Verifier != nil {
+		s.Verifier.AI = cl
+	}
+
+	s.aiMu.Unlock()
+	writeJSON(w, http.StatusOK, desc)
+}
+
+// @relation(SPEC-018)
+func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
+	s.aiMu.RLock()
+	cl := s.AI
+	s.aiMu.RUnlock()
+	if cl == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("AI client not initialized"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	reply, err := cl.Complete(ctx, "PHASE:CHAT\nYou are Demiurge AI assistant. Reply concisely in Japanese.", "接続テストです。正常に応答できるか1行で返答してください。")
+	elapsed := time.Since(start).Milliseconds()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"provider":   cl.Name(),
+			"latency_ms": elapsed,
+			"error":      err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"provider":   cl.Name(),
+		"latency_ms": elapsed,
+		"reply":      strings.TrimSpace(reply),
+	})
+}
+
+// @relation(SPEC-018)
+func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Message     string `json:"message"`
+		ActiveTab   string `json:"active_tab"`
+		SelectedKey string `json:"selected_key"`
+		History     []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"history"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("message is required"))
+		return
+	}
+
+	s.aiMu.RLock()
+	cl := s.AI
+	s.aiMu.RUnlock()
+
+	var ctxParts []string
+	contextLabel := "ワークスペース全体"
+	if req.ActiveTab != "" {
+		ctxParts = append(ctxParts, "現在の画面タブ: "+req.ActiveTab)
+	}
+	if s.Store != nil && strings.TrimSpace(req.SelectedKey) != "" {
+		if item, err := s.Store.GetItemByKey(r.Context(), strings.TrimSpace(req.SelectedKey)); err == nil {
+			contextLabel = fmt.Sprintf("%s (%s)", item.Key, item.Title)
+			ctxParts = append(ctxParts, fmt.Sprintf("選択中アイテム: %s [%s / %s]\nタイトル: %s\n本文:\n%s",
+				item.Key, item.ItemType, item.Status, item.Title, item.BodyMD))
+		}
+	}
+	if s.Assurance != nil {
+		if rep, err := s.Assurance.BuildReport(r.Context()); err == nil {
+			ctxParts = append(ctxParts, fmt.Sprintf("品質保証サマリー: スコア %.1f%% / STORY %d / REQ %d / SPEC %d / EARS準拠 %d/%d / 実装カバレッジ %d/%d / 実測テストPASS %d/%d",
+				rep.Summary.AssuranceScore, rep.Summary.TotalStories, rep.Summary.TotalReqs, rep.Summary.TotalSpecs,
+				rep.Summary.EARSValidSpecs, rep.Summary.TotalSpecs, rep.Summary.ImplCovered, rep.Summary.TotalSpecs,
+				rep.Summary.LiveTestsPassed, rep.Summary.LiveTestsTotal))
+		}
+	}
+
+	var conv strings.Builder
+	for _, h := range req.History {
+		if strings.TrimSpace(h.Content) == "" {
+			continue
+		}
+		conv.WriteString(h.Role)
+		conv.WriteString(": ")
+		conv.WriteString(h.Content)
+		conv.WriteString("\n")
+	}
+	userPrompt := msg
+	if len(ctxParts) > 0 || conv.Len() > 0 {
+		userPrompt = fmt.Sprintf("%s\n\n---\n[Workspace Context]\n%s\n\n[Recent Conversation]\n%s",
+			msg, strings.Join(ctxParts, "\n\n"), conv.String())
+	}
+
+	sysPrompt := "PHASE:CHAT\nあなたは Demiurge（品質保証プラットフォーム）の組み込み AI アシスタントです。提供された仕様・ストーリー・品質保証サマリーに基づき、具体的かつ簡潔に日本語 Markdown で回答してください。"
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	reply, err := cl.Complete(ctx, sysPrompt, userPrompt)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"reply":         strings.TrimSpace(reply),
+		"provider":      cl.Name(),
+		"context_label": contextLabel,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

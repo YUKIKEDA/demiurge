@@ -23,14 +23,32 @@ body {
   font-family: 'Segoe UI', 'Yu Gothic UI', system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
-  height: 100vh;
+  height: 100dvh;
+  width: 100%;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
 #app {
   display: flex;
-  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 860px) {
+  body {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  #app {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
 }
 
 .muted {

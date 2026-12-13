@@ -1,4 +1,5 @@
 <script lang="ts">
+  // @relation(SPEC-017)
   import {
     apiFetch,
     type CodeEvidence,
@@ -35,6 +36,7 @@
 
   let items = $state<Item[]>([]);
   let jobs = $state<ImplJob[]>([]);
+  let jobsExpanded = $state(false);
   let searchQuery = $state('');
   let filterType = $state('');
   let filterStatus = $state('');
@@ -265,6 +267,7 @@
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
       });
       onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      jobsExpanded = true;
       loadJobs();
       loadItems();
     } catch (e) {
@@ -283,301 +286,358 @@
   }
 </script>
 
-<div class="header">
-  <h2>
-    <Icon name="file-code" size={20} class="ico-muted" />
-    {GLOSSARY.navSpecs.label}
-    <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
-  </h2>
-  <button class="btn" onclick={() => (showNewForm = !showNewForm)}>
-    <Icon name="plus" size={14} />
-    新規アイテム
-  </button>
-</div>
+<div class="specs-shell">
+  <div class="header specs-header">
+    <h2>
+      <Icon name="file-code" size={20} class="ico-muted" />
+      {GLOSSARY.navSpecs.label}
+      <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
+    </h2>
+    <button class="btn" onclick={() => (showNewForm = !showNewForm)}>
+      <Icon name="plus" size={14} />
+      新規アイテム
+    </button>
+  </div>
 
-<div class="card filter-bar">
-  <div class="search-wrap">
-    <Icon name="search" size={14} class="search-ico" />
+  <div class="card filter-bar">
+    <div class="search-wrap">
+      <Icon name="search" size={14} class="search-ico" />
+      <input
+        type="text"
+        bind:value={searchQuery}
+        placeholder="FTS5検索 (例: リトライ / SPEC-001)"
+        onkeydown={(e) => e.key === 'Enter' && loadItems()}
+      />
+    </div>
+    <select bind:value={filterType} onchange={loadItems} aria-label="種別フィルタ">
+      <option value="">全種別</option>
+      <option value="story">story (ユーザーストーリー)</option>
+      <option value="req">req (要件)</option>
+      <option value="spec">spec (外部仕様)</option>
+      <option value="adr">adr (意思決定)</option>
+      <option value="task">task</option>
+    </select>
+    <select bind:value={filterStatus} onchange={loadItems} aria-label="ステータスフィルタ">
+      <option value="">全ステータス</option>
+      <option value="draft">draft</option>
+      <option value="approved">approved</option>
+      <option value="in_progress">in_progress</option>
+      <option value="done">done</option>
+    </select>
     <input
       type="text"
-      bind:value={searchQuery}
-      placeholder="FTS5検索 (例: リトライ / SPEC-001)"
+      bind:value={filterComponent}
+      placeholder="コンポーネント"
       onkeydown={(e) => e.key === 'Enter' && loadItems()}
     />
-  </div>
-  <select bind:value={filterType} onchange={loadItems}>
-    <option value="">全種別</option>
-    <option value="story">story (ユーザーストーリー)</option>
-    <option value="req">req (要件)</option>
-    <option value="spec">spec (外部仕様)</option>
-    <option value="adr">adr (意思決定)</option>
-    <option value="task">task</option>
-  </select>
-  <select bind:value={filterStatus} onchange={loadItems}>
-    <option value="">全ステータス</option>
-    <option value="draft">draft</option>
-    <option value="approved">approved</option>
-    <option value="in_progress">in_progress</option>
-    <option value="done">done</option>
-  </select>
-  <input
-    type="text"
-    bind:value={filterComponent}
-    placeholder="コンポーネント"
-    onkeydown={(e) => e.key === 'Enter' && loadItems()}
-  />
-  <button class="btn secondary" onclick={loadItems}>
-    <Icon name="search" size={14} />
-    検索
-  </button>
-</div>
-
-{#if showNewForm}
-  <div class="card">
-    <div class="item-row-top">
-      <h3 class="mt-0 mb-0">新規アイテム作成</h3>
-      {#if newType === 'spec'}
-        <button class="btn ghost small" onclick={insertTemplateForNew}>
-          <Icon name="file-plus" size={13} />
-          受け入れ条件テンプレート挿入
-        </button>
-      {/if}
-    </div>
-    <div class="grid-3 mt-8">
-      <select bind:value={newType} onchange={scheduleNewLint}>
-        <option value="story">story</option>
-        <option value="req">req</option>
-        <option value="spec">spec</option>
-        <option value="adr">adr</option>
-        <option value="task">task</option>
-      </select>
-      <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: verify)" />
-      <select bind:value={newStatus}>
-        <option value="draft">draft</option>
-        <option value="approved">approved</option>
-      </select>
-    </div>
-    <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
-    <div class={newType === 'spec' && newLintPreview ? 'md-split mt-8' : 'mt-8'}>
-      <textarea
-        bind:value={newBody}
-        oninput={scheduleNewLint}
-        style="min-height:160px;"
-        placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
-      ></textarea>
-      {#if newType === 'spec' && newLintPreview}
-        <div class="lint-pane">
-          <EarsCardList lint={newLintPreview} compact={true} />
-        </div>
-      {/if}
-    </div>
-    <div class="row-actions">
-      <button class="btn" onclick={createNewItem}>
-        <Icon name="check-circle" size={14} />
-        保存（自動採番）
-      </button>
-      <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
-    </div>
-  </div>
-{/if}
-
-<div class="split-layout">
-  <div class="list-pane">
-    <div class="list-head">
-      <span>アイテム一覧</span>
-      <span class="badge neutral">{items.length}</span>
-    </div>
-    {#if items.length === 0}
-      <p class="muted empty-pad">条件に一致するアイテムがありません。</p>
-    {:else}
-      <div class="list-body">
-        {#each items as it (it.key)}
-          <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
-            <div class="item-row-top">
-              <span class="item-key-wrap">
-                <Icon name={typeIcon(it.item_type)} size={13} class="ico-muted" />
-                <span class="item-key">{it.key}</span>
-              </span>
-              <span class="item-comp">{it.component || '-'}</span>
-            </div>
-            <div class="item-title">{it.title}</div>
-          </button>
-        {/each}
-      </div>
-    {/if}
+    <button class="btn secondary" onclick={loadItems}>
+      <Icon name="search" size={14} />
+      検索
+    </button>
   </div>
 
-  <div class="card">
-    {#if !selectedItem}
-      <div class="empty-detail muted">
-        <Icon name="file-code" size={28} class="ico-muted" />
-        <p class="mb-0">左の一覧から要件・仕様・ADR を選択してください。</p>
-      </div>
-    {:else}
+  {#if showNewForm}
+    <div class="card new-form-card">
       <div class="item-row-top">
-        <h3 class="mt-0 mb-0 detail-title">
-          <Icon name={typeIcon(selectedItem.item_type)} size={17} class="ico-muted" />
-          <span class="item-key">{selectedItem.key}</span>
-          <span>{selectedItem.title}</span>
-        </h3>
-        <div class="row-actions" style="margin-top:0;">
-          {#if editMode && selectedItem.item_type === 'spec'}
-            <button class="btn ghost small" onclick={insertTemplateForEdit}>
-              <Icon name="file-plus" size={13} />
-              テンプレート挿入
-            </button>
-          {/if}
-          <button
-            class="btn secondary small"
-            onclick={() => {
-              editMode = !editMode;
-              if (editMode) scheduleEditLint();
-            }}
-          >
-            <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
-            {editMode ? 'プレビュー' : '編集'}
+        <h3 class="mt-0 mb-0">新規アイテム作成</h3>
+        {#if newType === 'spec'}
+          <button class="btn ghost small" onclick={insertTemplateForNew}>
+            <Icon name="file-plus" size={13} />
+            受け入れ条件テンプレート挿入
           </button>
-          <button class="btn danger small" onclick={deleteSelected}>
-            <Icon name="trash" size={13} />
-            削除
-          </button>
-        </div>
+        {/if}
       </div>
-      <p class="muted" style="font-size:12px;">
-        種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'}
-      </p>
+      <div class="grid-3 mt-8">
+        <select bind:value={newType} onchange={scheduleNewLint}>
+          <option value="story">story</option>
+          <option value="req">req</option>
+          <option value="spec">spec</option>
+          <option value="adr">adr</option>
+          <option value="task">task</option>
+        </select>
+        <input type="text" bind:value={newComponent} placeholder="コンポーネント (例: verify)" />
+        <select bind:value={newStatus}>
+          <option value="draft">draft</option>
+          <option value="approved">approved</option>
+        </select>
+      </div>
+      <input type="text" class="mt-8" bind:value={newTitle} placeholder="タイトル" />
+      <div class={newType === 'spec' && newLintPreview ? 'md-split mt-8' : 'mt-8'}>
+        <textarea
+          bind:value={newBody}
+          oninput={scheduleNewLint}
+          style="min-height:140px;"
+          placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
+        ></textarea>
+        {#if newType === 'spec' && newLintPreview}
+          <div class="lint-pane">
+            <EarsCardList lint={newLintPreview} compact={true} />
+          </div>
+        {/if}
+      </div>
+      <div class="row-actions">
+        <button class="btn" onclick={createNewItem}>
+          <Icon name="check-circle" size={14} />
+          保存（自動採番）
+        </button>
+        <button class="btn secondary" onclick={() => (showNewForm = false)}>キャンセル</button>
+      </div>
+    </div>
+  {/if}
 
-      <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
-
-      {#if editMode}
-        <div class="grid-3">
-          <input type="text" bind:value={editTitle} placeholder="タイトル" />
-          <input type="text" bind:value={editComponent} placeholder="コンポーネント" />
-          <select bind:value={editStatus}>
-            <option value="draft">draft</option>
-            <option value="approved">approved</option>
-            <option value="in_progress">in_progress</option>
-            <option value="done">done</option>
-            <option value="deprecated">deprecated</option>
-          </select>
-        </div>
-        <div class="md-split mt-8">
-          <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:240px;"></textarea>
-          {#if selectedItem.item_type === 'spec' && liveLintPreview}
-            <div class="lint-pane">
-              <EarsCardList lint={liveLintPreview} compact={true} />
-            </div>
-          {:else}
-            <div class="md-rendered">{@html renderMarkdown(editBody)}</div>
-          {/if}
-        </div>
-        <div class="row-actions">
-          <button class="btn" onclick={saveEdit}>
-            <Icon name="check-circle" size={14} />
-            変更を保存（リビジョン記録）
-          </button>
-        </div>
-      {:else if selectedItem.item_type === 'spec' && selectedEARS}
-        <EarsCardList lint={selectedEARS} />
-        <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
+  <div class="split-layout">
+    <div class="list-pane">
+      <div class="list-head">
+        <span>アイテム一覧</span>
+        <span class="badge neutral">{items.length}</span>
+      </div>
+      {#if items.length === 0}
+        <p class="muted empty-pad">条件に一致するアイテムがありません。</p>
       {:else}
-        <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
-      {/if}
-
-      {#if selectedItem.item_type === 'spec'}
-        <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
-          <button class="btn" onclick={() => startRunner('local')}>
-            <Icon name="terminal" size={14} />
-            ローカル実行型で実装
-          </button>
-          <button class="btn secondary" onclick={() => startRunner('github')}>
-            <Icon name="git-pull-request" size={14} />
-            GitHub委譲型 (Issue)
-          </button>
-          <button class="btn ghost" onclick={loadPromptPreview}>
-            <Icon name="code" size={14} />
-            プロンプト確認
-          </button>
+        <div class="list-body">
+          {#each items as it (it.key)}
+            <button class="item-row {selectedItem?.key === it.key ? 'selected' : ''}" onclick={() => selectItem(it.key)}>
+              <div class="item-row-top">
+                <span class="item-key-wrap">
+                  <Icon name={typeIcon(it.item_type)} size={13} class="ico-muted" />
+                  <span class="item-key">{it.key}</span>
+                </span>
+                <span class="item-comp">{it.component || '-'}</span>
+              </div>
+              <div class="item-title">{it.title}</div>
+            </button>
+          {/each}
         </div>
       {/if}
+    </div>
 
-      {#if promptPreview}
-        <h4 class="mt-8">生成された実装プロンプト</h4>
-        <pre class="log-view">{promptPreview}</pre>
+    <div class="card detail-pane">
+      {#if !selectedItem}
+        <div class="empty-detail muted">
+          <Icon name="file-code" size={28} class="ico-muted" />
+          <p class="mb-0">左の一覧から要件・仕様・ADR を選択してください。</p>
+        </div>
+      {:else}
+        <div class="item-row-top">
+          <h3 class="mt-0 mb-0 detail-title">
+            <Icon name={typeIcon(selectedItem.item_type)} size={17} class="ico-muted" />
+            <span class="item-key">{selectedItem.key}</span>
+            <span>{selectedItem.title}</span>
+          </h3>
+          <div class="row-actions" style="margin-top:0;">
+            {#if editMode && selectedItem.item_type === 'spec'}
+              <button class="btn ghost small" onclick={insertTemplateForEdit}>
+                <Icon name="file-plus" size={13} />
+                テンプレート挿入
+              </button>
+            {/if}
+            <button
+              class="btn secondary small"
+              onclick={() => {
+                editMode = !editMode;
+                if (editMode) scheduleEditLint();
+              }}
+            >
+              <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
+              {editMode ? 'プレビュー' : '編集'}
+            </button>
+            <button class="btn danger small" onclick={deleteSelected}>
+              <Icon name="trash" size={13} />
+              削除
+            </button>
+          </div>
+        </div>
+        <p class="muted" style="font-size:12px;">
+          種別: {selectedItem.item_type} / 状態: {selectedItem.status} / コンポーネント: {selectedItem.component || '-'}
+        </p>
+
+        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+
+        {#if editMode}
+          <div class="grid-3">
+            <input type="text" bind:value={editTitle} placeholder="タイトル" />
+            <input type="text" bind:value={editComponent} placeholder="コンポーネント" />
+            <select bind:value={editStatus}>
+              <option value="draft">draft</option>
+              <option value="approved">approved</option>
+              <option value="in_progress">in_progress</option>
+              <option value="done">done</option>
+              <option value="deprecated">deprecated</option>
+            </select>
+          </div>
+          <div class="md-split mt-8">
+            <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:220px;"></textarea>
+            {#if selectedItem.item_type === 'spec' && liveLintPreview}
+              <div class="lint-pane">
+                <EarsCardList lint={liveLintPreview} compact={true} />
+              </div>
+            {:else}
+              <div class="md-rendered">{@html renderMarkdown(editBody)}</div>
+            {/if}
+          </div>
+          <div class="row-actions">
+            <button class="btn" onclick={saveEdit}>
+              <Icon name="check-circle" size={14} />
+              変更を保存（リビジョン記録）
+            </button>
+          </div>
+        {:else if selectedItem.item_type === 'spec' && selectedEARS}
+          <EarsCardList lint={selectedEARS} />
+          <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
+        {:else}
+          <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
+        {/if}
+
+        {#if selectedItem.item_type === 'spec'}
+          <div class="row-actions" style="border-top:1px solid var(--border); padding-top:12px; margin-top:14px;">
+            <button class="btn" onclick={() => startRunner('local')}>
+              <Icon name="terminal" size={14} />
+              ローカル実行型で実装
+            </button>
+            <button class="btn secondary" onclick={() => startRunner('github')}>
+              <Icon name="git-pull-request" size={14} />
+              GitHub委譲型 (Issue)
+            </button>
+            <button class="btn ghost" onclick={loadPromptPreview}>
+              <Icon name="code" size={14} />
+              プロンプト確認
+            </button>
+          </div>
+        {/if}
+
+        {#if promptPreview}
+          <h4 class="mt-8">生成された実装プロンプト</h4>
+          <pre class="log-view">{promptPreview}</pre>
+        {/if}
       {/if}
+    </div>
+  </div>
+
+  <!-- Collapsible bottom drawer for implementation job history (SPEC-017) -->
+  <div class="jobs-drawer" class:expanded={jobsExpanded}>
+    <button
+      type="button"
+      class="jobs-drawer-toggle"
+      aria-expanded={jobsExpanded}
+      onclick={() => (jobsExpanded = !jobsExpanded)}
+    >
+      <span class="jobs-drawer-title">
+        <Icon name={jobsExpanded ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
+        <Icon name="terminal" size={14} class="ico-muted" />
+        実装ジョブ履歴
+        <span class="badge neutral">{jobs.length}</span>
+      </span>
+      <span class="muted jobs-drawer-hint">{jobsExpanded ? '折りたたむ' : '展開'}</span>
+    </button>
+    {#if jobsExpanded}
+      <div class="jobs-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>仕様</th>
+              <th>方式</th>
+              <th>ステータス</th>
+              <th>ブランチ / リンク</th>
+              <th>実行者</th>
+              <th>詳細</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#if jobs.length === 0}
+              <tr><td colspan="6" class="muted">まだ実行履歴はありません。</td></tr>
+            {:else}
+              {#each jobs as j (j.id)}
+                <tr>
+                  <td><code>{j.item_key}</code></td>
+                  <td>{j.mode}</td>
+                  <td>
+                    <span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span>
+                  </td>
+                  <td>
+                    {#if j.pr_url}
+                      <a href={j.pr_url} target="_blank" rel="noreferrer">PR</a>
+                    {:else if j.issue_url}
+                      <a href={j.issue_url} target="_blank" rel="noreferrer">Issue</a>
+                    {:else}
+                      {j.branch_name || '-'}
+                    {/if}
+                  </td>
+                  <td>{j.started_by}</td>
+                  <td>
+                    <button class="btn ghost small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>
+                      <Icon name="terminal" size={12} />
+                      ログ
+                    </button>
+                  </td>
+                </tr>
+              {/each}
+            {/if}
+          </tbody>
+        </table>
+      </div>
     {/if}
   </div>
-</div>
-
-<div class="card">
-  <h3 class="mt-0 section-h3">
-    <Icon name="terminal" size={15} class="ico-muted" />
-    実装ジョブ履歴
-  </h3>
-  <table>
-    <thead>
-      <tr>
-        <th>仕様</th>
-        <th>方式</th>
-        <th>ステータス</th>
-        <th>ブランチ / リンク</th>
-        <th>実行者</th>
-        <th>詳細</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#if jobs.length === 0}
-        <tr><td colspan="6" class="muted">まだ実行履歴はありません。</td></tr>
-      {:else}
-        {#each jobs as j (j.id)}
-          <tr>
-            <td><code>{j.item_key}</code></td>
-            <td>{j.mode}</td>
-            <td>
-              <span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span>
-            </td>
-            <td>
-              {#if j.pr_url}
-                <a href={j.pr_url} target="_blank" rel="noreferrer">PR</a>
-              {:else if j.issue_url}
-                <a href={j.issue_url} target="_blank" rel="noreferrer">Issue</a>
-              {:else}
-                {j.branch_name || '-'}
-              {/if}
-            </td>
-            <td>{j.started_by}</td>
-            <td>
-              <button class="btn ghost small" onclick={() => onOpenLog(`${j.item_key} 実装ジョブログ`, j.log_text)}>
-                <Icon name="terminal" size={12} />
-                ログ
-              </button>
-            </td>
-          </tr>
-        {/each}
-      {/if}
-    </tbody>
-  </table>
 </div>
 
 <style>
+  .specs-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+  .specs-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    flex-shrink: 0;
+  }
   .filter-bar {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr 1fr auto;
+    grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 8px;
     align-items: center;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .filter-bar > * {
+    min-width: 0;
+  }
+  @media (max-width: 1120px) {
+    .filter-bar {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .filter-bar .search-wrap {
+      grid-column: 1 / -1;
+    }
+  }
+  .new-form-card {
+    flex-shrink: 0;
+    max-height: 46vh;
+    overflow-y: auto;
+    margin-bottom: 10px;
   }
   .split-layout {
     display: grid;
-    grid-template-columns: 310px 1fr;
-    gap: 16px;
-    align-items: start;
+    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
   }
   .list-pane {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
-    max-height: 70vh;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
   }
@@ -589,9 +649,21 @@
     border-bottom: 1px solid var(--border);
     font-size: 12.5px;
     font-weight: 700;
+    flex-shrink: 0;
   }
   .list-body {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
+  }
+  .detail-pane {
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    margin-bottom: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
   }
   .empty-pad {
     padding: 14px;
@@ -623,6 +695,7 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .item-key-wrap {
     display: inline-flex;
@@ -658,21 +731,76 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding: 48px 16px;
+    flex: 1;
+    padding: 36px 16px;
     text-align: center;
-  }
-  .section-h3 {
-    display: flex;
-    align-items: center;
-    gap: 7px;
   }
   .md-split {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
   .lint-pane {
-    max-height: 360px;
+    max-height: 320px;
     overflow-y: auto;
+  }
+  .jobs-drawer {
+    flex-shrink: 0;
+    margin-top: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .jobs-drawer-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .jobs-drawer-toggle:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .jobs-drawer-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .jobs-drawer-hint {
+    font-size: 11.5px;
+    font-weight: 400;
+  }
+  .jobs-table-wrap {
+    border-top: 1px solid var(--border);
+    max-height: 200px;
+    overflow: auto;
+    padding: 4px 12px 10px;
+  }
+  @media (max-width: 860px) {
+    .specs-shell {
+      overflow: visible;
+      flex: none;
+    }
+    .split-layout {
+      grid-template-columns: 1fr;
+      overflow: visible;
+      flex: none;
+    }
+    .list-pane {
+      height: auto;
+      max-height: 42vh;
+    }
+    .detail-pane {
+      height: auto;
+      overflow: visible;
+    }
   }
 </style>

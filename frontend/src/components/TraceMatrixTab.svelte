@@ -1,5 +1,6 @@
 <script lang="ts">
   // @relation(SPEC-015)
+  // @relation(SPEC-017)
   import { apiFetch, type TraceMatrixRow } from '../lib/api';
   import { GLOSSARY } from '../lib/glossary';
   import {
@@ -421,6 +422,8 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    min-width: 0;
+    width: 100%;
     overflow: hidden;
   }
   .matrix-header {
@@ -431,17 +434,24 @@
   .matrix-filter-bar {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 14px;
-    margin-bottom: 14px;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
+    min-width: 0;
   }
   .matrix-filter-grid {
     display: grid;
-    grid-template-columns: minmax(200px, 1.8fr) repeat(4, minmax(120px, 1fr));
+    grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
+    min-width: 0;
   }
-  @media (max-width: 1120px) {
+  .matrix-filter-grid > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  @media (max-width: 1280px) {
     .matrix-filter-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -449,7 +459,7 @@
       grid-column: 1 / -1;
     }
   }
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     .matrix-filter-grid {
       grid-template-columns: 1fr;
     }
@@ -466,18 +476,32 @@
     font-size: 11.5px;
   }
   .table-card {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
     padding: 0;
+    margin-bottom: 0;
     overflow: hidden;
   }
   .table-scroll {
+    flex: 1;
+    min-height: 0;
     width: 100%;
-    overflow-x: auto;
+    overflow: auto;
   }
   .matrix-table {
     width: 100%;
-    min-width: 820px;
+    min-width: 760px;
     border-collapse: separate;
     border-spacing: 0;
+  }
+  .matrix-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bg-elev);
   }
   .table-card th,
   .table-card td {
@@ -493,7 +517,7 @@
     max-width: 340px;
   }
   .table-card thead .sticky-col {
-    z-index: 3;
+    z-index: 4;
     background: var(--bg-elev);
   }
   tbody tr.clickable:hover td {
@@ -613,10 +637,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
-    padding: 8px 12px;
-    margin-bottom: 12px;
+    flex-shrink: 0;
+    min-width: 0;
+    padding: 7px 12px;
+    margin-bottom: 10px;
     border-radius: 8px;
     background: rgba(88, 166, 255, 0.06);
     border: 1px solid rgba(88, 166, 255, 0.2);

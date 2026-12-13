@@ -202,3 +202,87 @@ func TestGitHubSetupModalAndSidebarContract(t *testing.T) {
 		}
 	}
 }
+
+// @relation(SPEC-017)
+func TestFullAppShellLayoutContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+
+	appBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "App.svelte"))
+	if err != nil {
+		t.Fatalf("read App.svelte: %v", err)
+	}
+	appSrc := string(appBytes)
+	if !strings.Contains(appSrc, "@relation(SPEC-017)") {
+		t.Errorf("App.svelte missing @relation(SPEC-017)")
+	}
+	if strings.Contains(appSrc, "class:scrollable") {
+		t.Errorf("App.svelte must not use class:scrollable on .tab-stage; all 5 tabs must manage internal scroll")
+	}
+
+	checks := []struct {
+		relPath string
+		tokens  []string
+	}{
+		{"frontend/src/components/SpecsRunnerTab.svelte", []string{"@relation(SPEC-017)", "specs-shell", "jobs-drawer"}},
+		{"frontend/src/components/TraceMatrixTab.svelte", []string{"@relation(SPEC-017)", "matrix-shell", "min-width: 0", "overflow: auto"}},
+		{"frontend/src/components/IntakeGrillTab.svelte", []string{"@relation(SPEC-017)", "intake-shell", "pane-scroll"}},
+		{"frontend/src/components/StatsTreemapTab.svelte", []string{"@relation(SPEC-017)", "stats-shell", "pane-scroll"}},
+		{"frontend/src/components/AssuranceGraph.svelte", []string{"graph-legend"}},
+	}
+	for _, c := range checks {
+		b, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(c.relPath)))
+		if err != nil {
+			t.Fatalf("read %s: %v", c.relPath, err)
+		}
+		src := string(b)
+		for _, tok := range c.tokens {
+			if !strings.Contains(src, tok) {
+				t.Errorf("%s missing required SPEC-017 token %q", c.relPath, tok)
+			}
+		}
+	}
+}
+
+// @relation(SPEC-018)
+func TestCopilotSDKAndAIChatContract(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+
+	appBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "App.svelte"))
+	if err != nil {
+		t.Fatalf("read App.svelte: %v", err)
+	}
+	appSrc := string(appBytes)
+	for _, tok := range []string{"@relation(SPEC-018)", "AiChatPanel", "ai-chat-toggle-btn", "sidebar-copilot-btn"} {
+		if !strings.Contains(appSrc, tok) {
+			t.Errorf("App.svelte missing required SPEC-018 token %q", tok)
+		}
+	}
+
+	modalBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "GitHubSetupModal.svelte"))
+	if err != nil {
+		t.Fatalf("read GitHubSetupModal.svelte: %v", err)
+	}
+	modalSrc := string(modalBytes)
+	for _, tok := range []string{"@relation(SPEC-018)", "/api/ai/config", "/api/ai/test", "copilot-sdk"} {
+		if !strings.Contains(modalSrc, tok) {
+			t.Errorf("GitHubSetupModal.svelte missing required SPEC-018 token %q", tok)
+		}
+	}
+
+	chatBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "AiChatPanel.svelte"))
+	if err != nil {
+		t.Fatalf("read AiChatPanel.svelte: %v", err)
+	}
+	chatSrc := string(chatBytes)
+	for _, tok := range []string{"@relation(SPEC-018)", "/api/ai/chat", "ai-dock"} {
+		if !strings.Contains(chatSrc, tok) {
+			t.Errorf("AiChatPanel.svelte missing required SPEC-018 token %q", tok)
+		}
+	}
+}

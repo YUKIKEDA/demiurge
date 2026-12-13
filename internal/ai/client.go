@@ -123,8 +123,10 @@ func (c *CopilotHTTPClient) Complete(ctx context.Context, systemPrompt, userProm
 			{"role": "system", "content": systemPrompt},
 			{"role": "user", "content": userPrompt},
 		},
-		"response_format": map[string]string{"type": "json_object"},
-		"temperature":     0.2,
+		"temperature": 0.2,
+	}
+	if !strings.Contains(systemPrompt, "PHASE:CHAT") {
+		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 	buf, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint, bytes.NewReader(buf))
@@ -196,6 +198,16 @@ func (m *MockClient) Name() string { return "mock-copilot-sdk" }
 
 func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string) (string, error) {
 	switch {
+	case strings.Contains(systemPrompt, "PHASE:CHAT"):
+		topic := extractFirstLine(userPrompt, 80)
+		return fmt.Sprintf(
+			"### 現在のコンテキストに基づく分析（オフライン検証モード）\n\n"+
+				"ご質問「%s」を受け付けました。\n\n"+
+				"- **確認ポイント**: 対象アイテムの受け入れ条件（EARS 3要素: 事前条件・対象・事後条件）と `@relation` による実装・テスト紐づけの整合を確認してください。\n"+
+				"- **次のアクション**: 右上の「設定」または左下プロバイダ表示から **GitHub Copilot SDK** タブを開くと、公式 Copilot SDK（`gpt-5` / `claude-sonnet-4` 等）へ切り替えて実モデル推論を実行できます。",
+			topic,
+		), nil
+
 	case strings.Contains(systemPrompt, "PHASE:TRIAGE"):
 		title := extractFirstLine(userPrompt, 36)
 		resp := TriageOutput{

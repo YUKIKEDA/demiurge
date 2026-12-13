@@ -1,6 +1,8 @@
 export interface HealthInfo {
   status: string;
   ai_provider: string;
+  ai_configured?: boolean;
+  ai_reason?: string;
   github_configured: boolean;
   github_token_set?: boolean;
   github_repo_count?: number;
@@ -319,4 +321,36 @@ export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise
     throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
   }
   return data as T;
+}
+
+export interface AIProviderConfig {
+  provider: 'copilot-sdk' | 'cli' | 'http' | 'mock' | string;
+  model: string;
+  cli_path: string;
+  cli_url: string;
+  cli_cmd: string;
+  api_url: string;
+  token_set: boolean;
+  active_name: string;
+  configured: boolean;
+  reason: string;
+}
+
+export interface AITestResponse {
+  ok: boolean;
+  provider: string;
+  latency_ms: number;
+  reply?: string;
+  error?: string;
+}
+
+export interface AIChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AIChatResponse {
+  reply: string;
+  provider: string;
+  context_label: string;
 }

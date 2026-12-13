@@ -43,6 +43,14 @@ export const GLOSSARY = {
     label: 'ユーザーストーリー',
     help: '対象ユーザー（ペルソナ）ごとの具体的な利用目的と操作フローを定義し、機能要件とプロダクト方針を橋渡しする層です。',
   },
+  aiChat: {
+    label: 'AI アシスタント',
+    help: '現在の画面・選択中アイテムの文脈を引き継いで GitHub Copilot SDK と対話し、仕様レビューや影響分析を行います。',
+  },
+  copilotSdkSetup: {
+    label: 'GitHub Copilot SDK',
+    help: '公式 GitHub Copilot Go SDK を含む AI プロバイダの設定・動的切替・疎通テストを行います。',
+  },
   githubSetup: {
     label: 'GitHub 連携を設定',
     help: '現在の GitHub 接続状態と未設定理由を確認し、トークン設定手順および監視リポジトリ登録を行います。',

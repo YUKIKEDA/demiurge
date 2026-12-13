@@ -1,4 +1,5 @@
 <script lang="ts">
+  // @relation(SPEC-017)
   import { apiFetch, type ConflictHint, type DraftOutput, type GrillQuestion, type Item, type TriageResponse } from '../lib/api';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -132,154 +133,179 @@
   }
 </script>
 
-<div class="header">
-  <h2>
-    <Icon name="sparkles" size={20} class="ico-warn" />
-    {GLOSSARY.navIntake.label}
-    <HelpTooltip text={GLOSSARY.navIntake.help} label="仕様作成（AI対話）の説明" align="left" />
-  </h2>
-  <div class="stepper">
-    <span class="step {currentStep >= 1 ? 'active' : ''}">
-      <span class="step-num">1</span>
-      要望入力
-    </span>
-    <Icon name="chevron-right" size={14} class="ico-muted" />
-    <span class="step {currentStep >= 2 ? 'active' : ''}">
-      <span class="step-num">2</span>
-      深掘り質問
-    </span>
-    <Icon name="chevron-right" size={14} class="ico-muted" />
-    <span class="step {currentStep >= 3 ? 'active' : ''}">
-      <span class="step-num">3</span>
-      承認・採番
-    </span>
-  </div>
-</div>
-
-<div class="card">
-  <p class="muted mt-0">議事録や要望を入力すると、FTS5(trigram) で既存仕様との類似・矛盾を抽出し、選択式の深掘り質問を生成します。</p>
-  <textarea bind:value={rawInput} placeholder="例: 設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい。管理者だけ変更可能で。"></textarea>
-  <div class="row-actions">
-    <button class="btn" disabled={loading} onclick={startTriage}>
-      <Icon name={loading ? 'loader' : 'sparkles'} size={14} class={loading ? 'spin' : ''} />
-      {loading ? '処理中...' : 'AIトリアージ開始'}
-    </button>
-    <button class="btn ghost" onclick={reset}>
-      <Icon name="rotate-ccw" size={14} />
-      リセット
-    </button>
-  </div>
-</div>
-
-{#if sessionId}
-  {#if similarItems.length > 0 || conflicts.length > 0}
-    <div class="card">
-      <h3 class="mt-0 section-h3">
-        <Icon name="search" size={15} class="ico-muted" />
-        類似既存仕様・矛盾候補
-      </h3>
-      {#each conflicts as c (c.existing_key)}
-        <p><span class="badge ng">矛盾候補</span> <strong>{c.existing_key}</strong>: {c.reason}</p>
-      {/each}
-      {#if similarItems.length > 0}
-        <ul>
-          {#each similarItems as it (it.key)}
-            <li><code>{it.key}</code> [{it.item_type}] {it.title}</li>
-          {/each}
-        </ul>
-      {/if}
+<div class="intake-shell">
+  <div class="header intake-header">
+    <h2>
+      <Icon name="sparkles" size={20} class="ico-warn" />
+      {GLOSSARY.navIntake.label}
+      <HelpTooltip text={GLOSSARY.navIntake.help} label="仕様作成（AI対話）の説明" align="left" />
+    </h2>
+    <div class="stepper">
+      <span class="step {currentStep >= 1 ? 'active' : ''}">
+        <span class="step-num">1</span>
+        要望入力
+      </span>
+      <Icon name="chevron-right" size={14} class="ico-muted" />
+      <span class="step {currentStep >= 2 ? 'active' : ''}">
+        <span class="step-num">2</span>
+        深掘り質問
+      </span>
+      <Icon name="chevron-right" size={14} class="ico-muted" />
+      <span class="step {currentStep >= 3 ? 'active' : ''}">
+        <span class="step-num">3</span>
+        承認・採番
+      </span>
     </div>
-  {/if}
+  </div>
 
-  <div class="card">
-    <h3 class="mt-0 section-h3">
-      <Icon name="sparkles" size={15} class="ico-warn" />
-      AI対話（ターン {turnCount}/3）
-    </h3>
-    <p>{summary}</p>
+  <div class="pane-scroll">
+    <div class="card">
+      <p class="muted mt-0">議事録や要望を入力すると、FTS5(trigram) で既存仕様との類似・矛盾を抽出し、選択式の深掘り質問を生成します。</p>
+      <textarea bind:value={rawInput} placeholder="例: 設定ファイル読み込みでタイムアウトしたら3回リトライしてほしい。管理者だけ変更可能で。"></textarea>
+      <div class="row-actions">
+        <button class="btn" disabled={loading} onclick={startTriage}>
+          <Icon name={loading ? 'loader' : 'sparkles'} size={14} class={loading ? 'spin' : ''} />
+          {loading ? '処理中...' : 'AIトリアージ開始'}
+        </button>
+        <button class="btn ghost" onclick={reset}>
+          <Icon name="rotate-ccw" size={14} />
+          リセット
+        </button>
+      </div>
+    </div>
 
-    {#if !readyToDraft && questions.length > 0}
-      {#each questions as q (q.id)}
-        <div class="q-block">
-          <div><strong>{q.id} ({q.category}):</strong> {q.question}</div>
-          <div class="opt-list">
-            {#each q.options as opt (opt)}
-              <label class="opt-label">
-                <input type="radio" name={q.id} value={opt} bind:group={selectedOptions[q.id]} />
-                <span>
-                  {opt}
-                  {#if opt === q.recommended}
-                    <span class="badge info">推奨</span>
-                  {/if}
-                </span>
-              </label>
-            {/each}
+    {#if sessionId}
+      {#if similarItems.length > 0 || conflicts.length > 0}
+        <div class="card">
+          <h3 class="mt-0 section-h3">
+            <Icon name="search" size={15} class="ico-muted" />
+            類似既存仕様・矛盾候補
+          </h3>
+          {#each conflicts as c (c.existing_key)}
+            <p><span class="badge ng">矛盾候補</span> <strong>{c.existing_key}</strong>: {c.reason}</p>
+          {/each}
+          {#if similarItems.length > 0}
+            <ul>
+              {#each similarItems as it (it.key)}
+                <li><code>{it.key}</code> [{it.item_type}] {it.title}</li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+
+      <div class="card">
+        <h3 class="mt-0 section-h3">
+          <Icon name="sparkles" size={15} class="ico-warn" />
+          AI対話（ターン {turnCount}/3）
+        </h3>
+        <p>{summary}</p>
+
+        {#if !readyToDraft && questions.length > 0}
+          {#each questions as q (q.id)}
+            <div class="q-block">
+              <div><strong>{q.id} ({q.category}):</strong> {q.question}</div>
+              <div class="opt-list">
+                {#each q.options as opt (opt)}
+                  <label class="opt-label">
+                    <input type="radio" name={q.id} value={opt} bind:group={selectedOptions[q.id]} />
+                    <span>
+                      {opt}
+                      {#if opt === q.recommended}
+                        <span class="badge info">推奨</span>
+                      {/if}
+                    </span>
+                  </label>
+                {/each}
+              </div>
+            </div>
+          {/each}
+          <textarea bind:value={customNote} placeholder="補足・カスタム回答があれば記入（空欄なら選択した推奨案で回答）" style="min-height:60px;"></textarea>
+          <div class="row-actions">
+            <button class="btn" disabled={loading} onclick={() => submitAnswer(false)}>
+              <Icon name="send" size={14} />
+              回答して次へ
+            </button>
+            <button class="btn secondary" disabled={loading} onclick={generateDraft}>
+              <Icon name="file-code" size={14} />
+              ドラフト生成へ進む
+            </button>
+          </div>
+        {:else if !draft}
+          <div class="row-actions">
+            <button class="btn" disabled={loading} onclick={generateDraft}>
+              <Icon name="file-code" size={14} />
+              仕様ドラフトを生成
+            </button>
+          </div>
+        {/if}
+      </div>
+
+      {#if draft}
+        <div class="card">
+          <h3 class="mt-0 section-h3">
+            <Icon name="check-circle" size={15} class="ico-ok" />
+            仕様ドラフト確認・編集（一時ID）
+          </h3>
+          <p class="muted mt-0">承認前にタイトルや受け入れ条件を直接編集できます。承認するとトランザクションで正式キーを採番します。</p>
+          {#each draft.items as item (item.temp_id)}
+            <div class="q-block">
+              <div class="draft-head">
+                <span class="badge warn">{item.temp_id}</span>
+                <span class="badge neutral">{item.item_type}</span>
+                <input type="text" bind:value={item.title} />
+                <input type="text" bind:value={item.component} style="max-width:140px;" placeholder="component" />
+              </div>
+              <textarea class="mt-8" bind:value={item.body_md}></textarea>
+            </div>
+          {/each}
+          {#if draft.links.length > 0}
+            <h4>提案リンク</h4>
+            <ul>
+              {#each draft.links as l, idx (idx)}
+                <li><code>{l.from_temp_id}</code> —[{l.link_type}]→ <code>{l.to_ref}</code></li>
+              {/each}
+            </ul>
+          {/if}
+          <div class="row-actions">
+            <button class="btn" disabled={loading} onclick={approveDraft}>
+              <Icon name="check-circle" size={14} />
+              承認して正式採番・保存
+            </button>
           </div>
         </div>
-      {/each}
-      <textarea bind:value={customNote} placeholder="補足・カスタム回答があれば記入（空欄なら選択した推奨案で回答）" style="min-height:60px;"></textarea>
-      <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={() => submitAnswer(false)}>
-          <Icon name="send" size={14} />
-          回答して次へ
-        </button>
-        <button class="btn secondary" disabled={loading} onclick={generateDraft}>
-          <Icon name="file-code" size={14} />
-          ドラフト生成へ進む
-        </button>
-      </div>
-    {:else if !draft}
-      <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={generateDraft}>
-          <Icon name="file-code" size={14} />
-          仕様ドラフトを生成
-        </button>
-      </div>
+      {/if}
     {/if}
   </div>
-
-  {#if draft}
-    <div class="card">
-      <h3 class="mt-0 section-h3">
-        <Icon name="check-circle" size={15} class="ico-ok" />
-        仕様ドラフト確認・編集（一時ID）
-      </h3>
-      <p class="muted mt-0">承認前にタイトルや受け入れ条件を直接編集できます。承認するとトランザクションで正式キーを採番します。</p>
-      {#each draft.items as item (item.temp_id)}
-        <div class="q-block">
-          <div class="draft-head">
-            <span class="badge warn">{item.temp_id}</span>
-            <span class="badge neutral">{item.item_type}</span>
-            <input type="text" bind:value={item.title} />
-            <input type="text" bind:value={item.component} style="max-width:140px;" placeholder="component" />
-          </div>
-          <textarea class="mt-8" bind:value={item.body_md}></textarea>
-        </div>
-      {/each}
-      {#if draft.links.length > 0}
-        <h4>提案リンク</h4>
-        <ul>
-          {#each draft.links as l, idx (idx)}
-            <li><code>{l.from_temp_id}</code> —[{l.link_type}]→ <code>{l.to_ref}</code></li>
-          {/each}
-        </ul>
-      {/if}
-      <div class="row-actions">
-        <button class="btn" disabled={loading} onclick={approveDraft}>
-          <Icon name="check-circle" size={14} />
-          承認して正式採番・保存
-        </button>
-      </div>
-    </div>
-  {/if}
-{/if}
+</div>
 
 <style>
+  .intake-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+  .intake-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    flex-shrink: 0;
+  }
+  .pane-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
   .stepper {
     display: flex;
     align-items: center;
     gap: 8px;
     font-size: 12.5px;
+    flex-wrap: wrap;
   }
   .step {
     display: inline-flex;
@@ -336,5 +362,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 860px) {
+    .intake-shell {
+      overflow: visible;
+      flex: none;
+    }
+    .pane-scroll {
+      overflow: visible;
+      flex: none;
+    }
   }
 </style>
