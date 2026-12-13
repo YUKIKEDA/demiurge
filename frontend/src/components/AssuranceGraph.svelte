@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { AssuranceReport, CodeEvidence, ReqAssurance, SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import {
@@ -28,73 +29,185 @@
   let selectedId = $state<string | null>(null);
 
   // Viewport transform (pan + zoom)
+  const MIN_ZOOM = 0.25;
+  const MAX_ZOOM = 2.2;
+  const DRAG_THRESHOLD_PX = 5;
+
   let containerEl = $state<HTMLDivElement | null>(null);
-  let zoom = $state(0.85);
-  let panX = $state(0);
-  let panY = $state(0);
+  let zoom = $state(0.8);
+  let panX = $state(12);
+  let panY = $state(12);
   let dragging = $state(false);
+
+  // Non-reactive pointer tracking state
+  let pointerActive = false;
+  let activePointerId: number | null = null;
   let dragStartX = 0;
   let dragStartY = 0;
   let dragOriginX = 0;
   let dragOriginY = 0;
+  let suppressNextClick = false;
+  let lastFitSignature = '';
+
+  function clampZoom(z: number): number {
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 1000) / 1000));
+  }
 
   function fitToView() {
     if (!containerEl) return;
     const rect = containerEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const scaleX = (rect.width - 24) / graph.width;
-    const scaleY = (rect.height - 24) / graph.height;
-    const nextZoom = Math.min(1.0, Math.max(0.42, Math.min(scaleX, scaleY)));
-    zoom = Math.round(nextZoom * 100) / 100;
-    panX = Math.max(12, (rect.width - graph.width * zoom) / 2);
-    panY = Math.max(12, (rect.height - graph.height * zoom) / 2);
+    const scaleX = (rect.width - 32) / graph.width;
+    const scaleY = (rect.height - 32) / graph.height;
+    const fittedZoom = clampZoom(Math.min(1.0, Math.max(0.32, Math.min(scaleX, scaleY))));
+    zoom = fittedZoom;
+    panX = Math.round((rect.width - graph.width * fittedZoom) / 2);
+    panY = Math.round(Math.max(16, (rect.height - graph.height * fittedZoom) / 2));
   }
 
+  function zoomAroundPoint(nextZoomRaw: number, clientX: number, clientY: number) {
+    if (!containerEl) {
+      zoom = clampZoom(nextZoomRaw);
+      return;
+    }
+    const rect = containerEl.getBoundingClientRect();
+    const cursorX = clientX - rect.left;
+    const cursorY = clientY - rect.top;
+    const nextZoom = clampZoom(nextZoomRaw);
+    if (nextZoom === zoom) return;
+
+    const worldX = (cursorX - panX) / zoom;
+    const worldY = (cursorY - panY) / zoom;
+    panX = Math.round(cursorX - worldX * nextZoom);
+    panY = Math.round(cursorY - worldY * nextZoom);
+    zoom = nextZoom;
+  }
+
+  function zoomByStep(delta: number) {
+    if (!containerEl) {
+      zoom = clampZoom(zoom + delta);
+      return;
+    }
+    const rect = containerEl.getBoundingClientRect();
+    zoomAroundPoint(zoom + delta, rect.left + rect.width / 2, rect.top + rect.height / 2);
+  }
+
+  function focusNode(node: GraphNode) {
+    if (!containerEl) return;
+    const rect = containerEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const targetZoom = clampZoom(Math.max(zoom, 0.95));
+    const cx = node.x + node.w / 2;
+    const cy = node.y + node.h / 2;
+    zoom = targetZoom;
+    panX = Math.round(rect.width / 2 - cx * targetZoom);
+    panY = Math.round(rect.height / 2 - cy * targetZoom);
+  }
+
+  // Initial & dimension-change auto-fit (strictly untracked so zoom/pan changes NEVER re-trigger fitToView)
   $effect(() => {
-    // Re-fit when container mounts or graph dimensions change significantly
-    void graph.width;
-    void graph.height;
-    if (containerEl) {
-      fitToView();
+    const el = containerEl;
+    const sig = `${graph.width}x${graph.height}`;
+    if (!el) return;
+
+    if (lastFitSignature !== sig) {
+      lastFitSignature = sig;
+      untrack(() => fitToView());
     }
   });
 
-  function zoomBy(delta: number) {
-    zoom = Math.min(1.6, Math.max(0.35, Math.round((zoom + delta) * 100) / 100));
+  function handleWheel(e: WheelEvent) {
+    e.preventDefault();
+    // Normalize trackpad pinch / mouse wheel delta smoothly
+    const intensity = e.ctrlKey ? 0.006 : 0.0018;
+    const factor = Math.exp(-e.deltaY * intensity);
+    zoomAroundPoint(zoom * factor, e.clientX, e.clientY);
   }
 
-  function onWheel(e: WheelEvent) {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const step = e.deltaY < 0 ? 0.08 : -0.08;
-    zoomBy(step);
-  }
+  // Attach non-passive wheel listener so wheel zoom never scrolls the page or triggers passive warnings
+  $effect(() => {
+    const el = containerEl;
+    if (!el) return;
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  });
 
   function onPointerDown(e: PointerEvent) {
-    if ((e.target as HTMLElement)?.closest('.g-node, .graph-controls')) return;
-    dragging = true;
+    // Allow left-click or middle-click drag from anywhere inside viewport (including starting on nodes)
+    if (e.button !== 0 && e.button !== 1) return;
+    if ((e.target as HTMLElement)?.closest('.graph-controls, .inspector')) return;
+
+    pointerActive = true;
+    activePointerId = e.pointerId;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
     dragOriginX = panX;
     dragOriginY = panY;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    suppressNextClick = false;
   }
 
   function onPointerMove(e: PointerEvent) {
-    if (!dragging) return;
-    panX = dragOriginX + (e.clientX - dragStartX);
-    panY = dragOriginY + (e.clientY - dragStartY);
+    if (!pointerActive || activePointerId !== e.pointerId) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+
+    if (!dragging) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      dragging = true;
+      suppressNextClick = true;
+      try {
+        containerEl?.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable in synthetic events
+      }
+    }
+
+    panX = Math.round(dragOriginX + dx);
+    panY = Math.round(dragOriginY + dy);
   }
 
-  function onPointerUp() {
+  function endDrag(e?: PointerEvent) {
+    if (!pointerActive) return;
+    if (dragging && e && containerEl?.hasPointerCapture(e.pointerId)) {
+      try {
+        containerEl.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    }
+    pointerActive = false;
+    activePointerId = null;
     dragging = false;
+  }
+
+  function onNodeClick(node: GraphNode) {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    selectedId = selectedId === node.id ? null : node.id;
+  }
+
+  function onViewportKeyDown(e: KeyboardEvent) {
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      zoomByStep(0.15);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      zoomByStep(-0.15);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      fitToView();
+    } else if (e.key === 'Escape') {
+      selectedId = null;
+    }
   }
 
   let activeFocusId = $derived(hoveredId ?? selectedId);
   let lineage = $derived(activeFocusId ? collectLineage(activeFocusId, graph.edges) : null);
 
   let selectedNode = $derived<GraphNode | null>(
-    selectedId ? graph.nodes.find((n) => n.id === selectedId) ?? null : null,
+    selectedId ? (graph.nodes.find((n) => n.id === selectedId) ?? null) : null,
   );
 
   // Lookup maps for inspector
@@ -157,194 +270,239 @@
   <div class="graph-topbar">
     <div class="graph-hint">
       <Icon name="network" size={14} class="ico-muted" />
-      <span>ノードにホバーで <strong>Product Goal ↔ 検証テスト</strong> の全系統を強調、クリックで詳細を表示</span>
+      <span>ドラッグで移動 · ホイールで拡大縮小 · クリックで詳細 · ダブルクリックで中央フォーカス</span>
     </div>
     <div class="graph-controls">
-      <button class="btn ghost small" onclick={() => zoomBy(-0.1)} title="縮小">
+      <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.15)} title="縮小">
         <Icon name="zoom-out" size={13} />
       </button>
       <span class="zoom-label">{Math.round(zoom * 100)}%</span>
-      <button class="btn ghost small" onclick={() => zoomBy(0.1)} title="拡大">
+      <button type="button" class="btn ghost small" onclick={() => zoomByStep(0.15)} title="拡大">
         <Icon name="zoom-in" size={13} />
       </button>
-      <button class="btn ghost small" onclick={fitToView} title="全体を表示">
+      <button type="button" class="btn ghost small" onclick={fitToView} title="全体を表示">
         <Icon name="maximize" size={13} />
         全体表示
       </button>
     </div>
   </div>
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="graph-viewport"
-    class:dragging
-    bind:this={containerEl}
-    onwheel={onWheel}
-    onpointerdown={onPointerDown}
-    onpointermove={onPointerMove}
-    onpointerup={onPointerUp}
-    onpointercancel={onPointerUp}
-  >
-    <div class="graph-stage" style="transform: translate({panX}px, {panY}px) scale({zoom}); width:{graph.width}px; height:{graph.height}px;">
-      <!-- Column Headers -->
-      {#each graph.columns as col (col.layer)}
-        <div class="col-header" style="left:{col.x}px; width:{col.w}px;">
-          <Icon name={layerIcon(col.layer)} size={13} class="ico-muted" />
-          <span class="col-title">{col.label}</span>
-          <span class="col-sub">{col.sublabel}</span>
-        </div>
-      {/each}
-
-      <!-- Edges SVG Layer -->
-      <svg class="edges-svg" width={graph.width} height={graph.height} viewBox="0 0 {graph.width} {graph.height}">
-        {#each graph.edges as edge (edge.id)}
-          {@const isHighlighted = !lineage || lineage.edgeIds.has(edge.id)}
-          {@const isFocusEdge = !!lineage && lineage.edgeIds.has(edge.id)}
-          <path
-            d={edge.path}
-            fill="none"
-            stroke={edgeColor(edge.status, isFocusEdge)}
-            stroke-width={isFocusEdge ? 2.2 : 1.4}
-            stroke-opacity={isHighlighted ? (isFocusEdge ? 0.95 : 0.65) : 0.14}
-            stroke-dasharray={edge.status === 'warn' ? '5 4' : undefined}
-          />
-        {/each}
-      </svg>
-
-      <!-- Nodes HTML Layer (crisp native typography & Lucide icons) -->
-      {#each graph.nodes as node (node.id)}
-        {@const isHighlighted = !lineage || lineage.nodeIds.has(node.id)}
-        {@const isSelected = selectedId === node.id}
-        <button
-          type="button"
-          class="g-node layer-{node.layer} st-{node.status}"
-          class:dim={!isHighlighted}
-          class:selected={isSelected}
-          class:missing={node.missing}
-          style="left:{node.x}px; top:{node.y}px; width:{node.w}px; height:{node.h}px;"
-          title={node.fullTitle}
-          onmouseenter={() => (hoveredId = node.id)}
-          onmouseleave={() => (hoveredId = null)}
-          onclick={() => (selectedId = selectedId === node.id ? null : node.id)}
-        >
-          <div class="g-node-top">
-            <span class="g-node-key">
-              <Icon
-                name={node.status === 'ok' ? (node.layer === 'test' ? 'check-circle' : layerIcon(node.layer)) : node.status === 'ng' ? 'x-circle' : node.status === 'warn' ? 'alert-triangle' : layerIcon(node.layer)}
-                size={13}
-                class={node.status === 'ok' ? 'ico-ok' : node.status === 'ng' ? 'ico-ng' : node.status === 'warn' ? 'ico-warn' : 'ico-muted'}
-              />
-              <span class="g-key-txt">{node.key}</span>
-            </span>
+  <div class="graph-body" class:has-inspector={!!selectedNode}>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="graph-viewport"
+      class:dragging
+      role="application"
+      aria-label="5層トレーサビリティ・ノードグラフ"
+      tabindex="0"
+      bind:this={containerEl}
+      onpointerdown={onPointerDown}
+      onpointermove={onPointerMove}
+      onpointerup={endDrag}
+      onpointercancel={endDrag}
+      onkeydown={onViewportKeyDown}
+    >
+      <div
+        class="graph-stage"
+        style="transform: translate({panX}px, {panY}px) scale({zoom}); width:{graph.width}px; height:{graph.height}px;"
+      >
+        <!-- Column Headers -->
+        {#each graph.columns as col (col.layer)}
+          <div class="col-header" style="left:{col.x}px; width:{col.w}px;">
+            <Icon name={layerIcon(col.layer)} size={13} class="ico-muted" />
+            <span class="col-title">{col.label}</span>
+            <span class="col-sub">{col.sublabel}</span>
           </div>
-          <div class="g-node-title">{node.title}</div>
-          {#if node.layer === 'product' || node.layer === 'req' || node.layer === 'spec'}
-            <div class="g-node-sub">{node.subtitle}</div>
-          {/if}
-        </button>
-      {/each}
+        {/each}
+
+        <!-- Edges SVG Layer -->
+        <svg class="edges-svg" width={graph.width} height={graph.height} viewBox="0 0 {graph.width} {graph.height}">
+          {#each graph.edges as edge (edge.id)}
+            {@const isHighlighted = !lineage || lineage.edgeIds.has(edge.id)}
+            {@const isFocusEdge = !!lineage && lineage.edgeIds.has(edge.id)}
+            <path
+              d={edge.path}
+              fill="none"
+              stroke={edgeColor(edge.status, isFocusEdge)}
+              stroke-width={isFocusEdge ? 2.2 : 1.4}
+              stroke-opacity={isHighlighted ? (isFocusEdge ? 0.95 : 0.65) : 0.14}
+              stroke-dasharray={edge.status === 'warn' ? '5 4' : undefined}
+            />
+          {/each}
+        </svg>
+
+        <!-- Nodes HTML Layer -->
+        {#each graph.nodes as node (node.id)}
+          {@const isHighlighted = !lineage || lineage.nodeIds.has(node.id)}
+          {@const isSelected = selectedId === node.id}
+          <button
+            type="button"
+            class="g-node layer-{node.layer} st-{node.status}"
+            class:dim={!isHighlighted}
+            class:selected={isSelected}
+            class:missing={node.missing}
+            style="left:{node.x}px; top:{node.y}px; width:{node.w}px; height:{node.h}px;"
+            title={node.fullTitle}
+            onmouseenter={() => (hoveredId = node.id)}
+            onmouseleave={() => (hoveredId = null)}
+            onclick={() => onNodeClick(node)}
+            ondblclick={() => {
+              selectedId = node.id;
+              focusNode(node);
+            }}
+          >
+            <div class="g-node-top">
+              <span class="g-node-key">
+                <Icon
+                  name={node.status === 'ok'
+                    ? node.layer === 'test'
+                      ? 'check-circle'
+                      : layerIcon(node.layer)
+                    : node.status === 'ng'
+                      ? 'x-circle'
+                      : node.status === 'warn'
+                        ? 'alert-triangle'
+                        : layerIcon(node.layer)}
+                  size={13}
+                  class={node.status === 'ok'
+                    ? 'ico-ok'
+                    : node.status === 'ng'
+                      ? 'ico-ng'
+                      : node.status === 'warn'
+                        ? 'ico-warn'
+                        : 'ico-muted'}
+                />
+                <span class="g-key-txt">{node.key}</span>
+              </span>
+            </div>
+            <div class="g-node-title">{node.title}</div>
+            {#if node.layer === 'product' || node.layer === 'req' || node.layer === 'spec'}
+              <div class="g-node-sub">{node.subtitle}</div>
+            {/if}
+          </button>
+        {/each}
+      </div>
     </div>
+
+    <!-- Docked Right-Side Node Inspector (visible immediately without scrolling) -->
+    {#if selectedNode}
+      <aside class="inspector" aria-label="ノード詳細インスペクタ">
+        <div class="inspector-head">
+          <div class="inspector-title">
+            <Icon name={layerIcon(selectedNode.layer)} size={15} class="ico-muted" />
+            <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
+            <strong>{selectedNode.key}</strong>
+          </div>
+          <div class="row-actions" style="margin-top:0;">
+            <button
+              type="button"
+              class="btn ghost small"
+              onclick={() => focusNode(selectedNode!)}
+              title="このノードを中央に表示"
+            >
+              <Icon name="target" size={12} />
+            </button>
+            <button type="button" class="btn ghost small" onclick={() => (selectedId = null)} title="閉じる">
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        </div>
+
+        <div class="inspector-body">
+          {#if selectedNode.layer !== 'product'}
+            <div class="insp-fulltitle">{selectedNode.fullTitle}</div>
+          {/if}
+
+          {#if selectedNode.refKey && (selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
+            <div class="insp-actions">
+              <button type="button" class="btn secondary small" onclick={() => onOpenSpec(selectedNode!.refKey!)}>
+                <Icon name="external-link" size={12} />
+                Specs &amp; EARS で開く
+              </button>
+            </div>
+          {/if}
+
+          {#if selectedNode.layer === 'product'}
+            <p class="mt-0" style="font-size:13px; line-height:1.6;">{report.product.purpose}</p>
+            <div class="insp-stack">
+              <div>
+                <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
+                <ul class="insp-list">
+                  {#each report.product.personas as p (p.role)}
+                    <li><strong>{p.role}:</strong> {p.goal}</li>
+                  {/each}
+                </ul>
+              </div>
+              <div>
+                <div class="insp-label"><Icon name="layers" size={13} /> 設計原則</div>
+                <ul class="insp-list">
+                  {#each report.product.principles as pr, i (i)}
+                    <li>{pr}</li>
+                  {/each}
+                </ul>
+              </div>
+              <div>
+                <div class="insp-label"><Icon name="ban" size={13} /> 非目標</div>
+                <ul class="insp-list">
+                  {#each report.product.non_goals as ng, i (i)}
+                    <li>{ng}</li>
+                  {/each}
+                </ul>
+              </div>
+            </div>
+          {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
+            {@const rq = reqByKey.get(selectedNode.refKey)!}
+            {#if rq.req.body_md}
+              <div class="md-rendered">
+                {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
+              </div>
+            {/if}
+            <div class="insp-label mt-8"><Icon name="file-code" size={13} /> 紐づく SPEC</div>
+            <div class="insp-spec-links">
+              {#each rq.specs as sp (sp.spec.key)}
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() => {
+                    selectedId = `spec:${sp.spec.key}`;
+                  }}
+                >
+                  <Icon name="file-code" size={12} />
+                  {sp.spec.key}: {sp.spec.title}
+                </button>
+              {/each}
+            </div>
+          {:else if selectedNode.layer === 'spec' && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
+            {@const sp = specByKey.get(selectedNode.refKey)!}
+            <EarsCardList lint={sp.ears} compact={true} />
+            <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
+          {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
+            {@const detail = getSelectedEvidence(selectedNode)!}
+            <div class="ev-detail-meta">
+              <code>{detail.ev.symbol}</code>
+              <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
+              {#if detail.ev.is_test}
+                <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
+                  {detail.ev.status?.toUpperCase() || 'NOT RUN'}
+                  {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
+                    · {formatDurationMS(detail.ev.duration_ms)}
+                  {/if}
+                </span>
+              {/if}
+            </div>
+            <pre class="log-view mt-8">{detail.ev.snippet}</pre>
+            {#if detail.ev.output}
+              <pre class="log-view mt-8">{detail.ev.output}</pre>
+            {/if}
+          {:else}
+            <p class="muted mb-0">{selectedNode.fullTitle}</p>
+          {/if}
+        </div>
+      </aside>
+    {/if}
   </div>
 </div>
-
-<!-- Node Detail Inspector -->
-{#if selectedNode}
-  <section class="inspector">
-    <div class="inspector-head">
-      <div class="inspector-title">
-        <Icon name={layerIcon(selectedNode.layer)} size={16} class="ico-muted" />
-        <span class="badge neutral">{selectedNode.layer.toUpperCase()}</span>
-        <strong>{selectedNode.key}</strong>
-        {#if selectedNode.layer !== 'product'}
-          <span class="muted">{selectedNode.fullTitle}</span>
-        {/if}
-      </div>
-      <div class="row-actions" style="margin-top:0;">
-        {#if selectedNode.refKey && (selectedNode.layer === 'spec' || selectedNode.layer === 'impl' || selectedNode.layer === 'test' || selectedNode.layer === 'req')}
-          <button class="btn secondary small" onclick={() => onOpenSpec(selectedNode.refKey!)}>
-            <Icon name="external-link" size={12} />
-            Specs &amp; EARS で開く
-          </button>
-        {/if}
-        <button class="btn ghost small" onclick={() => (selectedId = null)}>
-          <Icon name="x" size={13} />
-          閉じる
-        </button>
-      </div>
-    </div>
-
-    <div class="inspector-body">
-      {#if selectedNode.layer === 'product'}
-        <p class="mt-0" style="font-size:13.5px; line-height:1.6;">{report.product.purpose}</p>
-        <div class="insp-grid-3">
-          <div>
-            <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
-            <ul class="insp-list">
-              {#each report.product.personas as p (p.role)}
-                <li><strong>{p.role}:</strong> {p.goal}</li>
-              {/each}
-            </ul>
-          </div>
-          <div>
-            <div class="insp-label"><Icon name="layers" size={13} /> 設計原則</div>
-            <ul class="insp-list">
-              {#each report.product.principles as pr, i (i)}
-                <li>{pr}</li>
-              {/each}
-            </ul>
-          </div>
-          <div>
-            <div class="insp-label"><Icon name="ban" size={13} /> 非目標</div>
-            <ul class="insp-list">
-              {#each report.product.non_goals as ng, i (i)}
-                <li>{ng}</li>
-              {/each}
-            </ul>
-          </div>
-        </div>
-      {:else if selectedNode.layer === 'req' && selectedNode.refKey && reqByKey.get(selectedNode.refKey)}
-        {@const rq = reqByKey.get(selectedNode.refKey)!}
-        {#if rq.req.body_md}
-          <div class="md-rendered">
-            {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
-          </div>
-        {/if}
-        <div class="row-actions">
-          {#each rq.specs as sp (sp.spec.key)}
-            <button class="btn ghost small" onclick={() => (selectedId = `spec:${sp.spec.key}`)}>
-              <Icon name="file-code" size={12} />
-              {sp.spec.key}: {sp.spec.title}
-            </button>
-          {/each}
-        </div>
-      {:else if selectedNode.layer === 'spec' && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
-        {@const sp = specByKey.get(selectedNode.refKey)!}
-        <EarsCardList lint={sp.ears} compact={true} />
-        <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
-      {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
-        {@const detail = getSelectedEvidence(selectedNode)!}
-        <div class="ev-detail-meta">
-          <code>{detail.ev.symbol}</code>
-          <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
-          {#if detail.ev.is_test}
-            <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
-              {detail.ev.status?.toUpperCase() || 'NOT RUN'}
-              {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
-                · {formatDurationMS(detail.ev.duration_ms)}
-              {/if}
-            </span>
-          {/if}
-        </div>
-        <pre class="log-view mt-8">{detail.ev.snippet}</pre>
-        {#if detail.ev.output}
-          <pre class="log-view mt-8">{detail.ev.output}</pre>
-        {/if}
-      {:else}
-        <p class="muted mb-0">{selectedNode.fullTitle}</p>
-      {/if}
-    </div>
-  </section>
-{/if}
 
 <style>
   .graph-shell {
@@ -371,9 +529,6 @@
     font-size: 12px;
     color: var(--muted);
   }
-  .graph-hint strong {
-    color: var(--text);
-  }
   .graph-controls {
     display: flex;
     align-items: center;
@@ -383,20 +538,47 @@
     font-family: var(--mono);
     font-size: 11.5px;
     color: var(--muted);
-    min-width: 38px;
+    min-width: 40px;
     text-align: center;
+  }
+  .graph-body {
+    display: grid;
+    grid-template-columns: 1fr;
+    height: min(68vh, 680px);
+    min-height: 460px;
+  }
+  .graph-body.has-inspector {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  @media (max-width: 1080px) {
+    .graph-body.has-inspector {
+      grid-template-columns: 1fr;
+      height: auto;
+    }
+    .graph-body.has-inspector .graph-viewport {
+      height: 440px;
+    }
+    .inspector {
+      border-left: none;
+      border-top: 1px solid var(--border);
+      max-height: 420px;
+    }
   }
   .graph-viewport {
     position: relative;
     width: 100%;
-    height: min(64vh, 660px);
-    min-height: 440px;
+    height: 100%;
     overflow: hidden;
     cursor: grab;
+    touch-action: none;
     background-color: var(--bg-elev);
     background-image: radial-gradient(rgba(139, 148, 158, 0.16) 1px, transparent 1px);
     background-size: 20px 20px;
     user-select: none;
+    outline: none;
+  }
+  .graph-viewport:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--blue);
   }
   .graph-viewport.dragging {
     cursor: grabbing;
@@ -406,6 +588,7 @@
     top: 0;
     left: 0;
     transform-origin: 0 0;
+    will-change: transform;
   }
   .col-header {
     position: absolute;
@@ -417,6 +600,7 @@
     background: rgba(19, 25, 36, 0.9);
     border: 1px solid var(--border);
     border-radius: 6px;
+    pointer-events: none;
   }
   .col-title {
     font-size: 11.5px;
@@ -536,46 +720,56 @@
 
   .inspector {
     background: var(--panel);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    margin-bottom: 16px;
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     overflow: hidden;
   }
   .inspector-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--border);
     background: rgba(255, 255, 255, 0.02);
-    gap: 10px;
-    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
   }
   .inspector-title {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13.5px;
-    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 13px;
+    min-width: 0;
+    overflow: hidden;
   }
   .inspector-body {
-    padding: 14px 16px;
+    padding: 12px 14px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
   }
-  .insp-grid-3 {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
+  .insp-fulltitle {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 10px;
+    line-height: 1.45;
   }
-  @media (max-width: 1000px) {
-    .insp-grid-3 {
-      grid-template-columns: 1fr;
-    }
+  .insp-actions {
+    margin-bottom: 12px;
+  }
+  .insp-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
   .insp-label {
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: var(--muted);
     margin-bottom: 6px;
@@ -583,15 +777,21 @@
   .insp-list {
     margin: 0;
     padding-left: 16px;
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 1.55;
     color: #c9d1d9;
+  }
+  .insp-spec-links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
   .ev-detail-meta {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 </style>
