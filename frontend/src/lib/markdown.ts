@@ -63,6 +63,8 @@ export function renderInline(text: string): string {
     tokens.push(html);
     return `\uE000MDTOK${idx}\uE001`;
   };
+  const restoreTokens = (s: string): string =>
+    s.replace(/\uE000MDTOK(\d+)\uE001/g, (_m, idxStr: string) => tokens[Number(idxStr)] ?? '');
 
   // 1. Extract inline code spans first so markdown inside `code` is not parsed.
   let work = text.replace(/`([^`]+)`/g, (_m, code: string) =>
@@ -75,7 +77,7 @@ export function renderInline(text: string): string {
     (_m, label: string, rawTarget: string) => {
       const urlPart = rawTarget.replace(/\s+"[^"]*"$/, '').trim();
       const safeUrl = sanitizeUrl(urlPart);
-      const formattedLabel = formatEmphasis(escapeHtml(label));
+      const formattedLabel = restoreTokens(formatEmphasis(escapeHtml(label)));
       if (!safeUrl) {
         return stash(formattedLabel);
       }
@@ -89,10 +91,7 @@ export function renderInline(text: string): string {
   let html = formatEmphasis(escapeHtml(work));
 
   // 4. Restore stashed HTML tokens (code spans and sanitized links).
-  html = html.replace(
-    /\uE000MDTOK(\d+)\uE001/g,
-    (_m, idxStr: string) => tokens[Number(idxStr)] ?? '',
-  );
+  html = restoreTokens(html);
   return html;
 }
 

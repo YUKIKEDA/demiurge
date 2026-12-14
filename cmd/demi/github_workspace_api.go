@@ -381,8 +381,13 @@ func (s *Server) handleListGitHubIssues(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, enrichIssues(issues, nil, itemMap, verdictMap))
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleCreateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.issue.create", "github_issues")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		Owner     string   `json:"owner"`
@@ -425,15 +430,20 @@ func (s *Server) handleCreateGitHubIssue(w http.ResponseWriter, r *http.Request)
 			projectWarning = pErr.Error()
 		}
 	}
-	logging.Audit(ctx, currentUser(r), "github_issue_create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", nil)
+	logging.Audit(ctx, actor, "github.issue.create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"issue":           created,
 		"project_warning": projectWarning,
 	})
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.issue.update", "issue:"+strings.TrimSpace(r.PathValue("number")))
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	num, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || num <= 0 {
@@ -522,12 +532,17 @@ func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_issue_update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	logging.Audit(ctx, actor, "github.issue.update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleCloseGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.issue.close", "issue:"+strings.TrimSpace(r.PathValue("number")))
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	num, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || num <= 0 {
@@ -558,7 +573,7 @@ func (s *Server) handleCloseGitHubIssue(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_issue_close", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", map[string]any{"state_reason": reasonStr})
+	logging.Audit(ctx, actor, "github.issue.close", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", "state_reason", reasonStr, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -589,8 +604,13 @@ func (s *Server) handleListGitHubProjects(w http.ResponseWriter, r *http.Request
 	})
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleAddProjectItem(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.project.item.add", "github_projects")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		ProjectID     string `json:"project_id"`
@@ -614,11 +634,17 @@ func (s *Server) handleAddProjectItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
+	logging.Audit(ctx, actor, "github.project.item.add", req.ProjectID+"/"+itemID, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, map[string]string{"item_id": itemID})
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleUpdateProjectItemStatus(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.project.item.status", "github_projects")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		ProjectID string `json:"project_id"`
@@ -643,11 +669,17 @@ func (s *Server) handleUpdateProjectItemStatus(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
+	logging.Audit(ctx, actor, "github.project.item.status", req.ProjectID+"/"+req.ItemID, "success", "option_id", req.OptionID, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleDeleteProjectItem(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.project.item.delete", "github_projects")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		ProjectID string `json:"project_id"`
@@ -670,6 +702,7 @@ func (s *Server) handleDeleteProjectItem(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
+	logging.Audit(ctx, actor, "github.project.item.delete", req.ProjectID+"/"+req.ItemID, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -689,8 +722,13 @@ func (s *Server) handleListGitHubMilestones(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, ms)
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleCreateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.milestone.create", "github_milestones")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		Owner       string  `json:"owner"`
@@ -721,12 +759,17 @@ func (s *Server) handleCreateGitHubMilestone(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_milestone_create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", nil)
+	logging.Audit(ctx, actor, "github.milestone.create", fmt.Sprintf("%s/%s#%d", owner, repo, created.Number), "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.milestone.update", "milestone:"+strings.TrimSpace(r.PathValue("number")))
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	num, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || num <= 0 {
@@ -762,12 +805,17 @@ func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_milestone_update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	logging.Audit(ctx, actor, "github.milestone.update", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleDeleteGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.milestone.delete", "milestone:"+strings.TrimSpace(r.PathValue("number")))
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	num, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || num <= 0 {
@@ -783,7 +831,7 @@ func (s *Server) handleDeleteGitHubMilestone(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_milestone_delete", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", nil)
+	logging.Audit(ctx, actor, "github.milestone.delete", fmt.Sprintf("%s/%s#%d", owner, repo, num), "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -932,8 +980,13 @@ func (s *Server) handleReleaseNotesPreview(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleCreateGitHubRelease(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.release.create", "github_releases")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 	var req struct {
 		Owner           string `json:"owner"`
@@ -978,6 +1031,6 @@ func (s *Server) handleCreateGitHubRelease(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	logging.Audit(ctx, currentUser(r), "github_release_create", fmt.Sprintf("%s/%s@%s", owner, repo, created.TagName), "success", map[string]any{"draft": draft})
+	logging.Audit(ctx, actor, "github.release.create", fmt.Sprintf("%s/%s@%s", owner, repo, created.TagName), "success", "draft", draft, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
 }

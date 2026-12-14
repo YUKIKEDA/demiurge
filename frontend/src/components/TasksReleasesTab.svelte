@@ -13,17 +13,20 @@
   } from '../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     onOpenGitHubSetup?: () => void;
     githubMockMode?: boolean;
     onHealthChanged?: () => Promise<void> | void;
     prefillSpecKey?: string;
     onConsumedPrefill?: () => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
   let {
@@ -34,6 +37,8 @@
     onHealthChanged,
     prefillSpecKey = '',
     onConsumedPrefill,
+    canManage = false,
+    onRequestAdminLogin,
   }: Props = $props();
 
   let subView = $state<'tasks' | 'board' | 'releases'>('tasks');
@@ -129,7 +134,7 @@
         if (subView === 'board') subView = 'tasks';
       }
     } catch (e) {
-      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message);
+      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -145,14 +150,14 @@
       selectedRepoKey = '';
       await Promise.all([loadAll(), Promise.resolve(onHealthChanged?.())]);
       if (reset) {
-        onNotify('GitHub モックデータを初期状態に戻しました');
+        onNotify('GitHub モックデータを初期状態に戻しました', 'success');
       } else if (enabled) {
-        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
       } else {
-        onNotify('GitHub モックモードを終了しました');
+        onNotify('GitHub モックモードを終了しました', 'success');
       }
     } catch (e) {
-      onNotify('モックモード切替に失敗しました: ' + (e as Error).message);
+      onNotify('モックモード切替に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       togglingMock = false;
     }
@@ -165,7 +170,9 @@
 
   $effect(() => {
     if (prefillSpecKey && overview?.configured) {
-      openCreateIssueModal(prefillSpecKey);
+      if (canManage) {
+        openCreateIssueModal(prefillSpecKey);
+      }
       onConsumedPrefill?.();
     }
   });
@@ -408,7 +415,7 @@
 
   async function saveIssue() {
     if (!issueTitle.trim()) {
-      onNotify('Issue のタイトルを入力してください');
+      onNotify('Issue のタイトルを入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -433,7 +440,7 @@
             clear_milestone: msNum === null,
           }),
         });
-        onNotify(`Issue #${editingIssue.number} を更新しました`);
+        onNotify(`Issue #${editingIssue.number} を更新しました`, 'success');
       } else {
         const res = await apiFetch<{ issue: GitHubWorkspaceIssue; project_warning?: string }>('/api/github/issues', {
           method: 'POST',
@@ -449,15 +456,15 @@
           }),
         });
         if (res.project_warning) {
-          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`);
+          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`, 'success');
         } else {
-          onNotify(`Issue #${res.issue.number} を作成しました`);
+          onNotify(`Issue #${res.issue.number} を作成しました`, 'success');
         }
       }
       showIssueModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('Issue 保存に失敗しました: ' + (e as Error).message);
+      onNotify('Issue 保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingIssue = false;
     }
@@ -477,11 +484,11 @@
           state_reason: closeReason,
         }),
       });
-      onNotify(`Issue #${closingIssue.number} をクローズしました`);
+      onNotify(`Issue #${closingIssue.number} をクローズしました`, 'success');
       closingIssue = null;
       await loadAll();
     } catch (e) {
-      onNotify('Issue クローズに失敗しました: ' + (e as Error).message);
+      onNotify('Issue クローズに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       closingBusy = false;
     }
@@ -500,10 +507,10 @@
           state_reason: 'reopened',
         }),
       });
-      onNotify(`Issue #${iss.number} を再オープンしました`);
+      onNotify(`Issue #${iss.number} を再オープンしました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('再オープンに失敗しました: ' + (e as Error).message);
+      onNotify('再オープンに失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -519,10 +526,10 @@
           option_id: optionId,
         }),
       });
-      onNotify(`#${iss.number} の Project ステータスを更新しました`);
+      onNotify(`#${iss.number} の Project ステータスを更新しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message);
+      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -536,10 +543,10 @@
           content_node_id: iss.node_id,
         }),
       });
-      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`);
+      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project への追加に失敗しました: ' + (e as Error).message);
+      onNotify('Project への追加に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -554,10 +561,10 @@
         }),
       });
       const projName = iss.project_item.project_title || primaryProject?.title || 'Project';
-      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`);
+      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project からの除外に失敗しました: ' + (e as Error).message);
+      onNotify('Project からの除外に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -580,7 +587,7 @@
 
   async function saveMilestone() {
     if (!msTitle.trim()) {
-      onNotify('マイルストーン名を入力してください');
+      onNotify('マイルストーン名を入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -599,7 +606,7 @@
             clear_due_on: msDueOn.trim() === '',
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`, 'success');
       } else {
         await apiFetch('/api/github/milestones', {
           method: 'POST',
@@ -611,12 +618,12 @@
             due_on: msDueOn.trim() || undefined,
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`, 'success');
       }
       showMilestoneModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingMilestone = false;
     }
@@ -637,10 +644,10 @@
           state: nextState,
         }),
       });
-      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`);
+      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -653,10 +660,10 @@
         `/api/github/milestones/${m.number}?owner=${encodeURIComponent(target.owner)}&repo=${encodeURIComponent(target.repo)}`,
         { method: 'DELETE' },
       );
-      onNotify(`マイルストーン「${m.title}」を削除しました`);
+      onNotify(`マイルストーン「${m.title}」を削除しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -692,9 +699,9 @@
       if (!relName.trim() && preview.suggested_name) {
         relName = preview.suggested_name;
       }
-      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`);
+      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`, 'success');
     } catch (e) {
-      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message);
+      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       generatingNotes = false;
     }
@@ -702,7 +709,7 @@
 
   async function saveRelease() {
     if (!relTag.trim()) {
-      onNotify('タグ名（例: v1.0.0）を入力してください');
+      onNotify('タグ名（例: v1.0.0）を入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -721,11 +728,11 @@
           prerelease: relPrerelease,
         }),
       });
-      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`);
+      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`, 'success');
       showReleaseModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('Release 作成に失敗しました: ' + (e as Error).message);
+      onNotify('Release 作成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingRelease = false;
     }
@@ -853,16 +860,37 @@
         </div>
 
         {#if subView === 'tasks' || subView === 'board'}
-          <button type="button" class="btn primary small" data-testid="new-issue-btn" onclick={() => openCreateIssueModal()}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-issue-btn"
+            disabled={!canManage}
+            title={canManage ? '新しい GitHub Issue を作成します' : 'Issue の作成には管理者ログインが必要です'}
+            onclick={() => openCreateIssueModal()}
+          >
             <Icon name="plus" size={14} />
             新規 Issue
           </button>
         {:else}
-          <button type="button" class="btn secondary small" data-testid="new-release-btn" onclick={() => openReleaseModal()}>
+          <button
+            type="button"
+            class="btn secondary small"
+            data-testid="new-release-btn"
+            disabled={!canManage}
+            title={canManage ? 'Draft Release を作成します' : 'Release の作成には管理者ログインが必要です'}
+            onclick={() => openReleaseModal()}
+          >
             <Icon name="sparkles" size={14} />
             Draft Release 作成
           </button>
-          <button type="button" class="btn primary small" data-testid="new-milestone-btn" onclick={openCreateMilestoneModal}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-milestone-btn"
+            disabled={!canManage}
+            title={canManage ? '新しいマイルストーンを作成します' : 'マイルストーンの作成には管理者ログインが必要です'}
+            onclick={openCreateMilestoneModal}
+          >
             <Icon name="plus" size={14} />
             新規マイルストーン
           </button>
@@ -889,7 +917,8 @@
           type="button"
           class="btn ghost small"
           data-testid="reset-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックデータを初期状態へ戻します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(true, true)}
         >
           <Icon name="refresh" size={13} />
@@ -899,12 +928,31 @@
           type="button"
           class="btn secondary small"
           data-testid="disable-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(false)}
         >
           モック終了
         </button>
       </div>
+    </div>
+  {/if}
+
+  {#if overview?.configured && !canManage}
+    <div class="scope-notice admin-readonly-banner" role="status" data-testid="tasks-admin-readonly-banner">
+      <Icon name="shield-check" size={14} class="ico-warn" />
+      <span>閲覧専用モード（Issue・Project・マイルストーン・Release の変更やモック切替には管理者ログインが必要です）</span>
+      {#if onRequestAdminLogin}
+        <button
+          type="button"
+          class="btn secondary small"
+          data-testid="tasks-admin-login-btn"
+          onclick={onRequestAdminLogin}
+        >
+          <Icon name="shield-check" size={12} />
+          管理者ログイン
+        </button>
+      {/if}
     </div>
   {/if}
 
@@ -929,12 +977,24 @@
             type="button"
             class="btn primary"
             data-testid="enable-github-mock-btn"
-            disabled={togglingMock}
+            disabled={togglingMock || !canManage}
+            title={canManage ? 'オフラインのモックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
             onclick={() => setGitHubMock(true)}
           >
             <Icon name="flask" size={14} />
             {togglingMock ? '切替中...' : 'モックモードで動作確認する'}
           </button>
+          {#if !canManage && onRequestAdminLogin}
+            <button
+              type="button"
+              class="btn secondary"
+              data-testid="tasks-unconf-admin-login-btn"
+              onclick={onRequestAdminLogin}
+            >
+              <Icon name="shield-check" size={14} />
+              管理者ログイン
+            </button>
+          {/if}
           {#if onOpenGitHubSetup}
             <button type="button" class="btn secondary" data-testid="tasks-open-gh-setup-btn" onclick={onOpenGitHubSetup}>
               <Icon name="sliders" size={14} />
@@ -1076,6 +1136,7 @@
                         class="proj-status-select"
                         aria-label={`#${iss.number} のプロジェクトステータス`}
                         value={iss.project_item.status_id || ''}
+                        disabled={!canManage}
                         onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="">ステータス未設定</option>
@@ -1086,7 +1147,8 @@
                       <button
                         type="button"
                         class="btn ghost small"
-                        title={`プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）`}
+                        disabled={!canManage}
+                        title={canManage ? `プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）` : '変更には管理者ログインが必要です'}
                         onclick={() => removeIssueFromProject(iss)}
                       >
                         <Icon name="x" size={12} />
@@ -1097,7 +1159,8 @@
                       type="button"
                       class="btn ghost small add-proj-btn"
                       data-testid="add-to-project-btn"
-                      title={`プロジェクト「${primaryProject.title}」に追加`}
+                      disabled={!canManage}
+                      title={canManage ? `プロジェクト「${primaryProject.title}」に追加` : '変更には管理者ログインが必要です'}
                       onclick={() => addIssueToPrimaryProject(iss)}
                     >
                       <Icon name="plus" size={12} />
@@ -1106,7 +1169,13 @@
                   {/if}
                 {/if}
 
-                <button type="button" class="btn ghost small" onclick={() => openEditIssueModal(iss)}>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'Issue を編集します' : '編集には管理者ログインが必要です'}
+                  onclick={() => openEditIssueModal(iss)}
+                >
                   <Icon name="pencil" size={12} />
                   編集
                 </button>
@@ -1114,6 +1183,8 @@
                   <button
                     type="button"
                     class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'Issue をクローズします' : 'クローズには管理者ログインが必要です'}
                     onclick={() => {
                       closingIssue = iss;
                       closeReason = 'completed';
@@ -1123,7 +1194,13 @@
                     クローズ
                   </button>
                 {:else}
-                  <button type="button" class="btn ghost small" onclick={() => reopenIssue(iss)}>
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'Issue を再オープンします' : '再オープンには管理者ログインが必要です'}
+                    onclick={() => reopenIssue(iss)}
+                  >
                     <Icon name="rotate-ccw" size={12} />
                     再オープン
                   </button>
@@ -1212,6 +1289,7 @@
                         class="proj-status-select"
                         aria-label={`#${iss.number} のプロジェクトステータス`}
                         value={iss.project_item?.status_id || ''}
+                        disabled={!canManage}
                         onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="">ステータス未設定</option>
@@ -1220,13 +1298,20 @@
                         {/each}
                       </select>
                       <div class="kanban-card-btns">
-                        <button type="button" class="btn ghost small" title="Issue を編集" onclick={() => openEditIssueModal(iss)}>
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          disabled={!canManage}
+                          title={canManage ? 'Issue を編集' : '編集には管理者ログインが必要です'}
+                          onclick={() => openEditIssueModal(iss)}
+                        >
                           <Icon name="pencil" size={11} />
                         </button>
                         <button
                           type="button"
                           class="btn ghost small"
-                          title={`「${primaryProject.title}」から除外（Issue 自体は残ります）`}
+                          disabled={!canManage}
+                          title={canManage ? `「${primaryProject.title}」から除外（Issue 自体は残ります）` : '変更には管理者ログインが必要です'}
                           onclick={() => removeIssueFromProject(iss)}
                         >
                           <Icon name="x" size={11} />
@@ -1272,6 +1357,8 @@
                   type="button"
                   class="btn secondary small"
                   data-testid="tray-add-to-project-{iss.number}"
+                  disabled={!canManage}
+                  title={canManage ? 'プロジェクトボードへ追加します' : '追加には管理者ログインが必要です'}
                   onclick={() => addIssueToPrimaryProject(iss)}
                 >
                   <Icon name="plus" size={12} />
@@ -1367,20 +1454,40 @@
                   <button
                     type="button"
                     class="btn primary small"
+                    disabled={!canManage}
+                    title={canManage ? 'リリースノートを生成して Draft Release を作成します' : 'Draft Release の作成には管理者ログインが必要です'}
                     onclick={() => openReleaseModal(r.milestone_number, r.title)}
                   >
                     <Icon name="sparkles" size={12} />
                     リリースノート生成・Draft作成
                   </button>
                   {#if rawMs}
-                    <button type="button" class="btn ghost small" onclick={() => openEditMilestoneModal(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
+                      onclick={() => openEditMilestoneModal(rawMs)}
+                    >
                       <Icon name="pencil" size={12} />
                       編集
                     </button>
-                    <button type="button" class="btn ghost small" onclick={() => toggleMilestoneState(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
+                      onclick={() => toggleMilestoneState(rawMs)}
+                    >
                       {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
                     </button>
-                    <button type="button" class="btn ghost small danger-text" onclick={() => deleteMilestone(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small danger-text"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
+                      onclick={() => deleteMilestone(rawMs)}
+                    >
                       <Icon name="trash" size={12} />
                       削除
                     </button>

@@ -60,6 +60,7 @@ describe('renderMarkdown', () => {
       '[GitHub](https://github.com/YUKIKEDA/demiurge)',
       '[仕様画面](/?tab=specs&item=SPEC-001)',
       '[セクション](#ac-1)',
+      '[`SPEC-001`](/?tab=specs&item=SPEC-001)',
     ].join('\n');
     const html = renderMarkdown(md);
     expect(html).toContain(
@@ -67,6 +68,8 @@ describe('renderMarkdown', () => {
     );
     expect(html).toContain('<a href="/?tab=specs&amp;item=SPEC-001">仕様画面</a>');
     expect(html).toContain('<a href="#ac-1">セクション</a>');
+    expect(html).toContain('<a href="/?tab=specs&amp;item=SPEC-001"><code>SPEC-001</code></a>');
+    expect(html).not.toContain('MDTOK');
   });
 
   it('escapes raw HTML tags and neutralizes dangerous link schemes (XSS prevention)', () => {
