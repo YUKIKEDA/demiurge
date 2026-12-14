@@ -2,6 +2,7 @@
   // @relation(SPEC-017)
   import {
     apiFetch,
+    type ACCoverageSummary,
     type AssuranceReport,
     type CodeEvidence,
     type EARSSpecLint,
@@ -68,6 +69,7 @@
   let selectedItem = $state<Item | null>(null);
   let selectedLinks = $state<ItemLink[]>([]);
   let selectedEARS = $state<EARSSpecLint | null>(null);
+  let selectedACCoverage = $state<ACCoverageSummary | null>(null);
   let selectedImpls = $state<CodeEvidence[]>([]);
   let selectedTests = $state<CodeEvidence[]>([]);
 
@@ -116,6 +118,7 @@
       selectedItem = null;
       selectedLinks = [];
       selectedEARS = null;
+      selectedACCoverage = null;
       selectedImpls = [];
       selectedTests = [];
     }
@@ -180,6 +183,7 @@
       selectedItem = res.item;
       selectedLinks = res.links || [];
       selectedEARS = res.ears || null;
+      selectedACCoverage = res.ac_coverage || null;
       selectedImpls = res.implementations || [];
       selectedTests = res.tests || [];
       editMode = false;
@@ -249,6 +253,7 @@
       onNotify(`${selectedItem.key} を削除しました`);
       selectedItem = null;
       selectedEARS = null;
+      selectedACCoverage = null;
       loadItems();
       loadTree();
     } catch (e) {
@@ -644,7 +649,7 @@
             </button>
           </div>
         {:else if selectedItem.item_type === 'spec' && selectedEARS}
-          <EarsCardList lint={selectedEARS} />
+          <EarsCardList lint={selectedEARS} acCoverage={selectedACCoverage ?? selectedSpecAssurance?.ac_coverage} />
           <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
         {:else}
           <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>

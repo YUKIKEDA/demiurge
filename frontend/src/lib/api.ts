@@ -70,6 +70,7 @@ export interface EARSSpecLint {
 
 export interface CodeEvidence {
   spec_key: string;
+  ac_id?: string;
   file: string;
   line: number;
   symbol: string;
@@ -121,11 +122,33 @@ export interface ConsistencyCheck {
   checked_at: string;
 }
 
+export interface ACCoverage {
+  ac_id: string;
+  impl_count: number;
+  test_count: number;
+  passed_tests: number;
+  failed_tests: number;
+  has_direct_tag: boolean;
+  status: 'verified' | 'static_ok' | 'failed' | 'uncovered';
+}
+
+export interface ACCoverageSummary {
+  total_ac: number;
+  covered_impl_ac: number;
+  covered_test_ac: number;
+  verified_test_ac: number;
+  uncovered_ac_ids: string[];
+  has_ac_level_tags: boolean;
+  partial_coverage: boolean;
+  clauses: ACCoverage[];
+}
+
 export interface ItemDetailResponse {
   item: Item;
   links: ItemLink[];
   checks: ConsistencyCheck[];
   ears?: EARSSpecLint;
+  ac_coverage?: ACCoverageSummary;
   implementations?: CodeEvidence[];
   tests?: CodeEvidence[];
 }
@@ -135,6 +158,7 @@ export interface SpecAssurance {
   req_keys: string[];
   adr_keys: string[];
   ears: EARSSpecLint;
+  ac_coverage?: ACCoverageSummary;
   implementations: CodeEvidence[];
   tests: CodeEvidence[];
   latest_pr_check?: ConsistencyCheck;

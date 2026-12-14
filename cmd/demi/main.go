@@ -332,6 +332,9 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		if len(rep.OrphanKeys) > 0 {
 			fmt.Printf("[FAIL] orphan @relation tags: %v\n", rep.OrphanKeys)
 		}
+		if len(rep.OrphanACTags) > 0 {
+			fmt.Printf("[FAIL] orphan AC @relation tags: %v\n", rep.OrphanACTags)
+		}
 		for _, gv := range rep.GlossaryViolations {
 			fmt.Printf("[FAIL] glossary: %s\n", gv.Message)
 		}

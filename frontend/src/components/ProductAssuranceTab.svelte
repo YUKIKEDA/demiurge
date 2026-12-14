@@ -139,6 +139,12 @@
     const passed = sp.tests.filter((t) => t.status === 'pass').length;
     const failed = sp.tests.filter((t) => t.status === 'fail').length;
     if (failed > 0) return { text: `FAIL ${failed}/${sp.tests.length}`, cls: 'ico-ng' };
+    if (sp.ac_coverage?.partial_coverage) {
+      return {
+        text: `部分カバー (${sp.ac_coverage.verified_test_ac}/${sp.ac_coverage.total_ac} AC)`,
+        cls: 'ico-warn',
+      };
+    }
     if (passed === sp.tests.length) {
       const totalMS = sp.tests.reduce((acc, t) => acc + (t.duration_ms || 0), 0);
       return { text: `${passed}/${sp.tests.length} · ${formatDurationMS(totalMS)}`, cls: 'ico-ok' };
@@ -566,7 +572,7 @@
 
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
@@ -653,7 +659,7 @@
               </div>
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
