@@ -11,6 +11,7 @@
     type ItemLink,
   } from '../lib/api';
   import { renderMarkdown } from '../lib/markdown';
+  import { parseSSEJson, readSSEStream } from '../lib/sse';
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
@@ -101,6 +102,9 @@
   let editComponent = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let runnerRunning = $state(false);
+  let runnerStreamLines = $state<string[]>([]);
+  let runnerAbort: AbortController | null = null;
 
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
@@ -121,6 +125,8 @@
     }
     return () => {
       clearTimeout(editLintTimer);
+      runnerAbort?.abort();
+      runnerAbort = null;
     };
   });
 
@@ -259,18 +265,64 @@
 
 
   async function startRunner(mode: 'local' | 'github') {
-    if (!selectedItem) return;
+    if (!selectedItem || runnerRunning) return;
+    runnerRunning = true;
+    runnerStreamLines = [`[${mode}] 実装ジョブを開始しています...`];
+    const controller = new AbortController();
+    runnerAbort = controller;
+
     try {
-      const job = await apiFetch<ImplJob>('/api/runner/start', {
+      const res = await fetch('/api/runner/start/stream', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
+        signal: controller.signal,
       });
-      onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+      }
+
+      let finishedJob: ImplJob | null = null;
+      let streamErr: string | null = null;
+
+      await readSSEStream(res, (ev) => {
+        if (ev.event === 'status' || ev.event === 'log') {
+          const msg = parseSSEJson<{ message?: string }>(ev.data);
+          if (msg?.message) {
+            runnerStreamLines = [...runnerStreamLines.slice(-7), msg.message];
+          }
+        } else if (ev.event === 'done') {
+          const job = parseSSEJson<ImplJob>(ev.data);
+          if (job) {
+            finishedJob = job;
+          }
+        } else if (ev.event === 'error') {
+          const errPayload = parseSSEJson<{ error?: string }>(ev.data);
+          streamErr = errPayload?.error || '実装ジョブエラー';
+        }
+      });
+
+      if (streamErr) {
+        throw new Error(streamErr);
+      }
+      const statusText = finishedJob ? (finishedJob as ImplJob).status : 'succeeded';
+      onNotify(`実装ジョブ完了 (${mode}): ${statusText}`);
       jobsExpanded = true;
       loadJobs();
       loadItems();
     } catch (e) {
-      onNotify('実装ジョブエラー: ' + (e as Error).message);
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        onNotify('実装ジョブを中断しました');
+      } else {
+        onNotify('実装ジョブエラー: ' + err.message);
+      }
+    } finally {
+      if (runnerAbort === controller) {
+        runnerAbort = null;
+      }
+      runnerRunning = false;
     }
   }
 
@@ -662,7 +714,7 @@
               <button
                 type="button"
                 class="btn"
-                onclick={() => startRunner('local')}
+                onclick={() => startRunner('local')} disabled={runnerRunning}
                 title="このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います"
               >
                 <Icon name="terminal" size={14} />
@@ -671,7 +723,7 @@
               <button
                 type="button"
                 class="btn secondary"
-                onclick={() => startRunner('github')}
+                onclick={() => startRunner('github')} disabled={runnerRunning}
                 title="GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます"
               >
                 <Icon name="git-pull-request" size={14} />
@@ -688,6 +740,17 @@
                 実装プロンプトを確認
               </button>
             </div>
+            {#if runnerRunning && runnerStreamLines.length > 0}
+              <div class="runner-stream-box" data-testid="runner-stream-box">
+                <div class="runner-stream-head">
+                  <Icon name="loader" size={12} class="spin" />
+                  <span>実装ジョブ実行ログ（リアルタイム）</span>
+                </div>
+                {#each runnerStreamLines as line, idx (idx)}
+                  <div class="runner-stream-line">{line}</div>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/if}
 
@@ -1168,5 +1231,34 @@
     white-space: pre-wrap;
     word-break: break-word;
     margin: 0;
+  }
+
+  .runner-stream-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .runner-stream-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+  .runner-stream-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

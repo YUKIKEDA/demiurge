@@ -38,6 +38,11 @@ func (sr *statusRecorder) Write(b []byte) (int, error) {
 	return sr.ResponseWriter.Write(b)
 }
 
+// Unwrap exposes the underlying http.ResponseWriter so http.ResponseController (e.g. Flush) works through WrapHTTP.
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
 func generateRequestID() string {
 	var b [12]byte
 	if _, err := rand.Read(b[:]); err != nil {

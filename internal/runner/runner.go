@@ -97,8 +97,21 @@ type RunRequest struct {
 	StartedBy string `json:"started_by,omitempty"`
 }
 
+// ProgressEvent describes a real-time status or log update emitted during a HybridRunner job.
+type ProgressEvent struct {
+	Type    string `json:"type"` // status | log
+	JobID   string `json:"job_id"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
 // Start は選択された方式（local / github）で実装ジョブを実行する
 func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, error) {
+	return r.StartWithProgress(ctx, req, nil)
+}
+
+// StartWithProgress runs a HybridRunner job while streaming status and log lines via onEvent.
+func (r *HybridRunner) StartWithProgress(ctx context.Context, req RunRequest, onEvent func(ProgressEvent)) (db.ImplJob, error) {
 	if req.Mode != "local" && req.Mode != "github" {
 		return db.ImplJob{}, fmt.Errorf("invalid runner mode: %s (must be 'local' or 'github')", req.Mode)
 	}
@@ -134,19 +147,33 @@ func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, e
 		return db.ImplJob{}, err
 	}
 
-	if req.Mode == "github" {
-		return r.runGitHubDelegation(ctx, job, spec, prompt, targetRepo)
+	emit := func(evType, status, msg string) {
+		if onEvent != nil {
+			onEvent(ProgressEvent{
+				Type:    evType,
+				JobID:   job.ID,
+				Status:  status,
+				Message: msg,
+			})
+		}
 	}
-	return r.runLocalWorktree(ctx, job, spec, prompt, targetRepo)
+	emit("status", "running", fmt.Sprintf("[%s] 実装ジョブ %s (%s) を開始しました", spec.Key, job.ID, req.Mode))
+
+	if req.Mode == "github" {
+		return r.runGitHubDelegation(ctx, job, spec, prompt, targetRepo, emit)
+	}
+	return r.runLocalWorktree(ctx, job, spec, prompt, targetRepo, emit)
 }
 
-func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo) (db.ImplJob, error) {
+func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo, emit func(string, string, string)) (db.ImplJob, error) {
 	title := fmt.Sprintf("[%s] %s", spec.Key, spec.Title)
 	var logBuf strings.Builder
 	fmt.Fprintf(&logBuf, "[github-delegate] 対象仕様: %s\n", spec.Key)
+	emit("log", "running", fmt.Sprintf("[github-delegate] 対象仕様: %s", spec.Key))
 
 	if repo == nil || r.GH == nil {
 		logBuf.WriteString("[dry-run] GitHubリポジトリまたはGITHUB_TOKENが未設定のため、起票用プロンプトを生成しました。\n\n")
+		emit("log", "succeeded", "[dry-run] 起票用プロンプトを生成しました")
 		logBuf.WriteString(prompt)
 		job.Status = "succeeded"
 		job.LogText = logBuf.String()
@@ -168,6 +195,7 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 	}
 
 	fmt.Fprintf(&logBuf, "[ok] Issue #%d を起票し %v へアサインしました: %s\n", issue.Number, assignees, issue.HTMLURL)
+	emit("log", "succeeded", fmt.Sprintf("[ok] Issue #%d を起票しました: %s", issue.Number, issue.HTMLURL))
 	job.Status = "succeeded"
 	job.IssueURL = issue.HTMLURL
 	job.LogText = logBuf.String()
@@ -176,15 +204,17 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 	return job, nil
 }
 
-func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo) (db.ImplJob, error) {
+func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo, emit func(string, string, string)) (db.ImplJob, error) {
 	branch := fmt.Sprintf("demi/%s-%s", strings.ToLower(spec.Key), time.Now().Format("20060102-150405"))
 	job.BranchName = branch
 
 	var logBuf strings.Builder
 	fmt.Fprintf(&logBuf, "[local-worktree] ブランチ: %s\n", branch)
+	emit("log", "running", fmt.Sprintf("[local-worktree] ブランチ: %s", branch))
 
 	if repo == nil || repo.LocalPath == "" {
 		logBuf.WriteString("[dry-run] リポジトリの local_path が未設定のため、worktree実行計画と実装プロンプトを出力しました。\n\n")
+		emit("log", "succeeded", "[dry-run] worktree実行計画と実装プロンプトを生成しました")
 		logBuf.WriteString(prompt)
 		job.Status = "succeeded"
 		job.LogText = logBuf.String()
@@ -205,6 +235,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		_ = exec.Command("git", "-C", repo.LocalPath, "worktree", "remove", "--force", wtDir).Run()
 	}()
 	fmt.Fprintf(&logBuf, "[ok] Git worktree 作成: %s\n", wtDir)
+	emit("log", "running", fmt.Sprintf("[ok] Git worktree 作成: %s", wtDir))
 
 	promptFile := filepath.Join(wtDir, ".demiurge-prompt.md")
 	_ = os.WriteFile(promptFile, []byte(prompt), 0o600)
@@ -233,6 +264,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		}
 	default:
 		logBuf.WriteString("[info] Copilot SDK / COPILOT_AGENT_CMD 未設定のため、エージェント自動編集はスキップされました。\n")
+		emit("log", "running", "[info] エージェント自動編集はスキップされました")
 	}
 
 	if r.LocalTestCmd != "" {

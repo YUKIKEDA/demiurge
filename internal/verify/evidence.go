@@ -454,8 +454,28 @@ func ParseGoTestJSON(data []byte) map[string]LiveTestResult {
 	return results
 }
 
+// LiveProgressEvent describes an incremental status or test event during live verification.
+type LiveProgressEvent struct {
+	Type       string  `json:"type"`             // start | static_done | test | done | error
+	Action     string  `json:"action,omitempty"` // run | pass | fail | skip
+	Package    string  `json:"package,omitempty"`
+	Test       string  `json:"test,omitempty"`
+	DurationMS float64 `json:"duration_ms,omitempty"`
+	Message    string  `json:"message,omitempty"`
+	Passed     int     `json:"passed,omitempty"`
+	Failed     int     `json:"failed,omitempty"`
+	Skipped    int     `json:"skipped,omitempty"`
+	Total      int     `json:"total,omitempty"`
+}
+
 // RunLiveGoTests executes `go test -json -count=1 ./...` in repoRoot and returns parsed results.
 func RunLiveGoTests(ctx context.Context, repoRoot string) (map[string]LiveTestResult, float64, bool, error) {
+	return RunLiveGoTestsWithProgress(ctx, repoRoot, nil)
+}
+
+// @relation(SPEC-010)
+// RunLiveGoTestsWithProgress executes `go test -json -count=1 ./...` and streams parsed test events via onEvent as they arrive.
+func RunLiveGoTestsWithProgress(ctx context.Context, repoRoot string, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, float64, bool, error) {
 	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err != nil {
 		return nil, 0, false, fmt.Errorf("go.mod not found in %s", repoRoot)
 	}
@@ -470,28 +490,101 @@ func RunLiveGoTests(ctx context.Context, repoRoot string) (map[string]LiveTestRe
 	start := time.Now()
 	cmd := exec.CommandContext(runCtx, goBin, "test", "-json", "-count=1", "./...")
 	cmd.Dir = repoRoot
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	stdoutPipe, pipeErr := cmd.StdoutPipe()
+	if pipeErr != nil {
+		return nil, 0, false, pipeErr
+	}
+	if startErr := cmd.Start(); startErr != nil {
+		return nil, 0, false, startErr
+	}
+
+	results := make(map[string]LiveTestResult)
+	outputs := make(map[string]*strings.Builder)
+	passedCount := 0
+	failedCount := 0
+	skippedCount := 0
+
+	sc := bufio.NewScanner(stdoutPipe)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var ev goTestEvent
+		if unmarshalErr := json.Unmarshal(line, &ev); unmarshalErr != nil {
+			continue
+		}
+		if ev.Test == "" {
+			continue
+		}
+		k := ev.Package + "::" + ev.Test
+		switch ev.Action {
+		case "output":
+			b, ok := outputs[k]
+			if !ok {
+				b = &strings.Builder{}
+				outputs[k] = b
+			}
+			if b.Len() < 1500 {
+				b.WriteString(ev.Output)
+			}
+		case "pass", "fail", "skip":
+			outStr := ""
+			if b, ok := outputs[k]; ok {
+				outStr = strings.TrimSpace(b.String())
+			}
+			durMS := math.Round(ev.Elapsed*10000) / 10
+			results[k] = LiveTestResult{
+				Package:    ev.Package,
+				Test:       ev.Test,
+				Status:     ev.Action,
+				DurationMS: durMS,
+				Output:     outStr,
+			}
+			switch ev.Action {
+			case "pass":
+				passedCount++
+			case "fail":
+				failedCount++
+			case "skip":
+				skippedCount++
+			}
+			if onEvent != nil {
+				onEvent(LiveProgressEvent{
+					Type:       "test",
+					Action:     ev.Action,
+					Package:    ev.Package,
+					Test:       ev.Test,
+					DurationMS: durMS,
+					Passed:     passedCount,
+					Failed:     failedCount,
+					Skipped:    skippedCount,
+					Total:      passedCount + failedCount + skippedCount,
+				})
+			}
+		}
+	}
+	runErr := cmd.Wait()
 	elapsedMS := math.Round(float64(time.Since(start).Microseconds())/100) / 10
 
-	parsed := ParseGoTestJSON(stdout.Bytes())
 	allPassed := runErr == nil
-	for _, r := range parsed {
+	for _, r := range results {
 		if r.Status == "fail" {
 			allPassed = false
 			break
 		}
 	}
-	if runErr != nil && len(parsed) == 0 {
+	if runErr != nil && len(results) == 0 {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		return parsed, elapsedMS, false, errors.New(msg)
+		return results, elapsedMS, false, errors.New(msg)
 	}
-	return parsed, elapsedMS, allPassed, nil
+	return results, elapsedMS, allPassed, nil
 }
 
 // AssuranceEngine caches Product Charter, static code evidence, and live Go test results.
@@ -547,11 +640,31 @@ func (e *AssuranceEngine) ScanStatic() error {
 
 // RunLiveVerification runs static rescan + `go test -json ./...` and caches live test outcomes.
 func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
+	return e.RunLiveVerificationStream(ctx, nil)
+}
+
+// @relation(SPEC-010)
+// RunLiveVerificationStream runs static rescan + `go test -json ./...` while streaming progress events via onEvent.
+func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent func(LiveProgressEvent)) error {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
 
+	if onEvent != nil {
+		onEvent(LiveProgressEvent{
+			Type:    "start",
+			Message: "静的スキャンと go test -json を開始しています...",
+		})
+	}
+
 	if err := e.ScanStatic(); err != nil {
 		return err
+	}
+
+	if onEvent != nil {
+		onEvent(LiveProgressEvent{
+			Type:    "static_done",
+			Message: "静的スキャン完了。go test -json を実行中...",
+		})
 	}
 
 	e.mu.Lock()
@@ -559,7 +672,7 @@ func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
 	e.liveRunError = ""
 	e.mu.Unlock()
 
-	results, durMS, allPassed, err := RunLiveGoTests(ctx, e.RepoRoot)
+	results, durMS, allPassed, err := RunLiveGoTestsWithProgress(ctx, e.RepoRoot, onEvent)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
