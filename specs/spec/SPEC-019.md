@@ -19,7 +19,7 @@ ISO/IEC 25010 の保守性・セキュリティ・信頼性基準を満たす商
 - **事後条件:** `DEMI_LOG_LEVEL` および `DEMI_LOG_FORMAT`（`json` / `text`）に従う `log/slog` 構造化ログを出力し、トークン・パスワード・シークレット属性を自動マスクし、全HTTPリクエストへ `X-Request-ID`・セキュリティヘッダ・アクセスログ・Panic Recovery（JSON 500応答）・`ReadHeaderTimeout` / `IdleTimeout` を適用する
 
 ### AC-2 (Unwanted behavior)
-- **事前条件:** 管理者認証が成立していないクライアントから、サーバー全体の状態を変更する管理API（`POST /api/github/repos`, `DELETE /api/github/repos/{id}`, `POST /api/ai/config`）へリクエストが送信されたとき
+- **事前条件:** 管理者認証が成立していないクライアントから、サーバー全体の状態変更・破壊的操作・外部GitHub操作を行う管理API（`POST /api/github/repos`, `DELETE /api/github/repos/{id}`, `POST /api/ai/config`, `POST /api/runner/start`, `POST /api/github/mock`, `POST /api/demo/seed`, `DELETE /api/items/{key}`, `POST /api/github/releases`, `DELETE /api/github/milestones/{number}`, および GitHub ワークスペース変更系API）へリクエストが送信されたとき
 - **対象:** 管理者認可ミドルウェア（`cmd/demi/admin_auth.go`）
 - **事後条件:** `403 Forbidden` を返却して変更を拒否し、拒否イベントを構造化監査ログへ記録する
 

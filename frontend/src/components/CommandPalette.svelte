@@ -255,7 +255,9 @@
 <div
   class="cp-backdrop"
   role="presentation"
-  onclick={onClose}
+  onclick={(e) => {
+    if (e.target === e.currentTarget) onClose();
+  }}
   onkeydown={onKeyDown}
 >
   <div
@@ -265,8 +267,6 @@
     aria-label="コマンドパレット"
     data-testid="command-palette"
     tabindex="-1"
-    onclick={(e) => e.stopPropagation()}
-    onkeydown={onKeyDown}
   >
     <div class="cp-input-row">
       <Icon name="search" size={16} class="ico-muted" />

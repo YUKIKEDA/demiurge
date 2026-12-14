@@ -8,6 +8,8 @@
   import { apiFetch, type AdminStatus, type AssuranceReport, type HealthInfo } from './lib/api';
   import { isAiChatShortcut, isCommandPaletteShortcut, type PaletteActionId } from './lib/commandPalette';
   import { formatDurationMS } from './lib/ears';
+  import { confirmDiscardIfDirty } from './lib/editGuard';
+  import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
@@ -83,10 +85,16 @@
   let showAiChat = $state(false);
   let showCommandPalette = $state(false);
   let prefillIssueSpecKey = $state('');
+  let hasUnsavedSpecEdit = $state(false);
 
   function openIssueCreatorForSpec(key: string) {
+    if (!adminStatus?.can_manage) {
+      openSettingsModal('github', true);
+      notify('Issue の起票には管理者ログインが必要です', 'info');
+      return;
+    }
+    if (!navigate({ tab: 'tasks', item: '', component: '' })) return;
     prefillIssueSpecKey = key;
-    navigate({ tab: 'tasks', item: '', component: '' });
   }
 
   function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
@@ -118,14 +126,20 @@
     });
   }
 
-  function navigate(next: Partial<RouteState>, replace = false) {
+  function navigate(next: Partial<RouteState>, replace = false, skipDirtyCheck = false): boolean {
     const target = normalizeRoute({
       tab: next.tab ?? activeTab,
       item: next.item ?? '',
       component: next.component ?? '',
     });
     if (!replace && routesEqual(currentRoute(), target)) {
-      return;
+      return true;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) {
+      return false;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit) {
+      hasUnsavedSpecEdit = false;
     }
     applyRoute(target);
     const search = buildSearchFromRoute(target);
@@ -139,15 +153,20 @@
       const entry: HistoryEntryState = { ...target, historyIndex };
       window.history.pushState(entry, '', nextUrl);
     }
+    return true;
   }
 
   function goBack() {
     if (historyIndex <= 0) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.back();
   }
 
   function goForward() {
     if (historyIndex >= historyMaxIndex) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.forward();
   }
 
@@ -172,9 +191,31 @@
     const nextUrl = `${window.location.pathname}${buildSearchFromRoute(initialRoute)}${window.location.hash}`;
     window.history.replaceState(entry, '', nextUrl);
 
+    let ignoreNextPopState = false;
     const onPopState = (e: PopStateEvent) => {
+      if (ignoreNextPopState) {
+        ignoreNextPopState = false;
+        return;
+      }
       const state = e.state as Partial<HistoryEntryState> | null;
       const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
+      if (hasUnsavedSpecEdit && !routesEqual(currentRoute(), restored)) {
+        if (!confirmDiscardIfDirty(true)) {
+          const targetIdx = typeof state?.historyIndex === 'number' ? state.historyIndex : 0;
+          const delta = historyIndex - targetIdx;
+          if (delta !== 0) {
+            ignoreNextPopState = true;
+            window.history.go(delta);
+          } else {
+            const cur = currentRoute();
+            const curEntry: HistoryEntryState = { ...cur, historyIndex };
+            const curUrl = `${window.location.pathname}${buildSearchFromRoute(cur)}${window.location.hash}`;
+            window.history.pushState(curEntry, '', curUrl);
+          }
+          return;
+        }
+        hasUnsavedSpecEdit = false;
+      }
       applyRoute(restored);
       if (typeof state?.historyIndex === 'number') {
         historyIndex = state.historyIndex;
@@ -185,6 +226,7 @@
         historyIndex = 0;
       }
     };
+    loadHealth();
     window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => {
@@ -255,21 +297,12 @@
     }
   }
 
-  type ToastTone = 'success' | 'error' | 'info';
   let toastTone = $state<ToastTone>('info');
   let toastTimer: number | undefined;
 
-  function detectToastTone(msg: string): ToastTone {
-    if (/失敗|エラー|不可|無効|できません/.test(msg)) return 'error';
-    if (/完了|作成|更新|クローズ|再オープン|削除|追加|除外|有効|終了|戻しました|登録|認証|承認|生成/.test(msg)) {
-      return 'success';
-    }
-    return 'info';
-  }
-
-  function notify(msg: string) {
+  function notify(msg: string, tone: ToastTone = 'info') {
     toast = msg;
-    toastTone = detectToastTone(msg);
+    toastTone = resolveToastTone(tone);
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => (toast = ''), 3800);
   }
@@ -292,29 +325,33 @@
     }
   }
 
-  $effect(() => {
-    loadHealth();
-  });
-
   async function syncGithub() {
     try {
       await apiFetch('/api/github/sync', { method: 'POST' });
-      notify(health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました');
+      notify(
+        health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました',
+        health?.github_mock_mode ? 'success' : 'info',
+      );
     } catch (e) {
-      notify('同期エラー: ' + (e as Error).message);
+      notify('同期エラー: ' + (e as Error).message, 'error');
     }
   }
 
   async function enableGitHubMockQuick() {
+    if (!adminStatus?.can_manage) {
+      openSettingsModal('github', true);
+      notify('GitHub モックモードの切替には管理者ログインが必要です', 'info');
+      return;
+    }
     try {
       await apiFetch('/api/github/mock', {
         method: 'POST',
         body: JSON.stringify({ enabled: true }),
       });
       await loadHealth();
-      notify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+      notify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
     } catch (e) {
-      notify('モックモード切替エラー: ' + (e as Error).message);
+      notify('モックモード切替エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -323,7 +360,7 @@
   }
 
   function handleSelectSpecItem(key: string) {
-    navigate({ tab: 'specs', item: key, component: selectedComponent });
+    navigate({ tab: 'specs', item: key, component: selectedComponent }, false, true);
   }
 
   function handleSelectComponent(comp: string) {
@@ -338,15 +375,16 @@
     } else if (action === 'toggle-ai-chat') {
       showAiChat = !showAiChat;
     } else if (action === 'run-live-verify') {
-      notify('ライブテスト検証を実行しています...');
+      notify('ライブテスト検証を実行しています...', 'info');
       try {
         const rep = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
         const s = rep.summary;
         notify(
           `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
         );
       } catch (e) {
-        notify('テスト再実行エラー: ' + (e as Error).message);
+        notify('テスト再実行エラー: ' + (e as Error).message, 'error');
       }
     }
   }
@@ -626,8 +664,11 @@
         onSelectItem={handleSelectSpecItem}
         onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
         onCreateIssue={openIssueCreatorForSpec}
+        onDirtyChange={(dirty) => (hasUnsavedSpecEdit = dirty)}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'matrix'}
       <TraceMatrixTab
@@ -636,6 +677,8 @@
         githubConfigured={health?.github_configured ?? false}
         onOpenGitHubSetup={() => (showGitHubModal = true)}
         onEnableGitHubMock={enableGitHubMockQuick}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'tasks'}
       <TasksReleasesTab
@@ -646,6 +689,8 @@
         onHealthChanged={loadHealth}
         prefillSpecKey={prefillIssueSpecKey}
         onConsumedPrefill={() => (prefillIssueSpecKey = '')}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'intake'}
       <IntakeGrillTab
@@ -711,7 +756,7 @@
 {/if}
 
 {#if toast}
-  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar">
+  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar" data-toast-tone={toastTone}>
     <span class="toast-icon" aria-hidden="true">
       <Icon
         name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'info'}
