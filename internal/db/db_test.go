@@ -98,3 +98,43 @@ func TestDAGCyclePreventionAndTraceDown(t *testing.T) {
 		t.Fatalf("expected 2 traced items, got %d", len(traced))
 	}
 }
+
+// @relation(SPEC-002)
+func TestDeleteLink(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	req, err := st.CreateItem(ctx, Item{ItemType: "req", Title: "上位要件", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create req: %v", err)
+	}
+	spec, err := st.CreateItem(ctx, Item{ItemType: "spec", Title: "外部仕様", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create spec: %v", err)
+	}
+	if err = st.CreateLink(ctx, spec.ID, req.ID, "derives_from", "tester"); err != nil {
+		t.Fatalf("create link: %v", err)
+	}
+
+	links, err := st.ListLinksForItem(ctx, spec.ID)
+	if err != nil || len(links) != 1 {
+		t.Fatalf("expected 1 link, got %d (err=%v)", len(links), err)
+	}
+	linkID := links[0].ID
+
+	if err = st.DeleteLink(ctx, linkID); err != nil {
+		t.Fatalf("delete link failed: %v", err)
+	}
+	linksAfter, err := st.ListLinksForItem(ctx, spec.ID)
+	if err != nil || len(linksAfter) != 0 {
+		t.Fatalf("expected 0 links after delete, got %d (err=%v)", len(linksAfter), err)
+	}
+
+	// Deleting again or non-existent ID returns ErrNotFound
+	if err = st.DeleteLink(ctx, linkID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for deleted link, got %v", err)
+	}
+	if err = st.DeleteLink(ctx, 999999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for unknown link, got %v", err)
+	}
+}

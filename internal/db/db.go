@@ -499,6 +499,23 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 	return links, rows.Err()
 }
 
+// @relation(SPEC-002)
+// DeleteLink は指定IDのアイテム間トレースリンクを削除する（未存在時は ErrNotFound）
+func (s *Store) DeleteLink(ctx context.Context, linkID int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM item_links WHERE id = ?`, linkID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // sanitizeFTSQuery はユーザー入力を安全なFTS5 trigramクエリに変換する
 func sanitizeFTSQuery(raw string) (ftsQuery string, useLike bool) {
 	trimmed := strings.TrimSpace(raw)

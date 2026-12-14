@@ -59,6 +59,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
+	mux.HandleFunc("DELETE /api/links/{id}", s.handleDeleteLink)
 
 	// AI Grill 3-Phase API
 	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
@@ -396,6 +397,24 @@ func (s *Server) handleCreateLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "linked"})
+}
+
+// @relation(SPEC-002)
+func (s *Server) handleDeleteLink(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimSpace(r.PathValue("id"))
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid link id"))
+		return
+	}
+	if err := s.Store.DeleteLink(r.Context(), id); errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	} else if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 
 func (s *Server) handleListGrillSessions(w http.ResponseWriter, r *http.Request) {

@@ -980,4 +980,43 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('13. アイテム間トレースリンクの削除 (DELETE /api/links/{id}) と SpecsRunnerTab UI 解除操作', async ({ page, request }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    // 1. テスト用の仮リンク (SPEC-001 -> relates_to -> SPEC-002) を作成
+    const createRes = await request.post('/api/links', {
+      data: { source_key: 'SPEC-001', target_key: 'SPEC-002', link_type: 'relates_to' },
+    });
+    expect(createRes.status()).toBe(201);
+
+    // 2. SpecsRunnerTab で SPEC-001 を開き、作成したリンクが表示されること
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    const linksList = page.getByTestId('item-links-list');
+    await expect(linksList).toBeVisible();
+    const targetRow = linksList.locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' });
+    await expect(targetRow).toHaveCount(1);
+
+    // 3. 解除ボタンをクリックして confirm を承認すると即座に削除されスナックバーが表示されること
+    page.once('dialog', async (dialog) => {
+      expect(dialog.message()).toContain('SPEC-001 → SPEC-002');
+      await dialog.accept();
+    });
+    await targetRow.getByRole('button', { name: '解除' }).click();
+    await expect(targetRow).toHaveCount(0);
+    await expect(page.getByTestId('app-snackbar')).toContainText('リンク (SPEC-001 → SPEC-002) を解除しました');
+
+    // 4. リロードしても削除が永続化されていること
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('item-links-list')).toBeVisible();
+    await expect(
+      page.getByTestId('item-links-list').locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' }),
+    ).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });
