@@ -332,8 +332,13 @@ func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// @relation(SPEC-019)
 func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
+	actor, ok := s.requireAdmin(w, r, "item.delete", key)
+	if !ok {
+		return
+	}
 	if err := s.Store.DeleteItem(r.Context(), key); errors.Is(err, db.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -341,6 +346,7 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "item.delete", key, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": key})
 }
 
@@ -604,25 +610,36 @@ func (s *Server) handlePreviewPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"spec": spec, "prompt": prompt})
 }
 
+// @relation(SPEC-019)
 func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "runner.start", "runner")
+	if !ok {
+		return
+	}
 	var req runner.RunRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	req.StartedBy = currentUser(r)
+	req.StartedBy = actor
 	job, err := s.Runner.Start(r.Context(), req)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "runner.start", req.SpecKey, "success", "mode", req.Mode, "job_id", job.ID, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, job)
 }
 
+// @relation(SPEC-019)
 // handleDemoSeed はAPIテスト用シードエンドポイント（UIメインナビからは除外）
 func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "demo.seed", "demo_seed")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
-	user := currentUser(r)
+	user := actor
 
 	req1, err := s.Store.CreateItem(ctx, db.Item{
 		ItemType: "req", Title: "設定ファイル読み込みの耐障害性向上", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
@@ -675,6 +692,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	logging.Audit(ctx, actor, "demo.seed", "demo_seed", "success", "spec_key", spec1.Key, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key}})
 }
 
