@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -296,5 +297,86 @@ func TestTwoTierAISessionAndFallbackIsolation(t *testing.T) {
 	_ = json.Unmarshal(recDevAfter.Body.Bytes(), &afterStatus)
 	if afterStatus.Connected || afterStatus.EffectiveScope != "mock" {
 		t.Fatalf("expected session disconnected, got %+v", afterStatus)
+	}
+}
+
+// @relation(SPEC-002)
+func TestDeleteLinkAPI(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	reqItem, err := store.CreateItem(ctx, db.Item{ItemType: "req", Title: "上位要件", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create req: %v", err)
+	}
+	specItem, err := store.CreateItem(ctx, db.Item{ItemType: "spec", Title: "外部仕様", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create spec: %v", err)
+	}
+
+	srv := &Server{
+		Store: store,
+		AI:    ai.NewDefaultClient(),
+		Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Create link via POST /api/links
+	createBody := `{"source_key":"` + specItem.Key + `","target_key":"` + reqItem.Key + `","link_type":"derives_from"}`
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/links", strings.NewReader(createBody))
+	recCreate := httptest.NewRecorder()
+	mux.ServeHTTP(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("POST /api/links status=%d body=%s", recCreate.Code, recCreate.Body.String())
+	}
+
+	links, err := store.ListLinksForItem(ctx, specItem.ID)
+	if err != nil || len(links) != 1 {
+		t.Fatalf("expected 1 link, got %d (err=%v)", len(links), err)
+	}
+	linkID := links[0].ID
+
+	// 2. Invalid ID -> 400
+	for _, bad := range []string{"abc", "0", "-5"} {
+		reqBad := httptest.NewRequest(http.MethodDelete, "/api/links/"+bad, nil)
+		recBad := httptest.NewRecorder()
+		mux.ServeHTTP(recBad, reqBad)
+		if recBad.Code != http.StatusBadRequest {
+			t.Fatalf("DELETE /api/links/%s expected 400, got %d", bad, recBad.Code)
+		}
+	}
+
+	// 3. Non-existent ID -> 404
+	reqMiss := httptest.NewRequest(http.MethodDelete, "/api/links/999999", nil)
+	recMiss := httptest.NewRecorder()
+	mux.ServeHTTP(recMiss, reqMiss)
+	if recMiss.Code != http.StatusNotFound {
+		t.Fatalf("DELETE /api/links/999999 expected 404, got %d", recMiss.Code)
+	}
+
+	// 4. Valid ID -> 200 OK
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/links/"+strconv.FormatInt(linkID, 10), nil)
+	recDel := httptest.NewRecorder()
+	mux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/links/%d expected 200, got %d body=%s", linkID, recDel.Code, recDel.Body.String())
+	}
+
+	// 5. Deleting again -> 404 Not Found
+	reqDel2 := httptest.NewRequest(http.MethodDelete, "/api/links/"+strconv.FormatInt(linkID, 10), nil)
+	recDel2 := httptest.NewRecorder()
+	mux.ServeHTTP(recDel2, reqDel2)
+	if recDel2.Code != http.StatusNotFound {
+		t.Fatalf("second DELETE /api/links/%d expected 404, got %d", linkID, recDel2.Code)
+	}
+
+	linksAfter, err := store.ListLinksForItem(ctx, specItem.ID)
+	if err != nil || len(linksAfter) != 0 {
+		t.Fatalf("expected 0 links after DELETE, got %d (err=%v)", len(linksAfter), err)
 	}
 }

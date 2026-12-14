@@ -118,6 +118,7 @@
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
 
+  let deletingLinkId = $state<number | null>(null);
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
   let lastLoadedKey = '';
@@ -372,6 +373,29 @@
   }
 
 
+
+  // @relation(SPEC-002)
+  async function deleteLink(link: ItemLink) {
+    if (!selectedItem) return;
+    if (!confirm(`リンク「${link.source_key} → ${link.target_key} (${link.link_type})」を解除しますか？`)) {
+      return;
+    }
+    deletingLinkId = link.id;
+    try {
+      await apiFetch(`/api/links/${link.id}`, { method: 'DELETE' });
+      onNotify(`リンク (${link.source_key} → ${link.target_key}) を解除しました`, 'success');
+      if (editMode) {
+        selectedLinks = selectedLinks.filter((l) => l.id !== link.id);
+      } else {
+        await selectItem(selectedItem.key, false, true);
+      }
+      loadTree();
+    } catch (e) {
+      onNotify('リンク解除エラー: ' + (e as Error).message, 'error');
+    } finally {
+      deletingLinkId = null;
+    }
+  }
 
   async function startRunner(mode: 'local' | 'github') {
     if (!selectedItem) return;
@@ -745,7 +769,7 @@
           />
         </div>
 
-        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} onDeleteLink={deleteLink} {deletingLinkId} />
 
         {#if editMode}
           <div class="grid-3">
