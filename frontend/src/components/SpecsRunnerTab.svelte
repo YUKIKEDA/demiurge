@@ -8,6 +8,7 @@
     type ImplJob,
     type Item,
     type ItemDetailResponse,
+    type ItemImpactResponse,
     type ItemLink,
   } from '../lib/api';
   import { renderMarkdown } from '../lib/markdown';
@@ -15,6 +16,7 @@
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import ImpactAnalysisPanel from './ImpactAnalysisPanel.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -101,6 +103,9 @@
   let editComponent = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let showImpact = $state(false);
+  let impactData = $state<ItemImpactResponse | null>(null);
+  let impactLoading = $state(false);
 
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
@@ -118,6 +123,8 @@
       selectedEARS = null;
       selectedImpls = [];
       selectedTests = [];
+      showImpact = false;
+      impactData = null;
     }
     return () => {
       clearTimeout(editLintTimer);
@@ -189,6 +196,11 @@
       editStatus = res.item.status;
       editComponent = res.item.component;
       liveLintPreview = res.ears || null;
+      if (showImpact) {
+        loadImpact(res.item.key);
+      } else {
+        impactData = null;
+      }
     } catch (e) {
       onNotify('詳細取得エラー: ' + (e as Error).message);
     }
@@ -271,6 +283,25 @@
       loadItems();
     } catch (e) {
       onNotify('実装ジョブエラー: ' + (e as Error).message);
+    }
+  }
+
+  async function loadImpact(key: string) {
+    impactLoading = true;
+    try {
+      impactData = await apiFetch<ItemImpactResponse>(`/api/items/${encodeURIComponent(key)}/impact`);
+    } catch (e) {
+      onNotify('影響範囲取得エラー: ' + (e as Error).message);
+    } finally {
+      impactLoading = false;
+    }
+  }
+
+  async function toggleImpact() {
+    if (!selectedItem) return;
+    showImpact = !showImpact;
+    if (showImpact) {
+      await loadImpact(selectedItem.key);
     }
   }
 
@@ -579,6 +610,16 @@
               </button>
             {/if}
             <button
+              type="button"
+              class="btn secondary small"
+              onclick={toggleImpact}
+              data-testid="toggle-impact-btn"
+              aria-expanded={showImpact}
+            >
+              <Icon name="network" size={13} />
+              影響範囲
+            </button>
+            <button
               class="btn secondary small"
               onclick={() => {
                 editMode = !editMode;
@@ -608,6 +649,16 @@
         </div>
 
         <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+
+        {#if showImpact}
+          <ImpactAnalysisPanel
+            impact={impactData}
+            loading={impactLoading}
+            onClose={() => (showImpact = false)}
+            onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
+            onSelectKey={selectItem}
+          />
+        {/if}
 
         {#if editMode}
           <div class="grid-3">

@@ -58,6 +58,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/items/{key}", s.handleUpdateItem)
 	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
+	mux.HandleFunc("GET /api/items/{key}/impact", s.handleItemImpact)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
 
 	// AI Grill 3-Phase API
