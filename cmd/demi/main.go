@@ -188,6 +188,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	srvApp := &Server{
 		Store:       store,
+		BaseCtx:     ctx,
 		AI:          aiClient,
 		Grill:       ai.NewGrillEngine(store, aiClient),
 		Poller:      poller,

@@ -984,3 +984,19 @@ func scanItem(r rowScanner, it *Item) error {
 		&it.MetadataJSON, &it.CreatedAt, &it.UpdatedAt,
 	)
 }
+
+// @relation(SPEC-019)
+// GetImplJob retrieves a single implementation runner job by ID.
+func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
+	var j ImplJob
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT j.id, j.item_id, i.key, j.mode, j.status, j.branch_name, j.pr_url, j.issue_url, j.log_text, j.started_by, j.created_at, j.updated_at
+		FROM impl_jobs j
+		JOIN items i ON i.id = j.item_id
+		WHERE j.id = ?`, id,
+	).Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ImplJob{}, ErrNotFound
+	}
+	return j, err
+}

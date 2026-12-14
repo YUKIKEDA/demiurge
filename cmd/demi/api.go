@@ -39,7 +39,15 @@ type Server struct {
 	aiMu         sync.RWMutex
 	aiSessions   *ai.SessionStore
 	aiToken      string
+	BaseCtx      context.Context
 	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
+}
+
+func (s *Server) baseContext() context.Context {
+	if s.BaseCtx != nil {
+		return s.BaseCtx
+	}
+	return context.Background()
 }
 
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {
@@ -97,6 +105,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
+	mux.HandleFunc("GET /api/runner/jobs/{id}", s.handleGetImplJob)
+	mux.HandleFunc("POST /api/runner/jobs/{id}/cancel", s.handleCancelImplJob)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
 
@@ -604,19 +614,60 @@ func (s *Server) handlePreviewPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"spec": spec, "prompt": prompt})
 }
 
+// @relation(SPEC-019)
+func (s *Server) handleGetImplJob(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	job, err := s.Store.GetImplJob(r.Context(), id)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+// @relation(SPEC-019)
+func (s *Server) handleCancelImplJob(w http.ResponseWriter, r *http.Request) {
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	canceled := s.Runner.CancelJob(id)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":       id,
+		"canceled": canceled,
+	})
+}
+
+// @relation(SPEC-019)
 func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
+		return
+	}
 	var req runner.RunRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	req.StartedBy = currentUser(r)
-	job, err := s.Runner.Start(r.Context(), req)
+	job, err := s.Runner.StartAsync(s.baseContext(), req)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		switch {
+		case errors.Is(err, runner.ErrInvalidRunnerMode):
+			writeErr(w, http.StatusBadRequest, err)
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusNotFound, err)
+		default:
+			writeErr(w, http.StatusInternalServerError, err)
+		}
 		return
 	}
-	writeJSON(w, http.StatusOK, job)
+	writeJSON(w, http.StatusAccepted, job)
 }
 
 // handleDemoSeed はAPIテスト用シードエンドポイント（UIメインナビからは除外）
