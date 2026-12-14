@@ -135,5 +135,12 @@ jobs:
             fi
             sleep 0.5
           done
+          for i in $(seq 1 60); do
+            STATUS=$(curl -sf http://127.0.0.1:18080/api/assurance || true)
+            if [ -n "$STATUS" ] && ! echo "$STATUS" | grep -q '"live_run_status":"running"'; then
+              break
+            fi
+            sleep 1
+          done
           cd frontend
           DEMI_BASE_URL=http://127.0.0.1:18080 npm run test:e2e
