@@ -107,6 +107,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assurance", s.handleGetAssurance)
 	mux.HandleFunc("POST /api/assurance/verify", s.handleRunAssuranceVerify)
 	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
+	mux.HandleFunc("POST /api/onboard/analyze", s.handleOnboardAnalyze)
+	mux.HandleFunc("POST /api/onboard/save-drafts", s.handleOnboardSaveDrafts)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
 	mux.HandleFunc("GET /api/items", s.handleListItems)
@@ -985,4 +987,63 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-008)
+// @relation(SPEC-009)
+// @relation(SPEC-010)
+func (s *Server) handleOnboardAnalyze(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepoRoot string `json:"repo_root"`
+		UseAI    *bool  `json:"use_ai"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	targetRoot := strings.TrimSpace(req.RepoRoot)
+	if targetRoot == "" {
+		targetRoot = s.RepoRoot
+	}
+	if targetRoot == "" {
+		targetRoot = "."
+	}
+
+	var client ai.Client
+	var release func()
+	if req.UseAI == nil || *req.UseAI {
+		client, release = s.ensureAIManager().Acquire()
+		defer release()
+	}
+
+	rep, err := verify.RunReverseOnboarding(r.Context(), client, targetRoot)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// @relation(SPEC-004)
+// @relation(SPEC-019)
+func (s *Server) handleOnboardSaveDrafts(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "onboard.save_drafts", "items")
+	if !ok {
+		return
+	}
+	var rep verify.OnboardReport
+	if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	saved, err := verify.SaveOnboardDraftsToStore(r.Context(), s.Store, rep, actor)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	logging.Audit(r.Context(), actor, "onboard.save_drafts", "items", "success", "count", len(saved), "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"saved_count": len(saved),
+		"items":       saved,
+	})
 }

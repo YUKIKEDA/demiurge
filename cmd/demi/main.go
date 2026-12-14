@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -40,7 +41,10 @@ func main() {
 	bootstrapPath := flag.String("bootstrap", "", "Bootstrap specs/ directory (Markdown + YAML Frontmatter) into DB")
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
-	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
+	onboardFlag := flag.Bool("onboard", false, "Analyze an existing repository (read-only) and output STORY/REQ/EARS-SPEC drafts and @relation proposals")
+	onboardFormat := flag.String("onboard-format", "markdown", "Output format for -onboard: markdown or json")
+	onboardOut := flag.String("onboard-out", "", "Optional output file path for -onboard (stdout when omitted)")
+	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check, onboarding, and live evidence scanning (default .)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
 	flag.Parse()
 
@@ -83,6 +87,13 @@ func main() {
 		if *exportDir != "" || *selfCheck {
 			return
 		}
+	}
+
+	if *onboardFlag {
+		if err := runOnboardCLI(context.Background(), cfg, *onboardFormat, *onboardOut); err != nil {
+			log.Fatalf("onboard failed: %v", err)
+		}
+		return
 	}
 
 	enableGHMock := *githubMock || strings.EqualFold(strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")), "true") || strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")) == "1"
@@ -377,4 +388,50 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
 	}
 	return 0, nil
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-008)
+// @relation(SPEC-009)
+// @relation(SPEC-010)
+func runOnboardCLI(ctx context.Context, cfg config.Config, format, outPath string) error {
+	aiClient := buildAIClient(cfg)
+	rep, err := verify.RunReverseOnboarding(ctx, aiClient, cfg.RepoRoot)
+	if err != nil {
+		return err
+	}
+	fmtName := strings.ToLower(strings.TrimSpace(format))
+	if fmtName == "" {
+		fmtName = "markdown"
+	}
+	var payload []byte
+	switch fmtName {
+	case "markdown", "md":
+		fmtName = "markdown"
+		payload = []byte(verify.FormatOnboardReportMarkdown(rep))
+	case "json":
+		payload, err = verify.FormatOnboardReportJSON(rep)
+		if err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unsupported -onboard-format %q (use markdown or json)", format)
+	}
+	out := strings.TrimSpace(outPath)
+	if out == "" {
+		_, err = os.Stdout.Write(payload)
+		return err
+	}
+	if dir := filepath.Dir(out); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(out, payload, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("[onboard] wrote %s (%d bytes) to %s (drafts: story=%d req=%d spec=%d, ears_valid=%d/%d, relations=%d)\n",
+		fmtName, len(payload), out, rep.Summary.TotalStories, rep.Summary.TotalReqs, rep.Summary.TotalSpecs,
+		rep.Summary.EARSValidSpecs, rep.Summary.TotalSpecs, rep.Summary.TotalRelations)
+	return nil
 }
