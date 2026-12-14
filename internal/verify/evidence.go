@@ -191,6 +191,8 @@ type AssuranceReport struct {
 	LiveRunStatus      string           `json:"live_run_status"` // idle | running | passed | failed | unavailable
 	LiveRunDurationMS  float64          `json:"live_run_duration_ms"`
 	LiveRunError       string           `json:"live_run_error,omitempty"`
+	NextBestActions    []NextBestAction `json:"next_best_actions"`
+	Healthy            bool             `json:"healthy"`
 }
 
 var (
@@ -562,12 +564,12 @@ func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
 	results, durMS, allPassed, err := RunLiveGoTests(ctx, e.RepoRoot)
 
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.lastLiveRunAt = time.Now().UTC()
 	e.liveRunDurationMS = durMS
 	if err != nil && len(results) == 0 {
 		e.liveRunStatus = "unavailable"
 		e.liveRunError = err.Error()
+		e.mu.Unlock()
 		return nil
 	}
 	e.liveResults = results
@@ -580,6 +582,8 @@ func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
 			e.liveRunError = err.Error()
 		}
 	}
+	e.mu.Unlock()
+	_, _, _ = e.RecordSnapshot(ctx, "live_verify")
 	return nil
 }
 
@@ -911,6 +915,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	if !lastLive.IsZero() {
 		rep.LastLiveRunAt = lastLive.Format(time.RFC3339)
 	}
+	rep.NextBestActions, rep.Healthy = ComputeNextBestActions(rep)
 	return rep, nil
 }
 

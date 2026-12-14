@@ -188,6 +188,45 @@ export interface AssuranceReport {
   live_run_status: 'idle' | 'running' | 'passed' | 'failed' | 'unavailable';
   live_run_duration_ms: number;
   live_run_error?: string;
+  next_best_actions?: NextBestAction[];
+  healthy?: boolean;
+}
+
+export interface AssuranceSnapshot {
+  id: number;
+  commit_sha: string;
+  source: string;
+  assurance_score: number;
+  ears_valid_specs: number;
+  total_specs: number;
+  impl_covered: number;
+  test_covered: number;
+  live_tests_total: number;
+  live_tests_passed: number;
+  live_tests_failed: number;
+  recorded_at: string;
+}
+
+export interface NextBestAction {
+  rank: number;
+  spec_key: string;
+  spec_title: string;
+  category: 'live_test_fail' | 'missing_test' | 'missing_impl' | 'ears_violation' | string;
+  impact_points: number;
+  priority_score: number;
+  title: string;
+  reason: string;
+  parent_req_keys?: string[];
+  unlocks_full_req: boolean;
+}
+
+export interface AssuranceTrendsResponse {
+  snapshots: AssuranceSnapshot[];
+  latest_score: number;
+  previous_score: number;
+  delta: number;
+  next_best_actions: NextBestAction[];
+  healthy: boolean;
 }
 
 export interface GrillQuestion {

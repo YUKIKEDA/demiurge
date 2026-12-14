@@ -12,6 +12,7 @@ import (
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/verify"
 )
 
 // @relation(SPEC-016)
@@ -296,5 +297,68 @@ func TestTwoTierAISessionAndFallbackIsolation(t *testing.T) {
 	_ = json.Unmarshal(recDevAfter.Body.Bytes(), &afterStatus)
 	if afterStatus.Connected || afterStatus.EffectiveScope != "mock" {
 		t.Fatalf("expected session disconnected, got %+v", afterStatus)
+	}
+}
+
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+func TestAssuranceTrendsAPI(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	_, err = st.CreateItem(ctx, db.Item{
+		Key:      "SPEC-001",
+		ItemType: "spec",
+		Title:    "トレンドAPIテスト仕様",
+		BodyMD:   "曖昧な仕様テキスト",
+		Status:   "approved",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = st.RecordAssuranceSnapshot(ctx, db.AssuranceSnapshot{
+		CommitSHA:      "1111111",
+		Source:         "live_verify",
+		AssuranceScore: 60.0,
+		TotalSpecs:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = st.RecordAssuranceSnapshot(ctx, db.AssuranceSnapshot{
+		CommitSHA:      "2222222",
+		Source:         "live_verify",
+		AssuranceScore: 75.0,
+		TotalSpecs:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eng := verify.NewAssuranceEngine(st, t.TempDir(), t.TempDir())
+	_ = eng.ScanStatic()
+
+	srv := &Server{Store: st, Assurance: eng}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/assurance/trends?limit=10", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var trends verify.AssuranceTrends
+	if err := json.Unmarshal(rec.Body.Bytes(), &trends); err != nil {
+		t.Fatalf("unmarshal trends: %v", err)
+	}
+	if len(trends.Snapshots) != 2 || trends.Delta != 15.0 {
+		t.Fatalf("unexpected trends payload: snaps=%d delta=%.1f", len(trends.Snapshots), trends.Delta)
+	}
+	if trends.Healthy || len(trends.NextBestActions) == 0 {
+		t.Fatalf("expected non-healthy with next best actions, got healthy=%v actions=%d", trends.Healthy, len(trends.NextBestActions))
 	}
 }

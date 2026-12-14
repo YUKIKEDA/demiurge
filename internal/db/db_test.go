@@ -98,3 +98,75 @@ func TestDAGCyclePreventionAndTraceDown(t *testing.T) {
 		t.Fatalf("expected 2 traced items, got %d", len(traced))
 	}
 }
+
+// @relation(SPEC-010)
+func TestAssuranceSnapshotDeduplicationAndTrendOrder(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	s1 := AssuranceSnapshot{
+		CommitSHA:       "abc1234",
+		Source:          "live_verify",
+		AssuranceScore:  82.5,
+		EARSValidSpecs:  9,
+		TotalSpecs:      10,
+		ImplCovered:     10,
+		TestCovered:     8,
+		LiveTestsTotal:  8,
+		LiveTestsPassed: 7,
+		LiveTestsFailed: 1,
+	}
+	rec1, inserted, err := st.RecordAssuranceSnapshot(ctx, s1)
+	if err != nil || !inserted || rec1.ID == 0 {
+		t.Fatalf("expected first snapshot insert, got inserted=%v id=%d err=%v", inserted, rec1.ID, err)
+	}
+
+	// Exact duplicate (same SHA + same metrics) must be suppressed.
+	_, dupInserted, err := st.RecordAssuranceSnapshot(ctx, s1)
+	if err != nil || dupInserted {
+		t.Fatalf("expected duplicate snapshot to be suppressed, got inserted=%v err=%v", dupInserted, err)
+	}
+
+	// Same SHA with improved metrics must be recorded.
+	s2 := s1
+	s2.AssuranceScore = 95.0
+	s2.LiveTestsPassed = 8
+	s2.LiveTestsFailed = 0
+	_, ins2, err := st.RecordAssuranceSnapshot(ctx, s2)
+	if err != nil || !ins2 {
+		t.Fatalf("expected changed metric snapshot to be recorded, got ins=%v err=%v", ins2, err)
+	}
+
+	// Different SHA with same metrics must be recorded.
+	s3 := s2
+	s3.CommitSHA = "def5678"
+	s3.Source = "self_check"
+	_, ins3, err := st.RecordAssuranceSnapshot(ctx, s3)
+	if err != nil || !ins3 {
+		t.Fatalf("expected new commit snapshot to be recorded, got ins=%v err=%v", ins3, err)
+	}
+
+	snaps, err := st.ListAssuranceSnapshots(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 3 {
+		t.Fatalf("expected 3 snapshots, got %d", len(snaps))
+	}
+	if snaps[0].AssuranceScore != 82.5 || snaps[1].AssuranceScore != 95.0 || snaps[2].CommitSHA != "def5678" {
+		t.Fatalf("unexpected chronological order: %+v", snaps)
+	}
+
+	// Verify limit returns latest N in chronological order.
+	latest2, err := st.ListAssuranceSnapshots(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest2) != 2 || latest2[0].CommitSHA != "abc1234" || latest2[1].CommitSHA != "def5678" {
+		t.Fatalf("unexpected limited snapshots: %+v", latest2)
+	}
+}

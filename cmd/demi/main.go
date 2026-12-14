@@ -73,7 +73,7 @@ func main() {
 	}
 
 	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.RepoRoot)
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.SpecsDir, cfg.RepoRoot)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
@@ -328,7 +328,7 @@ func buildAIClient(cfg config.Config) ai.Client {
 	}
 }
 
-func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoot string) (int, error) {
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, specsDir, repoRoot string) (int, error) {
 	st, err := db.Open(dbPath)
 	if err != nil {
 		return 1, fmt.Errorf("failed to open db: %w", err)
@@ -370,6 +370,10 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		}
 		for _, gv := range rep.GlossaryViolations {
 			fmt.Printf("[FAIL] glossary: %s\n", gv.Message)
+		}
+		eng := verify.NewAssuranceEngine(st, specsDir, repoRoot)
+		if scanErr := eng.ScanStatic(); scanErr == nil {
+			_, _, _ = eng.RecordSnapshot(ctx, "self_check")
 		}
 		if !rep.AllPassed {
 			return 1, nil

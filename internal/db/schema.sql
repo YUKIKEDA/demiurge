@@ -180,3 +180,21 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 品質保証スコアの時系列スナップショット（トレンド推移・重複記録抑止）
+CREATE TABLE IF NOT EXISTS assurance_snapshots (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_sha        TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL DEFAULT 'live_verify',
+    assurance_score   REAL NOT NULL DEFAULT 0,
+    ears_valid_specs  INTEGER NOT NULL DEFAULT 0,
+    total_specs       INTEGER NOT NULL DEFAULT 0,
+    impl_covered      INTEGER NOT NULL DEFAULT 0,
+    test_covered      INTEGER NOT NULL DEFAULT 0,
+    live_tests_total  INTEGER NOT NULL DEFAULT 0,
+    live_tests_passed INTEGER NOT NULL DEFAULT 0,
+    live_tests_failed INTEGER NOT NULL DEFAULT 0,
+    recorded_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_assurance_snapshots_recorded ON assurance_snapshots(recorded_at DESC, id DESC);

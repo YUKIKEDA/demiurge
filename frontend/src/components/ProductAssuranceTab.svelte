@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
+  import { apiFetch, type AssuranceReport, type AssuranceSnapshot, type AssuranceTrendsResponse, type NextBestAction, type ReqAssurance, type SpecAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
   import { renderMarkdown } from '../lib/markdown';
@@ -18,6 +18,7 @@
   let { onNotify, onOpenSpec }: Props = $props();
 
   let report = $state<AssuranceReport | null>(null);
+  let trends = $state<AssuranceTrendsResponse | null>(null);
   let loading = $state(true);
   let runningLive = $state(false);
   let viewMode = $state<'graph' | 'list'>('graph');
@@ -63,8 +64,12 @@
   async function loadAssurance(silent = false) {
     if (!silent) loading = true;
     try {
-      const data = await apiFetch<AssuranceReport>('/api/assurance');
+      const [data, trendData] = await Promise.all([
+        apiFetch<AssuranceReport>('/api/assurance'),
+        apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => null),
+      ]);
       report = data;
+      if (trendData) trends = trendData;
       initDefaultExpansion(data);
     } catch (e) {
       if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message);
@@ -77,6 +82,7 @@
     runningLive = true;
     try {
       report = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
+      trends = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => trends);
       const s = report.summary;
       onNotify(
         `テスト再実行完了 (${formatDurationMS(report.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
@@ -199,6 +205,57 @@
       }))
       .filter((rq) => rq.specs.length > 0 || (statusFilter === 'all' && !q));
   });
+
+  interface SparkPoint {
+    x: number;
+    y: number;
+    snap: AssuranceSnapshot;
+  }
+
+  let sparkPoints = $derived.by((): SparkPoint[] => {
+    const snaps = trends?.snapshots ?? [];
+    if (snaps.length === 0) return [];
+    const w = 240;
+    const h = 54;
+    const padX = 8;
+    const padY = 6;
+    const scores = snaps.map((s) => s.assurance_score);
+    const minScore = Math.max(0, Math.min(...scores) - 5);
+    const maxScore = Math.min(100, Math.max(...scores, minScore + 10));
+    const span = Math.max(1, maxScore - minScore);
+    return snaps.map((snap, i) => {
+      const x = snaps.length === 1 ? w / 2 : padX + (i / (snaps.length - 1)) * (w - padX * 2);
+      const norm = (snap.assurance_score - minScore) / span;
+      const y = h - padY - norm * (h - padY * 2);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), snap };
+    });
+  });
+
+  let sparkPolyline = $derived(sparkPoints.map((p) => `${p.x},${p.y}`).join(' '));
+  let sparkArea = $derived.by(() => {
+    if (sparkPoints.length < 2) return '';
+    const first = sparkPoints[0];
+    const last = sparkPoints[sparkPoints.length - 1];
+    return `${first.x},54 ${sparkPolyline} ${last.x},54`;
+  });
+
+  let nextActions = $derived<NextBestAction[]>(
+    report?.next_best_actions ?? trends?.next_best_actions ?? [],
+  );
+  let isHealthy = $derived<boolean>(
+    Boolean(report?.healthy ?? trends?.healthy ?? false),
+  );
+
+  function formatDelta(d: number): string {
+    if (d > 0) return `+${d.toFixed(1)}pt`;
+    if (d < 0) return `${d.toFixed(1)}pt`;
+    return '±0.0pt';
+  }
+
+  function shortDate(iso: string): string {
+    if (!iso) return '';
+    return iso.slice(5, 16).replace('T', ' ');
+  }
 </script>
 
 <div class="assurance-shell">
@@ -404,6 +461,106 @@
           静的検証済（ライブ未実行）
         {/if}
       </div>
+    </div>
+  </section>
+
+  <!-- Time-Series Score Trend & Top 3 High-ROI Next Best Actions (Issue #26) -->
+  <section class="trends-actions-grid" data-testid="assurance-trends-actions">
+    <div class="insight-card trend-card">
+      <div class="insight-head">
+        <span class="insight-title">
+          <Icon name="bar-chart" size={14} class="ico-muted" />
+          品質保証スコア推移
+        </span>
+        <div class="trend-meta">
+          {#if trends && trends.snapshots.length >= 2}
+            <span
+              class="delta-pill {trends.delta > 0 ? 'up' : trends.delta < 0 ? 'down' : 'flat'}"
+              title="直近スナップショットとの差分"
+            >
+              {formatDelta(trends.delta)}
+            </span>
+          {/if}
+          <span class="muted tiny-txt">{trends?.snapshots.length ?? 0} 件記録</span>
+        </div>
+      </div>
+
+      {#if sparkPoints.length >= 2}
+        <div class="spark-wrap">
+          <svg viewBox="0 0 240 54" class="spark-svg" role="img" aria-label="品質保証スコア時系列グラフ">
+            <polygon points={sparkArea} class="spark-area" />
+            <polyline points={sparkPolyline} class="spark-line" />
+            {#each sparkPoints as pt (pt.snap.id)}
+              <circle cx={pt.x} cy={pt.y} r="3" class="spark-dot">
+                <title>{pt.snap.assurance_score.toFixed(1)}% ({pt.snap.commit_sha || 'local'} · {shortDate(pt.snap.recorded_at)})</title>
+              </circle>
+            {/each}
+          </svg>
+          <div class="spark-foot">
+            <span class="muted tiny-txt">
+              最古: {sparkPoints[0].snap.assurance_score.toFixed(1)}% ({sparkPoints[0].snap.commit_sha ? sparkPoints[0].snap.commit_sha.slice(0, 7) : shortDate(sparkPoints[0].snap.recorded_at)})
+            </span>
+            <span class="muted tiny-txt">
+              最新: <strong>{sparkPoints[sparkPoints.length - 1].snap.assurance_score.toFixed(1)}%</strong> ({sparkPoints[sparkPoints.length - 1].snap.commit_sha ? sparkPoints[sparkPoints.length - 1].snap.commit_sha.slice(0, 7) : shortDate(sparkPoints[sparkPoints.length - 1].snap.recorded_at)})
+            </span>
+          </div>
+        </div>
+      {:else if sparkPoints.length === 1}
+        <div class="trend-empty muted">
+          初回スナップショット（{sparkPoints[0].snap.assurance_score.toFixed(1)}%）を記録済です。次回のテスト再実行または <code>-self-check</code> で推移グラフが表示されます。
+        </div>
+      {:else}
+        <div class="trend-empty muted">
+          テスト再実行または <code>-self-check</code> を実行すると、コミットごとの品質スコア推移が自動で蓄積されます。
+        </div>
+      {/if}
+    </div>
+
+    <div class="insight-card actions-card">
+      <div class="insight-head">
+        <span class="insight-title">
+          <Icon name="zap" size={14} class={isHealthy ? 'ico-ok' : 'ico-warn'} />
+          高 ROI「次の一手」改善アクション
+        </span>
+        <span class="muted tiny-txt">{isHealthy ? '100% 達成' : `Top ${nextActions.length}`}</span>
+      </div>
+
+      {#if isHealthy && nextActions.length === 0}
+        <div class="healthy-banner" data-testid="assurance-healthy-banner">
+          <Icon name="check-circle" size={16} class="ico-ok" />
+          <div>
+            <strong>全仕様 100% 品質保証を達成中</strong>
+            <div class="muted tiny-txt">優先対応が必要な未カバー・EARS 違反・失敗テストはありません。</div>
+          </div>
+        </div>
+      {:else if nextActions.length === 0}
+        <div class="trend-empty muted">改善候補となる仕様がまだ登録されていません。</div>
+      {:else}
+        <div class="action-list">
+          {#each nextActions as act (act.spec_key + ':' + act.category)}
+            <button
+              type="button"
+              class="action-item"
+              data-testid="next-best-action"
+              onclick={() => onOpenSpec(act.spec_key)}
+            >
+              <span class="rank-badge">#{act.rank}</span>
+              <div class="action-body">
+                <div class="action-top">
+                  <code class="action-key">{act.spec_key}</code>
+                  <span class="action-title">{act.title}</span>
+                  <span class="impact-pill">+{act.impact_points.toFixed(1)}pt</span>
+                  {#if act.unlocks_full_req}
+                    <span class="unlock-pill">REQ 100%</span>
+                  {/if}
+                </div>
+                <div class="action-reason muted">{act.reason}</div>
+              </div>
+              <Icon name="arrow-right" size={13} class="ico-muted action-arrow" />
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </section>
 
@@ -1143,5 +1300,184 @@
   }
   .story-reqs {
     padding: 12px 14px 2px;
+  }
+  .trends-actions-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.45fr);
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .insight-card {
+    background: var(--surface, var(--card-bg, #111827));
+    border: 1px solid var(--border, #263042);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .insight-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .insight-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .trend-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tiny-txt {
+    font-size: 11px;
+  }
+  .delta-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .delta-pill.up {
+    background: rgba(16, 185, 129, 0.16);
+    color: var(--green, #10b981);
+  }
+  .delta-pill.down {
+    background: rgba(239, 68, 68, 0.16);
+    color: var(--red, #ef4444);
+  }
+  .delta-pill.flat {
+    background: rgba(148, 163, 184, 0.16);
+    color: var(--muted, #94a3b8);
+  }
+  .spark-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .spark-svg {
+    width: 100%;
+    height: 54px;
+    display: block;
+    overflow: visible;
+  }
+  .spark-area {
+    fill: rgba(59, 130, 246, 0.14);
+  }
+  .spark-line {
+    fill: none;
+    stroke: var(--blue, #3b82f6);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .spark-dot {
+    fill: var(--blue, #3b82f6);
+    stroke: var(--surface, #0f172a);
+    stroke-width: 1.5;
+  }
+  .spark-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .trend-empty {
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 6px 2px;
+  }
+  .healthy-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    font-size: 12px;
+  }
+  .action-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .action-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #263042);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .action-item:hover {
+    border-color: var(--blue, #3b82f6);
+    background: rgba(59, 130, 246, 0.08);
+  }
+  .rank-badge {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--amber, #f59e0b);
+    flex-shrink: 0;
+    width: 20px;
+  }
+  .action-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .action-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .action-key {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .action-title {
+    font-weight: 600;
+  }
+  .impact-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.15);
+    color: var(--green, #10b981);
+  }
+  .unlock-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.16);
+    color: var(--blue, #3b82f6);
+  }
+  .action-reason {
+    font-size: 11px;
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+  :global(.action-arrow) {
+    flex-shrink: 0;
+  }
+  @media (max-width: 860px) {
+    .trends-actions-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
