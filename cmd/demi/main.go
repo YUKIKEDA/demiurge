@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +41,11 @@ func main() {
 	bootstrapPath := flag.String("bootstrap", "", "Bootstrap specs/ directory (Markdown + YAML Frontmatter) into DB")
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
+	evidencePack := flag.Bool("evidence-pack", false, "Generate a frozen release quality Evidence Pack (HTML / Markdown / JSON) and exit")
+	evidenceFormat := flag.String("format", "html", "Output format for -evidence-pack: html, markdown (md), or json")
+	evidenceOut := flag.String("out", "", "Output file path for -evidence-pack (writes to stdout when omitted)")
+	evidenceTitle := flag.String("evidence-title", "", "Optional custom title for -evidence-pack")
+	evidenceLiveTests := flag.Bool("live-tests", false, "Run live Go tests when generating -evidence-pack")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
 	flag.Parse()
@@ -72,15 +78,22 @@ func main() {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
-	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.RepoRoot)
+	if *bootstrapPath != "" || *exportDir != "" || *selfCheck || *evidencePack {
+		evOpts := cliEvidencePackOptions{
+			Enabled:      *evidencePack,
+			Format:       *evidenceFormat,
+			OutPath:      *evidenceOut,
+			Title:        *evidenceTitle,
+			RunLiveTests: *evidenceLiveTests,
+		}
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.SpecsDir, cfg.RepoRoot, evOpts)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
 		if code != 0 {
 			os.Exit(code)
 		}
-		if *exportDir != "" || *selfCheck {
+		if *exportDir != "" || *selfCheck || *evidencePack {
 			return
 		}
 	}
@@ -326,7 +339,19 @@ func buildAIClient(cfg config.Config) ai.Client {
 	}
 }
 
-func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoot string) (int, error) {
+type cliEvidencePackOptions struct {
+	Enabled      bool
+	Format       string
+	OutPath      string
+	Title        string
+	RunLiveTests bool
+}
+
+// @relation(SPEC-008)
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+// @relation(SPEC-022)
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, specsDir, repoRoot string, evOpts cliEvidencePackOptions) (int, error) {
 	st, err := db.Open(dbPath)
 	if err != nil {
 		return 1, fmt.Errorf("failed to open db: %w", err)
@@ -347,7 +372,7 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 			return 1, fmt.Errorf("export failed: %w", err)
 		}
 		fmt.Printf("[export] wrote %d markdown specs to %s\n", n, exportDir)
-		if !selfCheck {
+		if !selfCheck && !evOpts.Enabled {
 			return 0, nil
 		}
 	}
@@ -373,6 +398,54 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 			return 1, nil
 		}
 		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
+	}
+	if evOpts.Enabled {
+		engine := verify.NewAssuranceEngine(st, specsDir, repoRoot)
+		pack, err := verify.BuildEvidencePack(ctx, engine, verify.EvidencePackOptions{
+			Title:        strings.TrimSpace(evOpts.Title),
+			RunLiveTests: evOpts.RunLiveTests,
+		})
+		if err != nil {
+			return 1, fmt.Errorf("evidence-pack failed: %w", err)
+		}
+		fmtName := strings.ToLower(strings.TrimSpace(evOpts.Format))
+		if fmtName == "" {
+			fmtName = "html"
+		}
+		var payload []byte
+		switch fmtName {
+		case "html":
+			var htmlStr string
+			htmlStr, err = verify.FormatEvidencePackHTML(pack)
+			payload = []byte(htmlStr)
+		case "markdown", "md":
+			fmtName = "markdown"
+			payload = []byte(verify.FormatEvidencePackMarkdown(pack))
+		case "json":
+			payload, err = verify.FormatEvidencePackJSON(pack)
+		default:
+			return 1, fmt.Errorf("unsupported -format %q (use html, markdown, or json)", evOpts.Format)
+		}
+		if err != nil {
+			return 1, fmt.Errorf("format evidence-pack (%s) failed: %w", fmtName, err)
+		}
+		outPath := strings.TrimSpace(evOpts.OutPath)
+		if outPath == "" {
+			if _, err := os.Stdout.Write(payload); err != nil {
+				return 1, fmt.Errorf("write evidence-pack to stdout: %w", err)
+			}
+			return 0, nil
+		}
+		if dir := filepath.Dir(outPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return 1, fmt.Errorf("create output dir %s: %w", dir, err)
+			}
+		}
+		if err := os.WriteFile(outPath, payload, 0o600); err != nil {
+			return 1, fmt.Errorf("write evidence-pack to %s: %w", outPath, err)
+		}
+		fmt.Printf("[evidence-pack] wrote %s (%d bytes) to %s (commit=%s, specs=%d, warnings=%d)\n",
+			fmtName, len(payload), outPath, pack.CommitSHA, len(pack.Specs), len(pack.Warnings))
 	}
 	return 0, nil
 }

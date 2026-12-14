@@ -666,6 +666,35 @@
     }
   }
 
+  // --- Evidence Pack Export (Issue #25) ---
+  function evidencePackUrl(format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string): string {
+    const params = new URLSearchParams({ format, download: '1' });
+    const target = activeOwnerRepo();
+    if (target) {
+      params.set('owner', target.owner);
+      params.set('repo', target.repo);
+    }
+    if (milestoneNum && milestoneNum > 0) {
+      params.set('milestone', String(milestoneNum));
+    }
+    if (title && title.trim()) {
+      params.set('title', title.trim());
+    }
+    return `/api/evidence-pack?${params.toString()}`;
+  }
+
+  function downloadEvidencePack(format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string) {
+    const url = evidencePackUrl(format, milestoneNum, title);
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    const label = format === 'html' ? 'HTML' : format === 'markdown' ? 'Markdown' : 'JSON';
+    onNotify(`リリース品質証明書（Evidence Pack / ${label}）のダウンロードを開始しました`);
+  }
+
   // --- Draft Release ---
   async function openReleaseModal(milestoneNum?: number, suggestedTitle?: string) {
     relMilestone = milestoneNum ? String(milestoneNum) : '';
@@ -1460,6 +1489,15 @@
                     <Icon name="sparkles" size={12} />
                     リリースノート生成・Draft作成
                   </button>
+                  <button
+                    type="button"
+                    class="btn secondary small"
+                    title="このマイルストーンに関連する仕様・EARS・実装コード・テスト結果の品質証明書（HTML）を出力します"
+                    onclick={() => downloadEvidencePack('html', r.milestone_number, r.title)}
+                  >
+                    <Icon name="shield-check" size={12} />
+                    品質証明書 (HTML)
+                  </button>
                   {#if rawMs}
                     <button
                       type="button"
@@ -1496,6 +1534,48 @@
             {/each}
           </div>
         {/if}
+      </section>
+
+      <section class="section-block">
+        <div class="section-head">
+          <h3>
+            <Icon name="shield-check" size={16} class="ico-muted" />
+            リリース品質証明書（Evidence Pack）凍結出力
+          </h3>
+          <span class="muted section-sub">プロダクト方針・STORY/REQ/SPEC/ADR 全文・EARS 検証・@relation 証跡・テスト結果を単一ファイルへ凍結出力</span>
+        </div>
+        <div class="card evidence-pack-bar" data-testid="evidence-pack-bar">
+          <div class="evidence-pack-copy">
+            <strong>オフライン監査・リリース承認用パッケージ</strong>
+            <p class="muted">外部 CDN に依存しない自己完結 HTML、GitHub Release 添付向け Markdown、機械解析向け JSON の 3 形式に対応しています。</p>
+          </div>
+          <div class="evidence-pack-actions">
+            <button
+              type="button"
+              class="btn primary small"
+              onclick={() => downloadEvidencePack('html')}
+            >
+              <Icon name="shield-check" size={12} />
+              HTML 証明書をダウンロード
+            </button>
+            <button
+              type="button"
+              class="btn secondary small"
+              onclick={() => downloadEvidencePack('markdown')}
+            >
+              <Icon name="file-code" size={12} />
+              Markdown (.md)
+            </button>
+            <button
+              type="button"
+              class="btn ghost small"
+              onclick={() => downloadEvidencePack('json')}
+            >
+              <Icon name="code" size={12} />
+              JSON (.json)
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="section-block">
@@ -1910,6 +1990,33 @@
       <div class="form-row">
         <label for="rel-body-input">リリースノート（Markdown）</label>
         <textarea id="rel-body-input" rows="9" bind:value={relBody} placeholder="上のボタンで検証済 STORY / SPEC と完了 Issue から自動生成できます"></textarea>
+      </div>
+      <div class="form-row">
+        <span class="modal-sub-label">リリース添付用 品質証明書（Evidence Pack）</span>
+        <div class="inline-action-row">
+          <button
+            type="button"
+            class="btn secondary small"
+            onclick={() => downloadEvidencePack('html', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+          >
+            <Icon name="shield-check" size={12} />
+            HTML 出力
+          </button>
+          <button
+            type="button"
+            class="btn ghost small"
+            onclick={() => downloadEvidencePack('markdown', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+          >
+            Markdown 出力
+          </button>
+          <button
+            type="button"
+            class="btn ghost small"
+            onclick={() => downloadEvidencePack('json', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+          >
+            JSON 出力
+          </button>
+        </div>
       </div>
       <div class="check-row">
         <label class="inline-check">
@@ -2947,5 +3054,30 @@
   }
   .small-hint {
     font-size: 11.5px;
+  }
+  .evidence-pack-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .evidence-pack-copy p {
+    margin: 4px 0 0;
+    font-size: 12px;
+  }
+  .evidence-pack-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .modal-sub-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted, #64748b);
+    margin-bottom: 4px;
   }
 </style>
