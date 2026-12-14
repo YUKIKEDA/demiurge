@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -491,7 +492,7 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 	links := make([]ItemLink, 0)
 	for rows.Next() {
 		var l ItemLink
-		if err := rows.Scan(&l.ID, &l.SourceID, &l.SourceKey, &l.TargetID, &l.TargetKey, &l.LinkType, &l.CreatedBy, &l.CreatedAt); err != nil {
+		if err = rows.Scan(&l.ID, &l.SourceID, &l.SourceKey, &l.TargetID, &l.TargetKey, &l.LinkType, &l.CreatedBy, &l.CreatedAt); err != nil {
 			return nil, err
 		}
 		links = append(links, l)
@@ -667,7 +668,7 @@ func (s *Store) ListGrillSessions(ctx context.Context, limit int) ([]GrillSessio
 	out := make([]GrillSession, 0)
 	for rows.Next() {
 		var gs GrillSession
-		if err := rows.Scan(&gs.ID, &gs.RootItemID, &gs.RawInput, &gs.Phase, &gs.TurnCount, &gs.OpenQuestionsJSON, &gs.ProposedSplitJSON, &gs.StartedBy, &gs.CreatedAt, &gs.UpdatedAt); err != nil {
+		if err = rows.Scan(&gs.ID, &gs.RootItemID, &gs.RawInput, &gs.Phase, &gs.TurnCount, &gs.OpenQuestionsJSON, &gs.ProposedSplitJSON, &gs.StartedBy, &gs.CreatedAt, &gs.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, gs)
@@ -693,7 +694,7 @@ func (s *Store) ListGrillMessages(ctx context.Context, sessionID string) ([]Gril
 	out := make([]GrillMessage, 0)
 	for rows.Next() {
 		var m GrillMessage
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Author, &m.Content, &m.CreatedAt); err != nil {
+		if err = rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Author, &m.Content, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -731,7 +732,7 @@ func (s *Store) ListGitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
 	out := make([]GitHubRepo, 0)
 	for rows.Next() {
 		var gr GitHubRepo
-		if err := rows.Scan(&gr.ID, &gr.Owner, &gr.Repo, &gr.DefaultBranch, &gr.LocalPath, &gr.LastETag, &gr.LastPolledAt); err != nil {
+		if err = rows.Scan(&gr.ID, &gr.Owner, &gr.Repo, &gr.DefaultBranch, &gr.LocalPath, &gr.LastETag, &gr.LastPolledAt); err != nil {
 			return nil, err
 		}
 		out = append(out, gr)
@@ -808,7 +809,7 @@ func (s *Store) ListConsistencyChecksForItem(ctx context.Context, itemID string)
 	out := make([]ConsistencyCheck, 0)
 	for rows.Next() {
 		var c ConsistencyCheck
-		if err := rows.Scan(&c.ID, &c.ItemID, &c.ItemKey, &c.PRID, &c.PRNumber, &c.PRURL, &c.CheckedSHA, &c.Verdict, &c.Summary, &c.DetailsJSON, &c.CheckedAt); err != nil {
+		if err = rows.Scan(&c.ID, &c.ItemID, &c.ItemKey, &c.PRID, &c.PRNumber, &c.PRURL, &c.CheckedSHA, &c.Verdict, &c.Summary, &c.DetailsJSON, &c.CheckedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -965,7 +966,7 @@ func (s *Store) ListImplJobs(ctx context.Context, limit int) ([]ImplJob, error) 
 	out := make([]ImplJob, 0)
 	for rows.Next() {
 		var j ImplJob
-		if err := rows.Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt); err != nil {
+		if err = rows.Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
@@ -1024,4 +1025,379 @@ func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error 
 		key, valueJSON,
 	)
 	return err
+}
+
+// DiscoveryInsight represents a structured market/customer discovery record
+// (either human-entered raw voice or automated AI market signal) traceable to STORY items.
+type DiscoveryInsight struct {
+	ID             string    `json:"id"`
+	Key            string    `json:"key"`
+	Title          string    `json:"title"`
+	SourceType     string    `json:"source_type"`     // manual_voice | auto_market_signal
+	InsightKind    string    `json:"insight_kind"`    // pain_point | opportunity | competitor | market_trend | customer_voice
+	TargetPersona  string    `json:"target_persona"`  // required
+	EvidenceSource string    `json:"evidence_source"` // required
+	CompetitorName string    `json:"competitor_name,omitempty"`
+	Severity       int       `json:"severity"` // 1 (critical) .. 5 (low)
+	SummaryMD      string    `json:"summary_md"`
+	Status         string    `json:"status"` // active | addressed | archived
+	CreatedBy      string    `json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	LinkedStories  []string  `json:"linked_stories,omitempty"`
+}
+
+// DiscoveryTraceabilityGaps lists stories lacking supporting discovery evidence
+// and high-priority active insights with no STORY created yet.
+type DiscoveryTraceabilityGaps struct {
+	UnlinkedStories                 []Item             `json:"unlinked_stories"`
+	UnaddressedHighPriorityInsights []DiscoveryInsight `json:"unaddressed_high_priority_insights"`
+}
+
+func validateDiscoveryFields(in *DiscoveryInsight) error {
+	in.Title = strings.TrimSpace(in.Title)
+	in.SourceType = strings.TrimSpace(in.SourceType)
+	in.InsightKind = strings.TrimSpace(in.InsightKind)
+	in.TargetPersona = strings.TrimSpace(in.TargetPersona)
+	in.EvidenceSource = strings.TrimSpace(in.EvidenceSource)
+	in.CompetitorName = strings.TrimSpace(in.CompetitorName)
+	in.Status = strings.TrimSpace(in.Status)
+	in.CreatedBy = strings.TrimSpace(in.CreatedBy)
+
+	if in.Title == "" {
+		return fmt.Errorf("タイトル（title）は必須です")
+	}
+	if in.SourceType != "manual_voice" && in.SourceType != "auto_market_signal" {
+		return fmt.Errorf("情報源区分（source_type）は manual_voice または auto_market_signal が必須です")
+	}
+	if in.InsightKind == "" {
+		if in.SourceType == "auto_market_signal" {
+			in.InsightKind = "market_trend"
+		} else {
+			in.InsightKind = "pain_point"
+		}
+	}
+	switch in.InsightKind {
+	case "pain_point", "opportunity", "competitor", "market_trend", "customer_voice":
+	default:
+		return fmt.Errorf("種別（insight_kind）が不正です: %s", in.InsightKind)
+	}
+	if in.TargetPersona == "" {
+		return fmt.Errorf("対象ペルソナ（target_persona）は必須です")
+	}
+	if in.EvidenceSource == "" {
+		return fmt.Errorf("根拠出典（evidence_source）は必須です")
+	}
+	if in.Severity < 1 || in.Severity > 5 {
+		in.Severity = 3
+	}
+	if in.Status == "" {
+		in.Status = "active"
+	}
+	switch in.Status {
+	case "active", "addressed", "archived":
+	default:
+		return fmt.Errorf("ステータス（status）が不正です: %s", in.Status)
+	}
+	if in.CreatedBy == "" {
+		in.CreatedBy = "user"
+	}
+	return nil
+}
+
+func (s *Store) nextInsightKeyTx(ctx context.Context, tx *sql.Tx) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT key FROM discovery_insights WHERE key LIKE 'INSIGHT-%'`)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	maxNum := 0
+	for rows.Next() {
+		var k string
+		if err = rows.Scan(&k); err != nil {
+			return "", err
+		}
+		numStr := strings.TrimPrefix(strings.ToUpper(k), "INSIGHT-")
+		if n, convErr := strconv.Atoi(numStr); convErr == nil && n > maxNum {
+			maxNum = n
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("INSIGHT-%03d", maxNum+1), nil
+}
+
+// CreateDiscoveryInsight validates schema guardrails and inserts a new discovery insight.
+func (s *Store) CreateDiscoveryInsight(ctx context.Context, in DiscoveryInsight) (DiscoveryInsight, error) {
+	if err := validateDiscoveryFields(&in); err != nil {
+		return DiscoveryInsight{}, err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return DiscoveryInsight{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if strings.TrimSpace(in.Key) == "" {
+		in.Key, err = s.nextInsightKeyTx(ctx, tx)
+		if err != nil {
+			return DiscoveryInsight{}, err
+		}
+	} else {
+		in.Key = strings.ToUpper(strings.TrimSpace(in.Key))
+	}
+	if in.ID == "" {
+		in.ID = uuid.NewString()
+	}
+	now := time.Now().UTC()
+	if in.CreatedAt.IsZero() {
+		in.CreatedAt = now
+	}
+	in.UpdatedAt = now
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO discovery_insights (
+			id, key, title, source_type, insight_kind, target_persona, evidence_source,
+			competitor_name, severity, summary_md, status, created_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.ID, in.Key, in.Title, in.SourceType, in.InsightKind, in.TargetPersona, in.EvidenceSource,
+		in.CompetitorName, in.Severity, in.SummaryMD, in.Status, in.CreatedBy, in.CreatedAt, in.UpdatedAt,
+	)
+	if err != nil {
+		return DiscoveryInsight{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return DiscoveryInsight{}, err
+	}
+	in.LinkedStories = []string{}
+	return in, nil
+}
+
+// UpdateDiscoveryInsight updates an existing discovery insight by Key while enforcing schema guardrails.
+func (s *Store) UpdateDiscoveryInsight(ctx context.Context, in DiscoveryInsight) (DiscoveryInsight, error) {
+	in.Key = strings.ToUpper(strings.TrimSpace(in.Key))
+	if in.Key == "" {
+		return DiscoveryInsight{}, fmt.Errorf("key is required")
+	}
+	if err := validateDiscoveryFields(&in); err != nil {
+		return DiscoveryInsight{}, err
+	}
+	now := time.Now().UTC()
+	res, err := s.DB.ExecContext(ctx, `
+		UPDATE discovery_insights
+		SET title=?, source_type=?, insight_kind=?, target_persona=?, evidence_source=?,
+		    competitor_name=?, severity=?, summary_md=?, status=?, updated_at=?
+		WHERE key = ?`,
+		in.Title, in.SourceType, in.InsightKind, in.TargetPersona, in.EvidenceSource,
+		in.CompetitorName, in.Severity, in.SummaryMD, in.Status, now, in.Key,
+	)
+	if err != nil {
+		return DiscoveryInsight{}, err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return DiscoveryInsight{}, sql.ErrNoRows
+	}
+	return s.GetDiscoveryInsightByKey(ctx, in.Key)
+}
+
+// GetDiscoveryInsightByKey returns a single discovery insight with its linked STORY keys.
+func (s *Store) GetDiscoveryInsightByKey(ctx context.Context, key string) (DiscoveryInsight, error) {
+	var out DiscoveryInsight
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, key, title, source_type, insight_kind, target_persona, evidence_source,
+		       competitor_name, severity, summary_md, status, created_by, created_at, updated_at
+		FROM discovery_insights
+		WHERE key = ?`, strings.ToUpper(strings.TrimSpace(key)),
+	).Scan(
+		&out.ID, &out.Key, &out.Title, &out.SourceType, &out.InsightKind, &out.TargetPersona, &out.EvidenceSource,
+		&out.CompetitorName, &out.Severity, &out.SummaryMD, &out.Status, &out.CreatedBy, &out.CreatedAt, &out.UpdatedAt,
+	)
+	if err != nil {
+		return DiscoveryInsight{}, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT i.key
+		FROM discovery_story_links l
+		JOIN items i ON i.id = l.story_id
+		WHERE l.insight_id = ?
+		ORDER BY i.key`, out.ID)
+	if err != nil {
+		return DiscoveryInsight{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	out.LinkedStories = []string{}
+	for rows.Next() {
+		var sk string
+		if err = rows.Scan(&sk); err != nil {
+			return DiscoveryInsight{}, err
+		}
+		out.LinkedStories = append(out.LinkedStories, sk)
+	}
+	return out, rows.Err()
+}
+
+// ListDiscoveryInsights returns discovery insights filtered optionally by source_type and search text.
+func (s *Store) ListDiscoveryInsights(ctx context.Context, sourceType, query string) ([]DiscoveryInsight, error) {
+	var conds []string
+	var args []any
+	if st := strings.TrimSpace(sourceType); st != "" && st != "all" {
+		conds = append(conds, "source_type = ?")
+		args = append(args, st)
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		like := "%" + q + "%"
+		conds = append(conds, "(key LIKE ? OR title LIKE ? OR target_persona LIKE ? OR evidence_source LIKE ? OR summary_md LIKE ? OR competitor_name LIKE ?)")
+		args = append(args, like, like, like, like, like, like)
+	}
+	sqlStr := `
+		SELECT id, key, title, source_type, insight_kind, target_persona, evidence_source,
+		       competitor_name, severity, summary_md, status, created_by, created_at, updated_at
+		FROM discovery_insights`
+	if len(conds) > 0 {
+		sqlStr += " WHERE " + strings.Join(conds, " AND ")
+	}
+	sqlStr += " ORDER BY severity ASC, updated_at DESC, key ASC"
+
+	rows, err := s.DB.QueryContext(ctx, sqlStr, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]DiscoveryInsight, 0)
+	byID := make(map[string]int)
+	for rows.Next() {
+		var it DiscoveryInsight
+		if err = rows.Scan(
+			&it.ID, &it.Key, &it.Title, &it.SourceType, &it.InsightKind, &it.TargetPersona, &it.EvidenceSource,
+			&it.CompetitorName, &it.Severity, &it.SummaryMD, &it.Status, &it.CreatedBy, &it.CreatedAt, &it.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		it.LinkedStories = []string{}
+		byID[it.ID] = len(items)
+		items = append(items, it)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	linkRows, err := s.DB.QueryContext(ctx, `
+		SELECT l.insight_id, i.key
+		FROM discovery_story_links l
+		JOIN items i ON i.id = l.story_id
+		ORDER BY i.key`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = linkRows.Close() }()
+	for linkRows.Next() {
+		var iid, skey string
+		if err := linkRows.Scan(&iid, &skey); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[iid]; ok {
+			items[idx].LinkedStories = append(items[idx].LinkedStories, skey)
+		}
+	}
+	return items, linkRows.Err()
+}
+
+// LinkInsightStory connects a discovery insight to an existing STORY item.
+func (s *Store) LinkInsightStory(ctx context.Context, insightKey, storyKey, createdBy string) error {
+	if strings.TrimSpace(createdBy) == "" {
+		createdBy = "user"
+	}
+	var insightID string
+	if err := s.DB.QueryRowContext(ctx, `SELECT id FROM discovery_insights WHERE key = ?`, strings.ToUpper(strings.TrimSpace(insightKey))).Scan(&insightID); err != nil {
+		return fmt.Errorf("insight %s: %w", insightKey, err)
+	}
+	var storyID, itemType string
+	if err := s.DB.QueryRowContext(ctx, `SELECT id, item_type FROM items WHERE key = ?`, strings.ToUpper(strings.TrimSpace(storyKey))).Scan(&storyID, &itemType); err != nil {
+		return fmt.Errorf("story %s: %w", storyKey, err)
+	}
+	if itemType != "story" {
+		return fmt.Errorf("%s は STORY ではありません (item_type=%s)", storyKey, itemType)
+	}
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT OR IGNORE INTO discovery_story_links (insight_id, story_id, created_by)
+		VALUES (?, ?, ?)`, insightID, storyID, createdBy)
+	if err != nil {
+		return err
+	}
+	_, _ = s.DB.ExecContext(ctx, `UPDATE discovery_insights SET status = 'addressed', updated_at = ? WHERE id = ? AND status = 'active'`, time.Now().UTC(), insightID)
+	return nil
+}
+
+// UnlinkInsightStory removes a trace link between a discovery insight and a STORY item.
+func (s *Store) UnlinkInsightStory(ctx context.Context, insightKey, storyKey string) error {
+	var insightID, storyID string
+	if err := s.DB.QueryRowContext(ctx, `SELECT id FROM discovery_insights WHERE key = ?`, strings.ToUpper(strings.TrimSpace(insightKey))).Scan(&insightID); err != nil {
+		return err
+	}
+	if err := s.DB.QueryRowContext(ctx, `SELECT id FROM items WHERE key = ?`, strings.ToUpper(strings.TrimSpace(storyKey))).Scan(&storyID); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM discovery_story_links WHERE insight_id = ? AND story_id = ?`, insightID, storyID)
+	return err
+}
+
+// GetDiscoveryTraceabilityGaps detects STORY items without supporting insight evidence
+// and high-priority (severity <= 2) active insights without any linked STORY.
+func (s *Store) GetDiscoveryTraceabilityGaps(ctx context.Context) (DiscoveryTraceabilityGaps, error) {
+	gaps := DiscoveryTraceabilityGaps{
+		UnlinkedStories:                 []Item{},
+		UnaddressedHighPriorityInsights: []DiscoveryInsight{},
+	}
+
+	sRows, err := s.DB.QueryContext(ctx, `
+		SELECT i.id, i.key, i.item_type, i.title, i.body_md, i.status, i.component, i.priority,
+		       i.created_by, COALESCE(i.approved_by,''), i.approved_at, COALESCE(i.source_ref,''),
+		       i.metadata_json, i.created_at, i.updated_at
+		FROM items i
+		WHERE i.item_type = 'story'
+		  AND i.status != 'deprecated'
+		  AND NOT EXISTS (SELECT 1 FROM discovery_story_links l WHERE l.story_id = i.id)
+		ORDER BY i.priority ASC, i.key ASC`)
+	if err != nil {
+		return gaps, err
+	}
+	defer func() { _ = sRows.Close() }()
+	for sRows.Next() {
+		var it Item
+		if err = scanItem(sRows, &it); err != nil {
+			return gaps, err
+		}
+		gaps.UnlinkedStories = append(gaps.UnlinkedStories, it)
+	}
+	if err = sRows.Err(); err != nil {
+		return gaps, err
+	}
+
+	iRows, err := s.DB.QueryContext(ctx, `
+		SELECT d.id, d.key, d.title, d.source_type, d.insight_kind, d.target_persona, d.evidence_source,
+		       d.competitor_name, d.severity, d.summary_md, d.status, d.created_by, d.created_at, d.updated_at
+		FROM discovery_insights d
+		WHERE d.status = 'active'
+		  AND d.severity <= 2
+		  AND NOT EXISTS (SELECT 1 FROM discovery_story_links l WHERE l.insight_id = d.id)
+		ORDER BY d.severity ASC, d.key ASC`)
+	if err != nil {
+		return gaps, err
+	}
+	defer func() { _ = iRows.Close() }()
+	for iRows.Next() {
+		var ins DiscoveryInsight
+		if err := iRows.Scan(
+			&ins.ID, &ins.Key, &ins.Title, &ins.SourceType, &ins.InsightKind, &ins.TargetPersona, &ins.EvidenceSource,
+			&ins.CompetitorName, &ins.Severity, &ins.SummaryMD, &ins.Status, &ins.CreatedBy, &ins.CreatedAt, &ins.UpdatedAt,
+		); err != nil {
+			return gaps, err
+		}
+		ins.LinkedStories = []string{}
+		gaps.UnaddressedHighPriorityInsights = append(gaps.UnaddressedHighPriorityInsights, ins)
+	}
+	return gaps, iRows.Err()
 }

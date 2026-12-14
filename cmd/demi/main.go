@@ -123,6 +123,11 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 				specsLoaded = true
 				log.Printf("[bootstrap] auto-synced %s (newly created: %d)", cfg.SpecsDir, n)
 			}
+			if dn, dErr := verify.SyncDiscoveryFromDir(ctx, store, cfg.SpecsDir); dErr != nil {
+				log.Printf("[discovery] auto-sync %s/discovery warning: %v", cfg.SpecsDir, dErr)
+			} else if dn > 0 {
+				log.Printf("[discovery] auto-synced %s/discovery (newly created: %d)", cfg.SpecsDir, dn)
+			}
 		}
 	}
 

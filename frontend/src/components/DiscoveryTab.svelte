@@ -1,0 +1,949 @@
+<script lang="ts">
+  import {
+    apiFetch,
+    type DiscoveryInsight,
+    type DiscoveryListResponse,
+    type DiscoverySyncDiffReport,
+    type Item,
+  } from '../lib/api';
+  import { renderMarkdown } from '../lib/markdown';
+  import Icon from './Icon.svelte';
+
+  interface Props {
+    onNotify: (msg: string) => void;
+    onOpenSpec: (key: string) => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
+  }
+
+  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin }: Props = $props();
+
+  let data = $state<DiscoveryListResponse | null>(null);
+  let loading = $state(true);
+  let sourceFilter = $state<'all' | 'manual_voice' | 'auto_market_signal'>('all');
+  let searchText = $state('');
+  let selectedKey = $state('');
+
+  // Create / Edit modal state
+  let showEditorModal = $state(false);
+  let editingKey = $state('');
+  let formTitle = $state('');
+  let formSourceType = $state<'manual_voice' | 'auto_market_signal'>('manual_voice');
+  let formKind = $state<'pain_point' | 'opportunity' | 'competitor' | 'market_trend' | 'customer_voice'>('pain_point');
+  let formPersona = $state('');
+  let formEvidence = $state('');
+  let formCompetitor = $state('');
+  let formSeverity = $state(2);
+  let formStatus = $state<'active' | 'addressed' | 'archived'>('active');
+  let formSummary = $state('');
+  let saving = $state(false);
+
+  // Story linking / creation state
+  let linkStoryKey = $state('');
+  let linking = $state(false);
+  let creatingStory = $state(false);
+
+  // GitOps sync drawer/modal
+  let showSyncModal = $state(false);
+  let syncDiff = $state<DiscoverySyncDiffReport | null>(null);
+  let syncing = $state(false);
+
+  $effect(() => {
+    loadDiscovery();
+  });
+
+  async function loadDiscovery() {
+    loading = true;
+    try {
+      const params = new URLSearchParams();
+      if (sourceFilter !== 'all') params.set('source_type', sourceFilter);
+      if (searchText.trim()) params.set('q', searchText.trim());
+      const res = await apiFetch<DiscoveryListResponse>(`/api/discovery/insights?${params.toString()}`);
+      data = res;
+      if (res.insights.length > 0 && !res.insights.some((i) => i.key === selectedKey)) {
+        selectedKey = res.insights[0].key;
+      } else if (res.insights.length === 0) {
+        selectedKey = '';
+      }
+    } catch (e) {
+      onNotify('市場・顧客分析データの取得に失敗しました: ' + (e as Error).message);
+    } finally {
+      loading = false;
+    }
+  }
+
+  let selectedInsight = $derived<DiscoveryInsight | null>(
+    data?.insights.find((i) => i.key === selectedKey) ?? null,
+  );
+
+  let availableStoriesToLink = $derived.by<Item[]>(() => {
+    if (!data?.stories || !selectedInsight) return [];
+    const linked = new Set(selectedInsight.linked_stories || []);
+    return data.stories.filter((s) => !linked.has(s.key) && s.status !== 'deprecated');
+  });
+
+  function openCreateModal() {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    editingKey = '';
+    formTitle = '';
+    formSourceType = 'manual_voice';
+    formKind = 'pain_point';
+    formPersona = '';
+    formEvidence = '';
+    formCompetitor = '';
+    formSeverity = 2;
+    formStatus = 'active';
+    formSummary = '';
+    showEditorModal = true;
+  }
+
+  function openEditModal(ins: DiscoveryInsight) {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    editingKey = ins.key;
+    formTitle = ins.title;
+    formSourceType = ins.source_type;
+    formKind = ins.insight_kind;
+    formPersona = ins.target_persona;
+    formEvidence = ins.evidence_source;
+    formCompetitor = ins.competitor_name || '';
+    formSeverity = ins.severity;
+    formStatus = ins.status;
+    formSummary = ins.summary_md || '';
+    showEditorModal = true;
+  }
+
+  async function saveInsight() {
+    if (!formTitle.trim() || !formPersona.trim() || !formEvidence.trim()) {
+      onNotify('タイトル・対象ペルソナ・根拠出典はすべて必須です');
+      return;
+    }
+    saving = true;
+    try {
+      const payload = {
+        title: formTitle.trim(),
+        source_type: formSourceType,
+        insight_kind: formKind,
+        target_persona: formPersona.trim(),
+        evidence_source: formEvidence.trim(),
+        competitor_name: formCompetitor.trim(),
+        severity: Number(formSeverity),
+        status: formStatus,
+        summary_md: formSummary,
+      };
+      if (editingKey) {
+        const updated = await apiFetch<DiscoveryInsight>(`/api/discovery/insights/${editingKey}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        selectedKey = updated.key;
+        onNotify(`${updated.key} を更新しました`);
+      } else {
+        const created = await apiFetch<DiscoveryInsight>('/api/discovery/insights', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        selectedKey = created.key;
+        onNotify(`${created.key} を登録しました`);
+      }
+      showEditorModal = false;
+      await loadDiscovery();
+    } catch (e) {
+      onNotify('保存に失敗しました: ' + (e as Error).message);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function attachStory() {
+    if (!selectedInsight || !linkStoryKey) return;
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    linking = true;
+    try {
+      await apiFetch(`/api/discovery/insights/${selectedInsight.key}/link-story`, {
+        method: 'POST',
+        body: JSON.stringify({ story_key: linkStoryKey }),
+      });
+      onNotify(`${selectedInsight.key} に ${linkStoryKey} を紐づけました`);
+      linkStoryKey = '';
+      await loadDiscovery();
+    } catch (e) {
+      onNotify('STORY 紐づけに失敗しました: ' + (e as Error).message);
+    } finally {
+      linking = false;
+    }
+  }
+
+  async function detachStory(storyKey: string) {
+    if (!selectedInsight) return;
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    try {
+      await apiFetch(`/api/discovery/insights/${selectedInsight.key}/link-story/${storyKey}`, {
+        method: 'DELETE',
+      });
+      onNotify(`${storyKey} の紐づけを解除しました`);
+      await loadDiscovery();
+    } catch (e) {
+      onNotify('紐づけ解除に失敗しました: ' + (e as Error).message);
+    }
+  }
+
+  async function createStoryFromInsight() {
+    if (!selectedInsight) return;
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    creatingStory = true;
+    try {
+      const res = await apiFetch<{ story: Item; insight: DiscoveryInsight }>(
+        `/api/discovery/insights/${selectedInsight.key}/create-story`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+      onNotify(`${selectedInsight.key} から ${res.story.key} を起票し紐づけました`);
+      await loadDiscovery();
+    } catch (e) {
+      onNotify('STORY 起票に失敗しました: ' + (e as Error).message);
+    } finally {
+      creatingStory = false;
+    }
+  }
+
+  async function openSyncModal() {
+    showSyncModal = true;
+    syncing = true;
+    try {
+      syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
+    } catch (e) {
+      onNotify('GitOps 差分確認に失敗しました: ' + (e as Error).message);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function runSyncExport() {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    syncing = true;
+    try {
+      const res = await apiFetch<{ exported: number }>('/api/discovery/sync/export', { method: 'POST' });
+      onNotify(`specs/discovery へ ${res.exported} 件エクスポートしました`);
+      syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
+    } catch (e) {
+      onNotify('エクスポートに失敗しました: ' + (e as Error).message);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function runSyncImport() {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
+    syncing = true;
+    try {
+      const res = await apiFetch<{ imported: number }>('/api/discovery/sync/import', { method: 'POST' });
+      onNotify(`specs/discovery から取り込みを完了しました（新規 ${res.imported} 件）`);
+      await loadDiscovery();
+      syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
+    } catch (e) {
+      onNotify('インポートに失敗しました: ' + (e as Error).message);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  function sourceLabel(st: string): string {
+    return st === 'auto_market_signal' ? 'AI 市場シグナル' : '生の現場の声';
+  }
+
+  function kindLabel(k: string): string {
+    switch (k) {
+      case 'pain_point':
+        return '顧客課題';
+      case 'opportunity':
+        return '事業機会';
+      case 'competitor':
+        return '競合動向';
+      case 'market_trend':
+        return '市場トレンド';
+      case 'customer_voice':
+        return '顧客の声';
+      default:
+        return k;
+    }
+  }
+</script>
+
+<div class="discovery-shell">
+  <div class="header disc-header">
+    <div>
+      <h2>
+        <Icon name="compass" size={20} class="ico-ok" />
+        市場・顧客分析（Discovery）
+      </h2>
+      <div class="muted subtitle">
+        生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします
+      </div>
+    </div>
+    <div class="row-actions" style="margin-top:0;">
+      <button type="button" class="btn secondary small" onclick={openSyncModal}>
+        <Icon name="git-branch" size={14} />
+        GitOps 同期・差分確認
+      </button>
+      <button type="button" class="btn primary small" onclick={openCreateModal}>
+        <Icon name="plus" size={14} />
+        新規インサイト登録
+      </button>
+    </div>
+  </div>
+
+  <!-- Mechanical Traceability Gap Alerts -->
+  {#if data && (data.gaps.unlinked_stories.length > 0 || data.gaps.unaddressed_high_priority_insights.length > 0)}
+    <section class="gaps-strip" data-testid="discovery-gaps-strip">
+      {#if data.gaps.unaddressed_high_priority_insights.length > 0}
+        <div class="gap-box warn">
+          <div class="gap-title">
+            <Icon name="alert-triangle" size={14} class="ico-warn" />
+            <strong>高優先度・STORY 未起票の課題 ({data.gaps.unaddressed_high_priority_insights.length}件)</strong>
+          </div>
+          <div class="gap-chips">
+            {#each data.gaps.unaddressed_high_priority_insights as ins (ins.key)}
+              <button
+                type="button"
+                class="gap-chip"
+                onclick={() => (selectedKey = ins.key)}
+                title={ins.title}
+              >
+                <code>{ins.key}</code>
+                <span>{ins.title}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if data.gaps.unlinked_stories.length > 0}
+        <div class="gap-box info">
+          <div class="gap-title">
+            <Icon name="info" size={14} />
+            <strong>根拠インサイト未接続の STORY ({data.gaps.unlinked_stories.length}件)</strong>
+          </div>
+          <div class="gap-chips">
+            {#each data.gaps.unlinked_stories as st (st.key)}
+              <button
+                type="button"
+                class="gap-chip"
+                onclick={() => onOpenSpec(st.key)}
+                title={st.title}
+              >
+                <code>{st.key}</code>
+                <span>{st.title}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <div class="disc-workspace">
+    <!-- Left Pane: Filter, Search & List -->
+    <aside class="disc-list-pane card">
+      <div class="filter-pills">
+        <button
+          type="button"
+          class="pill {sourceFilter === 'all' ? 'active' : ''}"
+          onclick={() => { sourceFilter = 'all'; loadDiscovery(); }}
+        >
+          すべて
+        </button>
+        <button
+          type="button"
+          class="pill {sourceFilter === 'manual_voice' ? 'active' : ''}"
+          onclick={() => { sourceFilter = 'manual_voice'; loadDiscovery(); }}
+        >
+          生の現場の声
+        </button>
+        <button
+          type="button"
+          class="pill {sourceFilter === 'auto_market_signal' ? 'active' : ''}"
+          onclick={() => { sourceFilter = 'auto_market_signal'; loadDiscovery(); }}
+        >
+          AI 市場シグナル
+        </button>
+      </div>
+
+      <div class="search-row">
+        <input
+          type="text"
+          placeholder="キー・タイトル・ペルソナ・出典で検索..."
+          bind:value={searchText}
+          onkeydown={(e) => e.key === 'Enter' && loadDiscovery()}
+        />
+        <button type="button" class="btn ghost small" onclick={loadDiscovery} aria-label="検索">
+          <Icon name="search" size={14} />
+        </button>
+      </div>
+
+      <div class="insight-scroll">
+        {#if loading && !data}
+          <div class="muted pad-msg">読み込み中...</div>
+        {:else if !data || data.insights.length === 0}
+          <div class="muted pad-msg">条件に一致するインサイトはありません。</div>
+        {:else}
+          {#each data.insights as ins (ins.key)}
+            <button
+              type="button"
+              class="insight-row {selectedKey === ins.key ? 'active' : ''}"
+              onclick={() => (selectedKey = ins.key)}
+            >
+              <div class="row-top">
+                <code class="ins-key">{ins.key}</code>
+                <span class="badge {ins.source_type === 'manual_voice' ? 'ok' : 'info'}">
+                  {sourceLabel(ins.source_type)}
+                </span>
+                <span class="badge neutral">重要度 P{ins.severity}</span>
+              </div>
+              <div class="row-title">{ins.title}</div>
+              <div class="row-meta muted">
+                <span>対象: {ins.target_persona}</span>
+                <span>STORY: {ins.linked_stories?.length ?? 0}件</span>
+              </div>
+            </button>
+          {/each}
+        {/if}
+      </div>
+    </aside>
+
+    <!-- Right Pane: Detail & STORY Traceability -->
+    <section class="disc-detail-pane card">
+      {#if !selectedInsight}
+        <div class="empty-detail muted">左の一覧からインサイトを選択するか、「新規インサイト登録」から作成してください。</div>
+      {:else}
+        <div class="detail-head">
+          <div>
+            <div class="detail-badges">
+              <code>{selectedInsight.key}</code>
+              <span class="badge {selectedInsight.source_type === 'manual_voice' ? 'ok' : 'info'}">
+                {sourceLabel(selectedInsight.source_type)}
+              </span>
+              <span class="badge neutral">{kindLabel(selectedInsight.insight_kind)}</span>
+              <span class="badge {selectedInsight.severity <= 2 ? 'warn' : 'neutral'}">
+                重要度 P{selectedInsight.severity}
+              </span>
+              <span class="badge {selectedInsight.status === 'addressed' ? 'ok' : 'neutral'}">
+                {selectedInsight.status}
+              </span>
+            </div>
+            <h3>{selectedInsight.title}</h3>
+          </div>
+          <button type="button" class="btn secondary small" onclick={() => openEditModal(selectedInsight)}>
+            <Icon name="pencil" size={13} />
+            編集
+          </button>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-cell">
+            <span class="meta-lbl">対象ペルソナ</span>
+            <strong>{selectedInsight.target_persona}</strong>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-lbl">根拠出典（Source / Evidence）</span>
+            <strong>{selectedInsight.evidence_source}</strong>
+          </div>
+          {#if selectedInsight.competitor_name}
+            <div class="meta-cell">
+              <span class="meta-lbl">競合対象</span>
+              <strong>{selectedInsight.competitor_name}</strong>
+            </div>
+          {/if}
+        </div>
+
+        <div class="detail-body markdown-body">
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+          {@html renderMarkdown(selectedInsight.summary_md || '_詳細メモは未記入です_')}
+        </div>
+
+        <div class="story-trace-box">
+          <div class="trace-head">
+            <h4>
+              <Icon name="git-branch" size={15} />
+              紐づけられたユーザーストーリー（STORY）
+            </h4>
+            <button
+              type="button"
+              class="btn primary small"
+              disabled={creatingStory}
+              onclick={createStoryFromInsight}
+            >
+              <Icon name="sparkles" size={13} />
+              {creatingStory ? '起票中...' : 'このインサイトから STORY を起票'}
+            </button>
+          </div>
+
+          {#if !selectedInsight.linked_stories || selectedInsight.linked_stories.length === 0}
+            <p class="muted small-txt">まだ STORY が紐づいていません。上のボタンから新規起票するか、下のドロップダウンから既存 STORY を接続できます。</p>
+          {:else}
+            <div class="linked-story-chips">
+              {#each selectedInsight.linked_stories as sk (sk)}
+                <div class="linked-chip">
+                  <button type="button" class="chip-link" onclick={() => onOpenSpec(sk)}>
+                    <code>{sk}</code>
+                    <Icon name="arrow-right" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    class="chip-unlink"
+                    title="紐づけを解除"
+                    onclick={() => detachStory(sk)}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="link-existing-row">
+            <select bind:value={linkStoryKey}>
+              <option value="">既存 STORY を選択して紐づけ...</option>
+              {#each availableStoriesToLink as st (st.key)}
+                <option value={st.key}>{st.key}: {st.title}</option>
+              {/each}
+            </select>
+            <button
+              type="button"
+              class="btn secondary small"
+              disabled={!linkStoryKey || linking}
+              onclick={attachStory}
+            >
+              紐づける
+            </button>
+          </div>
+        </div>
+      {/if}
+    </section>
+  </div>
+</div>
+
+{#if showEditorModal}
+  <div class="modal-backdrop" role="presentation" onclick={() => (showEditorModal = false)}></div>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="インサイト登録・編集">
+    <div class="modal-head">
+      <h3>{editingKey ? `${editingKey} を編集` : '新規インサイト登録'}</h3>
+      <button type="button" class="btn ghost small" onclick={() => (showEditorModal = false)}>
+        <Icon name="x" size={15} />
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label for="ins-title">タイトル *</label>
+        <input id="ins-title" type="text" bind:value={formTitle} placeholder="例: 監査証跡の手動集計負荷が高い" />
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label for="ins-src">情報源区分 *</label>
+          <select id="ins-src" bind:value={formSourceType}>
+            <option value="manual_voice">生の現場の声（手動入力）</option>
+            <option value="auto_market_signal">AI 市場シグナル（自動収集）</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="ins-kind">分析種別</label>
+          <select id="ins-kind" bind:value={formKind}>
+            <option value="pain_point">顧客課題</option>
+            <option value="customer_voice">顧客の声</option>
+            <option value="opportunity">事業機会</option>
+            <option value="competitor">競合動向</option>
+            <option value="market_trend">市場トレンド</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label for="ins-persona">対象ペルソナ *</label>
+          <input id="ins-persona" type="text" bind:value={formPersona} placeholder="例: QAエンジニア / テックリード" />
+        </div>
+        <div class="form-row">
+          <label for="ins-sev">重要度 (1=最高 〜 5=低)</label>
+          <select id="ins-sev" bind:value={formSeverity}>
+            <option value={1}>P1 (最重要)</option>
+            <option value={2}>P2 (高)</option>
+            <option value={3}>P3 (中)</option>
+            <option value={4}>P4 (低)</option>
+            <option value={5}>P5 (参考)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label for="ins-ev">根拠出典 (インタビュー / URL 等) *</label>
+          <input id="ins-ev" type="text" bind:value={formEvidence} placeholder="例: 商談メモ #42 / https://..." />
+        </div>
+        <div class="form-row">
+          <label for="ins-comp">競合名（任意）</label>
+          <input id="ins-comp" type="text" bind:value={formCompetitor} placeholder="例: Competitor X" />
+        </div>
+      </div>
+      {#if editingKey}
+        <div class="form-row">
+          <label for="ins-status">ステータス</label>
+          <select id="ins-status" bind:value={formStatus}>
+            <option value="active">active（未対応）</option>
+            <option value="addressed">addressed（STORY 接続済）</option>
+            <option value="archived">archived</option>
+          </select>
+        </div>
+      {/if}
+      <div class="form-row">
+        <label for="ins-md">詳細メモ（Markdown）</label>
+        <textarea id="ins-md" rows="5" bind:value={formSummary}></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn ghost" onclick={() => (showEditorModal = false)}>キャンセル</button>
+      <button type="button" class="btn primary" disabled={saving} onclick={saveInsight}>
+        {saving ? '保存中...' : '保存する'}
+      </button>
+    </div>
+  </div>
+{/if}
+
+{#if showSyncModal}
+  <div class="modal-backdrop" role="presentation" onclick={() => (showSyncModal = false)}></div>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitOps 同期・差分確認">
+    <div class="modal-head">
+      <h3>specs/discovery GitOps 同期・差分確認</h3>
+      <button type="button" class="btn ghost small" onclick={() => (showSyncModal = false)}>
+        <Icon name="x" size={15} />
+      </button>
+    </div>
+    <div class="modal-body">
+      {#if syncing && !syncDiff}
+        <div class="muted">差分を確認中...</div>
+      {:else if syncDiff}
+        <p class="muted small-txt">
+          対象ディレクトリ: <code>{syncDiff.discovery_dir}</code>（同期済 {syncDiff.in_sync_count} 件 / 差分あり {syncDiff.dirty_count} 件）
+        </p>
+        {#if syncDiff.items.length === 0}
+          <div class="muted">対象ファイル・レコードはありません。</div>
+        {:else}
+          <div class="diff-list">
+            {#each syncDiff.items as item (item.key)}
+              <div class="diff-row">
+                <code>{item.key}</code>
+                <span class="badge {item.sync_state === 'in_sync' ? 'ok' : 'warn'}">{item.sync_state}</span>
+                <span class="diff-title">{item.title}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn secondary" disabled={syncing} onclick={runSyncImport}>
+        Git → DB 取り込み
+      </button>
+      <button type="button" class="btn primary" disabled={syncing} onclick={runSyncExport}>
+        DB → specs/discovery へ出力
+      </button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .discovery-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    gap: 10px;
+  }
+  .disc-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .gaps-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .gap-box {
+    border-radius: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border, #263042);
+    background: var(--surface, #111827);
+  }
+  .gap-box.warn {
+    border-color: rgba(245, 158, 11, 0.4);
+  }
+  .gap-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .gap-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .gap-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #263042);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    max-width: 100%;
+  }
+  .gap-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+  }
+  .disc-workspace {
+    display: grid;
+    grid-template-columns: minmax(290px, 360px) 1fr;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .disc-list-pane,
+  .disc-detail-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding: 12px;
+    gap: 10px;
+  }
+  .filter-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .pill {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #263042);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .pill.active {
+    background: var(--blue, #3b82f6);
+    border-color: var(--blue, #3b82f6);
+    color: #fff;
+  }
+  .search-row {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .search-row input {
+    flex: 1;
+    min-width: 0;
+  }
+  .insight-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .insight-row {
+    text-align: left;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #263042);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .insight-row.active {
+    border-color: var(--blue, #3b82f6);
+    background: rgba(59, 130, 246, 0.08);
+  }
+  .row-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ins-key {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .row-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .row-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+  .disc-detail-pane {
+    overflow-y: auto;
+  }
+  .detail-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .detail-head h3 {
+    margin: 6px 0 0;
+  }
+  .detail-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 8px;
+  }
+  .meta-cell {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #263042);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .meta-lbl {
+    font-size: 11px;
+    color: var(--muted, #94a3b8);
+  }
+  .detail-body {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #263042);
+    font-size: 13px;
+  }
+  .story-trace-box {
+    border-top: 1px solid var(--border, #263042);
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .trace-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .trace-head h4 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .linked-story-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .linked-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border, #263042);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .chip-link,
+  .chip-unlink {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 4px 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .link-existing-row {
+    display: flex;
+    gap: 8px;
+  }
+  .link-existing-row select {
+    flex: 1;
+    min-width: 0;
+  }
+  .diff-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .diff-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 6px 8px;
+    border: 1px solid var(--border, #263042);
+    border-radius: 6px;
+  }
+  .diff-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pad-msg,
+  .empty-detail,
+  .small-txt {
+    font-size: 12px;
+  }
+  @media (max-width: 860px) {
+    .disc-workspace {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

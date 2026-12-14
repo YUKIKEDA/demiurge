@@ -129,6 +129,17 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
+
+	// Market & Customer Discovery Insights (Issue #45)
+	mux.HandleFunc("GET /api/discovery/insights", s.handleListDiscoveryInsights)
+	mux.HandleFunc("POST /api/discovery/insights", s.handleCreateDiscoveryInsight)
+	mux.HandleFunc("PATCH /api/discovery/insights/{key}", s.handleUpdateDiscoveryInsight)
+	mux.HandleFunc("POST /api/discovery/insights/{key}/link-story", s.handleLinkDiscoveryStory)
+	mux.HandleFunc("DELETE /api/discovery/insights/{key}/link-story/{storyKey}", s.handleUnlinkDiscoveryStory)
+	mux.HandleFunc("POST /api/discovery/insights/{key}/create-story", s.handleCreateStoryFromInsight)
+	mux.HandleFunc("GET /api/discovery/sync/diff", s.handleDiscoverySyncDiff)
+	mux.HandleFunc("POST /api/discovery/sync/import", s.handleDiscoverySyncImport)
+	mux.HandleFunc("POST /api/discovery/sync/export", s.handleDiscoverySyncExport)
 	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)

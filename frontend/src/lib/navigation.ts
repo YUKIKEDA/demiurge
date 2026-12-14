@@ -16,7 +16,7 @@ export interface HistoryEntryState extends RouteState {
   historyIndex: number;
 }
 
-const VALID_TABS = new Set<NavTabId>(['assurance', 'specs', 'matrix', 'tasks', 'intake', 'stats']);
+const VALID_TABS = new Set<NavTabId>(['discovery', 'assurance', 'specs', 'matrix', 'tasks', 'intake', 'stats']);
 
 export function normalizeTab(raw: string | null | undefined): NavTabId {
   if (raw && VALID_TABS.has(raw as NavTabId)) {

@@ -180,3 +180,35 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 市場・顧客分析（ディスカバリーインサイト・生の現場の声 & AI 市場シグナル）
+CREATE TABLE IF NOT EXISTS discovery_insights (
+    id              TEXT PRIMARY KEY,
+    key             TEXT NOT NULL UNIQUE,
+    title           TEXT NOT NULL,
+    source_type     TEXT NOT NULL CHECK (source_type IN ('manual_voice', 'auto_market_signal')),
+    insight_kind    TEXT NOT NULL DEFAULT 'pain_point' CHECK (insight_kind IN ('pain_point', 'opportunity', 'competitor', 'market_trend', 'customer_voice')),
+    target_persona  TEXT NOT NULL,
+    evidence_source TEXT NOT NULL,
+    competitor_name TEXT NOT NULL DEFAULT '',
+    severity        INTEGER NOT NULL DEFAULT 3 CHECK (severity BETWEEN 1 AND 5),
+    summary_md      TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'addressed', 'archived')),
+    created_by      TEXT NOT NULL DEFAULT 'user',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_insights_source ON discovery_insights(source_type, status);
+CREATE INDEX IF NOT EXISTS idx_discovery_insights_severity ON discovery_insights(severity, status);
+
+-- インサイトと STORY の根拠トレースリンク
+CREATE TABLE IF NOT EXISTS discovery_story_links (
+    insight_id TEXT NOT NULL REFERENCES discovery_insights(id) ON DELETE CASCADE,
+    story_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    created_by TEXT NOT NULL DEFAULT 'user',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (insight_id, story_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_story_links_story ON discovery_story_links(story_id);

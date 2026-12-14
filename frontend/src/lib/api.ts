@@ -546,3 +546,47 @@ export interface ReleaseNotesPreview {
   open_count: number;
   spec_count: number;
 }
+
+export interface DiscoveryInsight {
+  id: string;
+  key: string;
+  title: string;
+  source_type: 'manual_voice' | 'auto_market_signal';
+  insight_kind: 'pain_point' | 'opportunity' | 'competitor' | 'market_trend' | 'customer_voice';
+  target_persona: string;
+  evidence_source: string;
+  competitor_name?: string;
+  severity: number;
+  summary_md: string;
+  status: 'active' | 'addressed' | 'archived';
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  linked_stories?: string[];
+}
+
+export interface DiscoveryGapReport {
+  unlinked_stories: Item[];
+  unaddressed_high_priority_insights: DiscoveryInsight[];
+}
+
+export interface DiscoveryListResponse {
+  insights: DiscoveryInsight[];
+  gaps: DiscoveryGapReport;
+  stories: Item[];
+}
+
+export interface DiscoverySyncDiffItem {
+  key: string;
+  title: string;
+  file: string;
+  sync_state: 'in_sync' | 'only_in_db' | 'only_in_git' | 'modified';
+  details?: string;
+}
+
+export interface DiscoverySyncDiffReport {
+  discovery_dir: string;
+  items: DiscoverySyncDiffItem[];
+  in_sync_count: number;
+  dirty_count: number;
+}
