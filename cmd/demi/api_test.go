@@ -298,3 +298,101 @@ func TestTwoTierAISessionAndFallbackIsolation(t *testing.T) {
 		t.Fatalf("expected session disconnected, got %+v", afterStatus)
 	}
 }
+
+func TestItemRevisionsAndRollbackAPI(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "revisions_api.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	srv := &Server{
+		Store: store,
+		AI:    ai.NewDefaultClient(),
+		Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	ctx := context.Background()
+	created, err := store.CreateItem(ctx, db.Item{
+		ItemType:  "spec",
+		Title:     "仕様 v1",
+		BodyMD:    "line-1\nline-2",
+		Status:    "draft",
+		Component: "specs",
+		CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	if _, updateErr := store.UpdateItem(ctx, created.Key, "仕様 v2", "line-1\nline-2-edited\nline-3", "approved", "", 0, "bob", "条件追加"); updateErr != nil {
+		t.Fatalf("update item: %v", updateErr)
+	}
+
+	// GET /api/items/{key}/revisions returns newest-first
+	listReq := httptest.NewRequest(http.MethodGet, "/api/items/"+created.Key+"/revisions", nil)
+	listRec := httptest.NewRecorder()
+	mux.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET revisions status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var revs []db.ItemRevision
+	if decErr := json.Unmarshal(listRec.Body.Bytes(), &revs); decErr != nil {
+		t.Fatalf("decode revisions: %v", decErr)
+	}
+	if len(revs) != 2 || revs[0].Version != 2 || revs[1].Version != 1 {
+		t.Fatalf("expected descending [2, 1], got %+v", revs)
+	}
+
+	// 404 for unknown item key
+	notFoundReq := httptest.NewRequest(http.MethodGet, "/api/items/SPEC-999/revisions", nil)
+	notFoundRec := httptest.NewRecorder()
+	mux.ServeHTTP(notFoundRec, notFoundReq)
+	if notFoundRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown key, got %d", notFoundRec.Code)
+	}
+
+	// 400 for invalid version
+	badVerReq := httptest.NewRequest(http.MethodPost, "/api/items/"+created.Key+"/revisions/abc/rollback", nil)
+	badVerRec := httptest.NewRecorder()
+	mux.ServeHTTP(badVerRec, badVerReq)
+	if badVerRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid version, got %d", badVerRec.Code)
+	}
+
+	// POST /api/items/{key}/revisions/1/rollback restores v1 as v3
+	rbReq := httptest.NewRequest(http.MethodPost, "/api/items/"+created.Key+"/revisions/1/rollback", bytes.NewBufferString(`{"change_note":"初版へ戻す"}`))
+	rbReq.Header.Set("X-Demi-User", "carol")
+	rbRec := httptest.NewRecorder()
+	mux.ServeHTTP(rbRec, rbReq)
+	if rbRec.Code != http.StatusOK {
+		t.Fatalf("POST rollback status=%d body=%s", rbRec.Code, rbRec.Body.String())
+	}
+	var rbResp struct {
+		Item                db.Item `json:"item"`
+		RestoredFromVersion int     `json:"restored_from_version"`
+		NewVersion          int     `json:"new_version"`
+	}
+	if decErr := json.Unmarshal(rbRec.Body.Bytes(), &rbResp); decErr != nil {
+		t.Fatalf("decode rollback resp: %v", decErr)
+	}
+	if rbResp.RestoredFromVersion != 1 || rbResp.NewVersion != 3 {
+		t.Fatalf("unexpected rollback versions: %+v", rbResp)
+	}
+	if rbResp.Item.Title != "仕様 v1" || rbResp.Item.BodyMD != "line-1\nline-2" {
+		t.Fatalf("unexpected restored item: %+v", rbResp.Item)
+	}
+
+	// Verify new v3 revision is recorded in history
+	listReq2 := httptest.NewRequest(http.MethodGet, "/api/items/"+created.Key+"/revisions", nil)
+	listRec2 := httptest.NewRecorder()
+	mux.ServeHTTP(listRec2, listReq2)
+	var revs2 []db.ItemRevision
+	if decErr := json.Unmarshal(listRec2.Body.Bytes(), &revs2); decErr != nil {
+		t.Fatalf("decode revisions after rollback: %v", decErr)
+	}
+	if len(revs2) != 3 || revs2[0].Version != 3 || revs2[0].ChangeNote != "初版へ戻す" || revs2[0].ChangedBy != "carol" {
+		t.Fatalf("unexpected revisions after rollback: %+v", revs2)
+	}
+}

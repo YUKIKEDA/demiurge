@@ -9,12 +9,15 @@
     type Item,
     type ItemDetailResponse,
     type ItemLink,
+    type ItemRevision,
+    type RollbackItemResponse,
   } from '../lib/api';
   import { renderMarkdown } from '../lib/markdown';
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -99,8 +102,23 @@
   let editBody = $state('');
   let editStatus = $state('');
   let editComponent = $state('');
+  let editChangeNote = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let showRevisions = $state(false);
+  let revisions = $state<ItemRevision[]>([]);
+  let revisionsLoading = $state(false);
+  let rollingBackRevision = $state(false);
+  let hasUnsavedChanges = $derived(
+    Boolean(
+      editMode &&
+        selectedItem &&
+        (editTitle !== selectedItem.title ||
+          editBody !== selectedItem.body_md ||
+          editStatus !== selectedItem.status ||
+          editComponent !== selectedItem.component),
+    ),
+  );
 
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
@@ -118,6 +136,8 @@
       selectedEARS = null;
       selectedImpls = [];
       selectedTests = [];
+      showRevisions = false;
+      revisions = [];
     }
     return () => {
       clearTimeout(editLintTimer);
@@ -188,7 +208,13 @@
       editBody = res.item.body_md;
       editStatus = res.item.status;
       editComponent = res.item.component;
+      editChangeNote = '';
       liveLintPreview = res.ears || null;
+      if (showRevisions) {
+        loadRevisions(res.item.key);
+      } else {
+        revisions = [];
+      }
     } catch (e) {
       onNotify('詳細取得エラー: ' + (e as Error).message);
     }
@@ -230,7 +256,7 @@
           body_md: editBody,
           status: editStatus,
           component: editComponent,
-          change_note: 'UIから更新',
+          change_note: editChangeNote.trim() || 'UIから更新',
         }),
       });
       onNotify(`${updated.key} を更新しました`);
@@ -239,6 +265,47 @@
       loadTree();
     } catch (e) {
       onNotify('更新エラー: ' + (e as Error).message);
+    }
+  }
+
+  async function loadRevisions(key: string) {
+    revisionsLoading = true;
+    try {
+      revisions = await apiFetch<ItemRevision[]>(`/api/items/${encodeURIComponent(key)}/revisions`);
+    } catch (e) {
+      onNotify('リビジョン履歴取得エラー: ' + (e as Error).message);
+    } finally {
+      revisionsLoading = false;
+    }
+  }
+
+  async function toggleRevisions() {
+    if (!selectedItem) return;
+    showRevisions = !showRevisions;
+    if (showRevisions) {
+      await loadRevisions(selectedItem.key);
+    }
+  }
+
+  async function rollbackRevision(version: number, changeNote: string) {
+    if (!selectedItem) return;
+    rollingBackRevision = true;
+    try {
+      const res = await apiFetch<RollbackItemResponse>(
+        `/api/items/${encodeURIComponent(selectedItem.key)}/revisions/${version}/rollback`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ change_note: changeNote }),
+        },
+      );
+      onNotify(`${res.item.key} を v${res.restored_from_version} へ復元しました（新リビジョン v${res.new_version}）`);
+      await selectItem(res.item.key, false);
+      loadItems();
+      loadTree();
+    } catch (e) {
+      onNotify('ロールバックエラー: ' + (e as Error).message);
+    } finally {
+      rollingBackRevision = false;
     }
   }
 
@@ -579,6 +646,16 @@
               </button>
             {/if}
             <button
+              type="button"
+              class="btn secondary small"
+              onclick={toggleRevisions}
+              data-testid="toggle-revisions-btn"
+              aria-expanded={showRevisions}
+            >
+              <Icon name="clock" size={13} />
+              履歴
+            </button>
+            <button
               class="btn secondary small"
               onclick={() => {
                 editMode = !editMode;
@@ -609,6 +686,18 @@
 
         <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
 
+        {#if showRevisions}
+          <RevisionHistoryPanel
+            itemKey={selectedItem.key}
+            {revisions}
+            loading={revisionsLoading}
+            rollingBack={rollingBackRevision}
+            {hasUnsavedChanges}
+            onClose={() => (showRevisions = false)}
+            onRollback={rollbackRevision}
+          />
+        {/if}
+
         {#if editMode}
           <div class="grid-3">
             <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
@@ -638,6 +727,14 @@
             {/if}
           </div>
           <div class="row-actions">
+            <input
+              type="text"
+              bind:value={editChangeNote}
+              placeholder="変更メモ（例: EARS条件を追記）"
+              aria-label="変更メモ"
+              style="flex:1; min-width:200px;"
+              data-testid="edit-change-note-input"
+            />
             <button class="btn" onclick={saveEdit}>
               <Icon name="check-circle" size={14} />
               変更を保存（リビジョン記録）
