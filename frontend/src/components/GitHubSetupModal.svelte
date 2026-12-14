@@ -593,7 +593,8 @@
                 type="button"
                 class="btn secondary small"
                 data-testid="modal-reset-github-mock-btn"
-                disabled={mockBusy}
+                disabled={mockBusy || !adminStatus.can_manage}
+                title={adminStatus.can_manage ? 'モックデータを初期化します' : 'モック操作には管理者ログインが必要です'}
                 onclick={() => toggleGitHubMock(true, true)}
               >
                 <Icon name="refresh" size={12} />
@@ -603,7 +604,8 @@
                 type="button"
                 class="btn ghost small"
                 data-testid="modal-disable-github-mock-btn"
-                disabled={mockBusy}
+                disabled={mockBusy || !adminStatus.can_manage}
+                title={adminStatus.can_manage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
                 onclick={() => toggleGitHubMock(false)}
               >
                 終了
@@ -613,7 +615,8 @@
                 type="button"
                 class="btn secondary small"
                 data-testid="modal-enable-github-mock-btn"
-                disabled={mockBusy}
+                disabled={mockBusy || !adminStatus.can_manage}
+                title={adminStatus.can_manage ? 'モックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
                 onclick={() => toggleGitHubMock(true)}
               >
                 <Icon name="flask" size={12} />

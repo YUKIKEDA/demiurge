@@ -25,6 +25,8 @@
     onHealthChanged?: () => Promise<void> | void;
     prefillSpecKey?: string;
     onConsumedPrefill?: () => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
   let {
@@ -35,6 +37,8 @@
     onHealthChanged,
     prefillSpecKey = '',
     onConsumedPrefill,
+    canManage = false,
+    onRequestAdminLogin,
   }: Props = $props();
 
   let subView = $state<'tasks' | 'board' | 'releases'>('tasks');
@@ -166,7 +170,9 @@
 
   $effect(() => {
     if (prefillSpecKey && overview?.configured) {
-      openCreateIssueModal(prefillSpecKey);
+      if (canManage) {
+        openCreateIssueModal(prefillSpecKey);
+      }
       onConsumedPrefill?.();
     }
   });
@@ -854,16 +860,37 @@
         </div>
 
         {#if subView === 'tasks' || subView === 'board'}
-          <button type="button" class="btn primary small" data-testid="new-issue-btn" onclick={() => openCreateIssueModal()}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-issue-btn"
+            disabled={!canManage}
+            title={canManage ? '新しい GitHub Issue を作成します' : 'Issue の作成には管理者ログインが必要です'}
+            onclick={() => openCreateIssueModal()}
+          >
             <Icon name="plus" size={14} />
             新規 Issue
           </button>
         {:else}
-          <button type="button" class="btn secondary small" data-testid="new-release-btn" onclick={() => openReleaseModal()}>
+          <button
+            type="button"
+            class="btn secondary small"
+            data-testid="new-release-btn"
+            disabled={!canManage}
+            title={canManage ? 'Draft Release を作成します' : 'Release の作成には管理者ログインが必要です'}
+            onclick={() => openReleaseModal()}
+          >
             <Icon name="sparkles" size={14} />
             Draft Release 作成
           </button>
-          <button type="button" class="btn primary small" data-testid="new-milestone-btn" onclick={openCreateMilestoneModal}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-milestone-btn"
+            disabled={!canManage}
+            title={canManage ? '新しいマイルストーンを作成します' : 'マイルストーンの作成には管理者ログインが必要です'}
+            onclick={openCreateMilestoneModal}
+          >
             <Icon name="plus" size={14} />
             新規マイルストーン
           </button>
@@ -890,7 +917,8 @@
           type="button"
           class="btn ghost small"
           data-testid="reset-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックデータを初期状態へ戻します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(true, true)}
         >
           <Icon name="refresh" size={13} />
@@ -900,12 +928,31 @@
           type="button"
           class="btn secondary small"
           data-testid="disable-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(false)}
         >
           モック終了
         </button>
       </div>
+    </div>
+  {/if}
+
+  {#if overview?.configured && !canManage}
+    <div class="scope-notice admin-readonly-banner" role="status" data-testid="tasks-admin-readonly-banner">
+      <Icon name="shield-check" size={14} class="ico-warn" />
+      <span>閲覧専用モード（Issue・Project・マイルストーン・Release の変更やモック切替には管理者ログインが必要です）</span>
+      {#if onRequestAdminLogin}
+        <button
+          type="button"
+          class="btn secondary small"
+          data-testid="tasks-admin-login-btn"
+          onclick={onRequestAdminLogin}
+        >
+          <Icon name="shield-check" size={12} />
+          管理者ログイン
+        </button>
+      {/if}
     </div>
   {/if}
 
@@ -930,12 +977,24 @@
             type="button"
             class="btn primary"
             data-testid="enable-github-mock-btn"
-            disabled={togglingMock}
+            disabled={togglingMock || !canManage}
+            title={canManage ? 'オフラインのモックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
             onclick={() => setGitHubMock(true)}
           >
             <Icon name="flask" size={14} />
             {togglingMock ? '切替中...' : 'モックモードで動作確認する'}
           </button>
+          {#if !canManage && onRequestAdminLogin}
+            <button
+              type="button"
+              class="btn secondary"
+              data-testid="tasks-unconf-admin-login-btn"
+              onclick={onRequestAdminLogin}
+            >
+              <Icon name="shield-check" size={14} />
+              管理者ログイン
+            </button>
+          {/if}
           {#if onOpenGitHubSetup}
             <button type="button" class="btn secondary" data-testid="tasks-open-gh-setup-btn" onclick={onOpenGitHubSetup}>
               <Icon name="sliders" size={14} />
@@ -1077,6 +1136,7 @@
                         class="proj-status-select"
                         aria-label={`#${iss.number} のプロジェクトステータス`}
                         value={iss.project_item.status_id || ''}
+                        disabled={!canManage}
                         onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="">ステータス未設定</option>
@@ -1087,7 +1147,8 @@
                       <button
                         type="button"
                         class="btn ghost small"
-                        title={`プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）`}
+                        disabled={!canManage}
+                        title={canManage ? `プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）` : '変更には管理者ログインが必要です'}
                         onclick={() => removeIssueFromProject(iss)}
                       >
                         <Icon name="x" size={12} />
@@ -1098,7 +1159,8 @@
                       type="button"
                       class="btn ghost small add-proj-btn"
                       data-testid="add-to-project-btn"
-                      title={`プロジェクト「${primaryProject.title}」に追加`}
+                      disabled={!canManage}
+                      title={canManage ? `プロジェクト「${primaryProject.title}」に追加` : '変更には管理者ログインが必要です'}
                       onclick={() => addIssueToPrimaryProject(iss)}
                     >
                       <Icon name="plus" size={12} />
@@ -1107,7 +1169,13 @@
                   {/if}
                 {/if}
 
-                <button type="button" class="btn ghost small" onclick={() => openEditIssueModal(iss)}>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'Issue を編集します' : '編集には管理者ログインが必要です'}
+                  onclick={() => openEditIssueModal(iss)}
+                >
                   <Icon name="pencil" size={12} />
                   編集
                 </button>
@@ -1115,6 +1183,8 @@
                   <button
                     type="button"
                     class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'Issue をクローズします' : 'クローズには管理者ログインが必要です'}
                     onclick={() => {
                       closingIssue = iss;
                       closeReason = 'completed';
@@ -1124,7 +1194,13 @@
                     クローズ
                   </button>
                 {:else}
-                  <button type="button" class="btn ghost small" onclick={() => reopenIssue(iss)}>
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'Issue を再オープンします' : '再オープンには管理者ログインが必要です'}
+                    onclick={() => reopenIssue(iss)}
+                  >
                     <Icon name="rotate-ccw" size={12} />
                     再オープン
                   </button>
@@ -1213,6 +1289,7 @@
                         class="proj-status-select"
                         aria-label={`#${iss.number} のプロジェクトステータス`}
                         value={iss.project_item?.status_id || ''}
+                        disabled={!canManage}
                         onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="">ステータス未設定</option>
@@ -1221,13 +1298,20 @@
                         {/each}
                       </select>
                       <div class="kanban-card-btns">
-                        <button type="button" class="btn ghost small" title="Issue を編集" onclick={() => openEditIssueModal(iss)}>
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          disabled={!canManage}
+                          title={canManage ? 'Issue を編集' : '編集には管理者ログインが必要です'}
+                          onclick={() => openEditIssueModal(iss)}
+                        >
                           <Icon name="pencil" size={11} />
                         </button>
                         <button
                           type="button"
                           class="btn ghost small"
-                          title={`「${primaryProject.title}」から除外（Issue 自体は残ります）`}
+                          disabled={!canManage}
+                          title={canManage ? `「${primaryProject.title}」から除外（Issue 自体は残ります）` : '変更には管理者ログインが必要です'}
                           onclick={() => removeIssueFromProject(iss)}
                         >
                           <Icon name="x" size={11} />
@@ -1273,6 +1357,8 @@
                   type="button"
                   class="btn secondary small"
                   data-testid="tray-add-to-project-{iss.number}"
+                  disabled={!canManage}
+                  title={canManage ? 'プロジェクトボードへ追加します' : '追加には管理者ログインが必要です'}
                   onclick={() => addIssueToPrimaryProject(iss)}
                 >
                   <Icon name="plus" size={12} />
@@ -1368,20 +1454,40 @@
                   <button
                     type="button"
                     class="btn primary small"
+                    disabled={!canManage}
+                    title={canManage ? 'リリースノートを生成して Draft Release を作成します' : 'Draft Release の作成には管理者ログインが必要です'}
                     onclick={() => openReleaseModal(r.milestone_number, r.title)}
                   >
                     <Icon name="sparkles" size={12} />
                     リリースノート生成・Draft作成
                   </button>
                   {#if rawMs}
-                    <button type="button" class="btn ghost small" onclick={() => openEditMilestoneModal(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
+                      onclick={() => openEditMilestoneModal(rawMs)}
+                    >
                       <Icon name="pencil" size={12} />
                       編集
                     </button>
-                    <button type="button" class="btn ghost small" onclick={() => toggleMilestoneState(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
+                      onclick={() => toggleMilestoneState(rawMs)}
+                    >
                       {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
                     </button>
-                    <button type="button" class="btn ghost small danger-text" onclick={() => deleteMilestone(rawMs)}>
+                    <button
+                      type="button"
+                      class="btn ghost small danger-text"
+                      disabled={!canManage}
+                      title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
+                      onclick={() => deleteMilestone(rawMs)}
+                    >
                       <Icon name="trash" size={12} />
                       削除
                     </button>

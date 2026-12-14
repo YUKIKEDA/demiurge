@@ -83,9 +83,17 @@ type SemanticVerifyOutput struct {
 
 // GrillEngine はTriage -> Grilling -> Drafting -> 承認採番の3フェーズを統括する
 type GrillEngine struct {
-	Store      *db.Store
-	Client     Client
-	MaxRetries int
+	Store          *db.Store
+	Client         Client
+	ClientProvider func() (Client, func())
+	MaxRetries     int
+}
+
+func (g *GrillEngine) acquireClient() (Client, func()) {
+	if g.ClientProvider != nil {
+		return g.ClientProvider()
+	}
+	return g.Client, func() {}
 }
 
 func NewGrillEngine(store *db.Store, client Client) *GrillEngine {
@@ -139,7 +147,9 @@ Limit to at most 3 questions with concrete recommended options.`
 
 	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nEXISTING_USER_STORIES:\n%s\nEXISTING_SIMILAR_ITEMS:\n%s", rawInput, storyCtx.String(), simCtx.String())
 
-	out, err := CompleteJSON[TriageOutput](ctx, g.Client, sysPrompt, userPrompt, g.MaxRetries)
+	cl, release := g.acquireClient()
+	defer release()
+	out, err := CompleteJSON[TriageOutput](ctx, cl, sysPrompt, userPrompt, g.MaxRetries)
 	if err != nil {
 		return TriageResponse{}, err
 	}
@@ -166,7 +176,7 @@ Limit to at most 3 questions with concrete recommended options.`
 
 	_ = g.Store.AddGrillMessage(ctx, sess.ID, "user", startedBy, rawInput)
 	assistantMsg, _ := json.Marshal(out)
-	_ = g.Store.AddGrillMessage(ctx, sess.ID, "assistant", g.Client.Name(), string(assistantMsg))
+	_ = g.Store.AddGrillMessage(ctx, sess.ID, "assistant", cl.Name(), string(assistantMsg))
 
 	return TriageResponse{
 		Session:      sess,
@@ -218,7 +228,9 @@ Output ONLY JSON:
 
 	userPrompt := fmt.Sprintf("TURN_COUNT: %d\nFORCE_FINISH: %v\n\nTRANSCRIPT:\n%s", sess.TurnCount, forceFinish, history.String())
 
-	turnOut, err := CompleteJSON[GrillTurnOutput](ctx, g.Client, sysPrompt, userPrompt, g.MaxRetries)
+	cl, release := g.acquireClient()
+	defer release()
+	turnOut, err := CompleteJSON[GrillTurnOutput](ctx, cl, sysPrompt, userPrompt, g.MaxRetries)
 	if err != nil {
 		return GrillAnswerResponse{}, err
 	}
@@ -242,7 +254,7 @@ Output ONLY JSON:
 	}
 
 	msgJSON, _ := json.Marshal(turnOut)
-	_ = g.Store.AddGrillMessage(ctx, sess.ID, "assistant", g.Client.Name(), string(msgJSON))
+	_ = g.Store.AddGrillMessage(ctx, sess.ID, "assistant", cl.Name(), string(msgJSON))
 
 	return GrillAnswerResponse{Session: sess, Turn: turnOut}, nil
 }
@@ -285,7 +297,9 @@ Output ONLY JSON:
 
 	userPrompt := fmt.Sprintf("RAW_INPUT:\n%s\n\nEXISTING_USER_STORIES:\n%s\nTRANSCRIPT:\n%s", sess.RawInput, storyCtx.String(), history.String())
 
-	draft, err := CompleteJSON[DraftOutput](ctx, g.Client, sysPrompt, userPrompt, g.MaxRetries)
+	cl, release := g.acquireClient()
+	defer release()
+	draft, err := CompleteJSON[DraftOutput](ctx, cl, sysPrompt, userPrompt, g.MaxRetries)
 	if err != nil {
 		return DraftResponse{}, err
 	}
