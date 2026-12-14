@@ -56,7 +56,10 @@
   let issueTitle = $state('');
   let issueBody = $state('');
   let issueSelectedSpecs = $state<string[]>([]);
-  let issueSpecPickerValue = $state('');
+  let issueSpecSearch = $state('');
+  let issueSpecTypeFilter = $state<'' | 'story' | 'req' | 'spec'>('');
+  let issueSpecFeatureFilter = $state('');
+  let showSpecDropdown = $state(false);
   let issueMilestone = $state('');
   let issueSelectedLabels = $state<string[]>([]);
   let issueLabelPickerValue = $state('');
@@ -222,9 +225,32 @@
       .toSorted((a, b) => a.localeCompare(b));
   });
 
+  const ITEM_TYPE_ORDER: Record<string, number> = { story: 0, req: 1, spec: 2 };
+  const ITEM_TYPE_JA: Record<string, string> = { story: 'ストーリー', req: '要件', spec: '仕様' };
+
+  function compareItemKey(a: Item, b: Item): number {
+    const ta = ITEM_TYPE_ORDER[a.item_type] ?? 9;
+    const tb = ITEM_TYPE_ORDER[b.item_type] ?? 9;
+    if (ta !== tb) return ta - tb;
+    return a.key.localeCompare(b.key, undefined, { numeric: true });
+  }
+
   let availableSpecs = $derived.by(() =>
-    demiItems.filter((it) => !issueSelectedSpecs.includes(it.key)),
+    demiItems.filter((it) => !issueSelectedSpecs.includes(it.key)).toSorted(compareItemKey),
   );
+
+  let filteredAvailableSpecs = $derived.by(() => {
+    const kw = issueSpecSearch.trim().toLowerCase();
+    return availableSpecs.filter((it) => {
+      if (issueSpecTypeFilter && it.item_type !== issueSpecTypeFilter) return false;
+      if (issueSpecFeatureFilter && it.component !== issueSpecFeatureFilter) return false;
+      if (kw) {
+        const hay = `${it.key} ${it.title} ${featureLabel(it.component)} ${ITEM_TYPE_JA[it.item_type] || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+  });
 
   function specTitleByKey(key: string): string {
     return demiItems.find((it) => it.key === key)?.title || '';
@@ -245,7 +271,7 @@
     const k = key.trim();
     if (!k || issueSelectedSpecs.includes(k)) return;
     issueSelectedSpecs = [...issueSelectedSpecs, k];
-    issueSpecPickerValue = '';
+    issueSpecSearch = '';
     const matched = demiItems.find((it) => it.key === k);
     if (!matched) return;
     if (!editingIssue && !issueTitle.trim()) {
@@ -298,7 +324,10 @@
     editingIssue = null;
     const matched = specKey ? demiItems.find((it) => it.key === specKey) : null;
     issueSelectedSpecs = matched ? [matched.key] : [];
-    issueSpecPickerValue = '';
+    issueSpecSearch = '';
+    issueSpecTypeFilter = '';
+    issueSpecFeatureFilter = '';
+    showSpecDropdown = false;
     issueTitle = matched ? `[${matched.key}] ${matched.title}` : '';
     issueBody = matched ? `## 作業内容\n- \n` : '';
     issueSelectedLabels = matched?.component ? [matched.component] : [];
@@ -315,7 +344,10 @@
   function openEditIssueModal(iss: GitHubWorkspaceIssue) {
     editingIssue = iss;
     issueSelectedSpecs = [...(iss.linked_keys || [])];
-    issueSpecPickerValue = '';
+    issueSpecSearch = '';
+    issueSpecTypeFilter = '';
+    issueSpecFeatureFilter = '';
+    showSpecDropdown = false;
     issueTitle = iss.title;
     issueBody = stripAutoSpecHeader(iss.body || '');
     issueSelectedLabels = [...(iss.labels || [])];
@@ -655,6 +687,10 @@
 
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
+    if (showIssueModal && showSpecDropdown) {
+      showSpecDropdown = false;
+      return;
+    }
     if (showIssueModal) showIssueModal = false;
     else if (closingIssue) closingIssue = null;
     else if (showMilestoneModal) showMilestoneModal = false;
@@ -679,16 +715,23 @@
         <HelpTooltip text={GLOSSARY.navTasks.help} label="タスク・リリースの説明" align="left" />
       </h2>
       {#if overview?.configured && overview.repos.length > 0}
-        <select
-          class="repo-select"
-          bind:value={selectedRepoKey}
-          onchange={() => loadAll()}
-          aria-label="対象リポジトリ"
-        >
-          {#each overview.repos as r (r.id)}
-            <option value={`${r.owner}/${r.repo}`}>{r.owner}/{r.repo}</option>
-          {/each}
-        </select>
+        <label class="repo-picker" title="表示・操作対象の GitHub リポジトリ">
+          <span class="repo-picker-label">
+            <Icon name="git-branch" size={12} />
+            対象リポジトリ
+          </span>
+          <select
+            class="repo-select"
+            bind:value={selectedRepoKey}
+            onchange={() => loadAll()}
+            aria-label="対象リポジトリ"
+            data-testid="repo-picker-select"
+          >
+            {#each overview.repos as r (r.id)}
+              <option value={`${r.owner}/${r.repo}`}>{r.owner}/{r.repo}</option>
+            {/each}
+          </select>
+        </label>
       {/if}
     </div>
 
@@ -1154,7 +1197,7 @@
       </div>
 
       <div class="form-row">
-        <label for="issue-spec-pick">関連仕様・ストーリー</label>
+        <label for="issue-spec-search">関連仕様・ストーリー</label>
         <div class="chip-picker" data-testid="issue-spec-picker">
           {#if issueSelectedSpecs.length > 0}
             <div class="chip-list">
@@ -1176,16 +1219,88 @@
               {/each}
             </div>
           {/if}
-          <select
-            id="issue-spec-pick"
-            bind:value={issueSpecPickerValue}
-            onchange={() => addSpecToIssue(issueSpecPickerValue)}
-          >
-            <option value="">+ 関連する仕様 / ストーリーを選択して追加...</option>
-            {#each availableSpecs as it (it.key)}
-              <option value={it.key}>{it.key} — {it.title}</option>
-            {/each}
-          </select>
+          <div class="spec-filter-bar">
+            <div class="search-wrap spec-search-wrap">
+              <Icon name="search" size={13} class="search-ico" />
+              <input
+                id="issue-spec-search"
+                type="text"
+                bind:value={issueSpecSearch}
+                onfocus={() => (showSpecDropdown = true)}
+                oninput={() => (showSpecDropdown = true)}
+                placeholder="仕様キー・タイトルで検索（例: SPEC-021 / 認証）"
+                aria-label="関連仕様を検索"
+                data-testid="issue-spec-search"
+              />
+            </div>
+            <select
+              class="spec-filter-select"
+              bind:value={issueSpecTypeFilter}
+              onchange={() => (showSpecDropdown = true)}
+              aria-label="種別で絞り込み"
+              data-testid="issue-spec-type-filter"
+            >
+              <option value="">全種別</option>
+              <option value="story">ストーリー</option>
+              <option value="req">要件</option>
+              <option value="spec">仕様</option>
+            </select>
+            <select
+              class="spec-filter-select"
+              bind:value={issueSpecFeatureFilter}
+              onchange={() => (showSpecDropdown = true)}
+              aria-label="機能領域で絞り込み"
+              data-testid="issue-spec-feature-filter"
+            >
+              <option value="">全機能領域</option>
+              {#each FEATURE_CATALOG as f (f.id)}
+                <option value={f.id}>{f.label}</option>
+              {/each}
+            </select>
+          </div>
+          {#if showSpecDropdown || issueSpecSearch.trim() !== '' || issueSpecTypeFilter !== '' || issueSpecFeatureFilter !== ''}
+            <div class="spec-dropdown" data-testid="issue-spec-options">
+              <div class="spec-dropdown-head">
+                <span class="muted">候補 {filteredAvailableSpecs.length} / {availableSpecs.length} 件（クリックで追加）</span>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() => {
+                    showSpecDropdown = false;
+                    issueSpecSearch = '';
+                    issueSpecTypeFilter = '';
+                    issueSpecFeatureFilter = '';
+                  }}
+                >
+                  閉じる
+                </button>
+              </div>
+              {#if filteredAvailableSpecs.length === 0}
+                <div class="spec-dropdown-empty">条件に一致する仕様がありません</div>
+              {:else}
+                <div class="spec-dropdown-list" role="listbox" aria-label="関連仕様の候補">
+                  {#each filteredAvailableSpecs as it (it.key)}
+                    <button
+                      type="button"
+                      class="spec-option-row"
+                      role="option"
+                      aria-selected="false"
+                      data-testid="spec-option-{it.key}"
+                      onclick={() => addSpecToIssue(it.key)}
+                    >
+                      <span class="spec-opt-type badge neutral">{ITEM_TYPE_JA[it.item_type] || it.item_type}</span>
+                      <code class="spec-opt-key">{it.key}</code>
+                      {#if it.component}
+                        <span class="spec-opt-feat">{featureLabel(it.component)}</span>
+                      {/if}
+                      <span class="spec-opt-title" title={it.title}>{it.title}</span>
+                      <span class="spec-opt-add">+ 追加</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
         </div>
       </div>
 
@@ -1492,11 +1607,32 @@
     gap: 8px;
     flex-wrap: wrap;
   }
+  .repo-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 4px 3px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .repo-picker-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
   .repo-select {
     width: auto;
     min-width: 160px;
+    padding: 4px 28px 4px 9px;
     font-family: var(--mono);
     font-size: 12px;
+    border-color: transparent;
+    background-color: var(--bg);
   }
   .seg-control {
     display: inline-flex;
@@ -1658,6 +1794,105 @@
     display: flex;
     gap: 6px;
     align-items: center;
+  }
+  .spec-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) 110px 140px;
+    gap: 6px;
+    align-items: center;
+  }
+  .spec-search-wrap input {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    font-size: 12.5px;
+  }
+  .spec-filter-select {
+    padding: 6px 26px 6px 8px;
+    font-size: 12px;
+  }
+  .spec-dropdown {
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+  .spec-dropdown-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    font-size: 11.5px;
+  }
+  .spec-dropdown-empty {
+    padding: 14px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .spec-dropdown-list {
+    max-height: 210px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .spec-option-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+  }
+  .spec-option-row:last-child {
+    border-bottom: none;
+  }
+  .spec-option-row:hover {
+    background: rgba(88, 166, 255, 0.1);
+  }
+  .spec-opt-type {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    padding: 1px 6px;
+  }
+  .spec-opt-key {
+    font-family: var(--mono);
+    font-weight: 600;
+    color: var(--amber);
+    flex-shrink: 0;
+    font-size: 11.5px;
+  }
+  .spec-opt-feat {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .spec-opt-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .spec-opt-add {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--blue);
+    opacity: 0.75;
+  }
+  .spec-option-row:hover .spec-opt-add {
+    opacity: 1;
   }
   .picker-custom-row input {
     flex: 1;

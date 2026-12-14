@@ -933,7 +933,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(issueDialog.getByTestId('issue-spec-picker')).toBeVisible();
     await expect(issueDialog.getByTestId('issue-label-picker')).toBeVisible();
     await expect(issueDialog.getByTestId('issue-assignee-picker')).toBeVisible();
-    await issueDialog.locator('#issue-spec-pick').selectOption('SPEC-021');
+    await expect(page.locator('.repo-picker-label')).toContainText('対象リポジトリ');
+    await issueDialog.getByTestId('issue-spec-search').fill('SPEC-021');
+    await expect(issueDialog.getByTestId('spec-option-SPEC-021')).toBeVisible();
+    await issueDialog.getByTestId('spec-option-SPEC-021').click();
     await issueDialog.locator('#issue-label-pick').selectOption('enhancement');
     await issueDialog.locator('#issue-title-input').fill('[SPEC-021] モック動作確認用Issue');
     await issueDialog.getByRole('button', { name: 'Issue を作成' }).click();
