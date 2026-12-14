@@ -69,6 +69,7 @@ type AdminAuth struct {
 	sessions         map[string]time.Time
 	maxSessions      int
 	loginAttempts    map[string]loginAttemptState
+	loginMaxEntries  int
 	loginMaxFailures int
 	loginWindow      time.Duration
 	loginCooldown    time.Duration
@@ -87,6 +88,7 @@ func NewAdminAuth(adminToken, listenAddr string) *AdminAuth {
 		sessions:         make(map[string]time.Time),
 		maxSessions:      defaultMaxAdminSessions,
 		loginAttempts:    make(map[string]loginAttemptState),
+		loginMaxEntries:  maxLoginRateLimitEntries,
 		loginMaxFailures: defaultLoginMaxFailures,
 		loginWindow:      defaultLoginWindow,
 		loginCooldown:    defaultLoginCooldown,
@@ -133,21 +135,8 @@ func (a *AdminAuth) EnsureBootstrapToken() (string, bool) {
 	return tok, true
 }
 
-// @relation(SPEC-019)
-func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
-	if a == nil || !a.Proxy.Enabled {
-		return false
-	}
-	addr := strings.TrimSpace(remoteAddr)
-	if addr == "" {
-		return false
-	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		host = addr
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip == nil {
+func (a *AdminAuth) isTrustedProxyIP(ip net.IP) bool {
+	if a == nil || !a.Proxy.Enabled || ip == nil {
 		return false
 	}
 	cidrs := a.Proxy.TrustedProxyCIDRs
@@ -168,6 +157,23 @@ func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
 		}
 	}
 	return false
+}
+
+// @relation(SPEC-019)
+func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
+	if a == nil || !a.Proxy.Enabled {
+		return false
+	}
+	addr := strings.TrimSpace(remoteAddr)
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return a.isTrustedProxyIP(ip)
 }
 
 // @relation(SPEC-019)
@@ -197,12 +203,23 @@ func (a *AdminAuth) clientKey(r *http.Request) string {
 	}
 	if a != nil && a.isTrustedProxyRemote(r.RemoteAddr) {
 		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			first := xff
-			if idx := strings.Index(first, ","); idx >= 0 {
-				first = strings.TrimSpace(first[:idx])
+			parts := strings.Split(xff, ",")
+			var fallbackIP net.IP
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+				ip := net.ParseIP(cand)
+				if ip == nil {
+					continue
+				}
+				if fallbackIP == nil {
+					fallbackIP = ip
+				}
+				if !a.isTrustedProxyIP(ip) {
+					return ip.String()
+				}
 			}
-			if ip := net.ParseIP(strings.Trim(first, "[]")); ip != nil {
-				return ip.String()
+			if fallbackIP != nil {
+				return fallbackIP.String()
 			}
 		}
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
@@ -237,14 +254,54 @@ func (a *AdminAuth) loginLimits() (maxFail int, window, cooldown time.Duration) 
 	return maxFail, window, cooldown
 }
 
-func (a *AdminAuth) pruneLoginAttemptsLocked(now time.Time, window time.Duration) {
-	if len(a.loginAttempts) <= maxLoginRateLimitEntries {
+func (a *AdminAuth) loginMaxEntryCap() int {
+	if a != nil && a.loginMaxEntries > 0 {
+		return a.loginMaxEntries
+	}
+	return maxLoginRateLimitEntries
+}
+
+func (a *AdminAuth) pruneLoginAttemptsLocked(now time.Time, window time.Duration, incomingKey string) {
+	maxCap := a.loginMaxEntryCap()
+	_, exists := a.loginAttempts[incomingKey]
+	if len(a.loginAttempts) < maxCap || (exists && len(a.loginAttempts) <= maxCap) {
 		return
 	}
 	for k, st := range a.loginAttempts {
 		if now.After(st.blockedUntil) && now.Sub(st.windowStart) > window {
 			delete(a.loginAttempts, k)
 		}
+	}
+	target := maxCap
+	if !exists {
+		target = maxCap - 1
+	}
+	for len(a.loginAttempts) > target {
+		var evictKey string
+		var evictTime time.Time
+		evictBlocked := true
+		first := true
+		for k, st := range a.loginAttempts {
+			if k == incomingKey {
+				continue
+			}
+			isBlocked := now.Before(st.blockedUntil)
+			candTime := st.windowStart
+			if isBlocked {
+				candTime = st.blockedUntil
+			}
+			// Prefer evicting non-blocked entries over actively blocked ones, oldest first.
+			if first || (evictBlocked && !isBlocked) || (evictBlocked == isBlocked && candTime.Before(evictTime)) {
+				evictKey = k
+				evictTime = candTime
+				evictBlocked = isBlocked
+				first = false
+			}
+		}
+		if evictKey == "" {
+			break
+		}
+		delete(a.loginAttempts, evictKey)
 	}
 }
 
@@ -285,7 +342,7 @@ func (a *AdminAuth) recordLoginFailure(key string) {
 	if a.loginAttempts == nil {
 		a.loginAttempts = make(map[string]loginAttemptState)
 	}
-	a.pruneLoginAttemptsLocked(now, window)
+	a.pruneLoginAttemptsLocked(now, window, key)
 
 	st := a.loginAttempts[key]
 	if st.windowStart.IsZero() || now.Sub(st.windowStart) > window || (!st.blockedUntil.IsZero() && now.After(st.blockedUntil)) {

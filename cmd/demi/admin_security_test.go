@@ -233,3 +233,81 @@ func TestWrapHTTP_CSRFAndCSPHeaders(t *testing.T) {
 		t.Fatalf("expected 200 for same-origin POST, got %d body=%s", recSameOrigin.Code, recSameOrigin.Body.String())
 	}
 }
+
+// @relation(SPEC-019)
+func TestAdminAuth_ClientKeyRightmostUntrustedXFF(t *testing.T) {
+	a := NewAdminAuth("secret-token", "127.0.0.1:8080")
+	a.Proxy.Enabled = true
+	a.Proxy.TrustedProxyCIDRs = []string{"127.0.0.1/32", "10.0.0.0/24"}
+
+	// 1. Spoofed leftmost IP in X-Forwarded-For must be ignored in favor of rightmost untrusted IP.
+	reqSpoofXFF := httptest.NewRequest(http.MethodPost, "/api/admin/login", nil)
+	reqSpoofXFF.RemoteAddr = "127.0.0.1:50000"
+	reqSpoofXFF.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.5")
+	if got := a.clientKey(reqSpoofXFF); got != "203.0.113.5" {
+		t.Fatalf("expected rightmost untrusted IP 203.0.113.5, got %q", got)
+	}
+
+	// 2. Multi-hop trusted proxies on the right are skipped to find the real client IP.
+	reqMultiHop := httptest.NewRequest(http.MethodPost, "/api/admin/login", nil)
+	reqMultiHop.RemoteAddr = "127.0.0.1:50001"
+	reqMultiHop.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.7, 10.0.0.15")
+	if got := a.clientKey(reqMultiHop); got != "203.0.113.7" {
+		t.Fatalf("expected real client IP 203.0.113.7 across trusted hops, got %q", got)
+	}
+
+	// 3. Untrusted remote cannot spoof X-Forwarded-For at all.
+	reqUntrusted := httptest.NewRequest(http.MethodPost, "/api/admin/login", nil)
+	reqUntrusted.RemoteAddr = "203.0.113.42:50002"
+	reqUntrusted.Header.Set("X-Forwarded-For", "198.51.100.99")
+	if got := a.clientKey(reqUntrusted); got != "203.0.113.42" {
+		t.Fatalf("expected RemoteAddr IP 203.0.113.42 for untrusted remote, got %q", got)
+	}
+}
+
+// @relation(SPEC-019)
+func TestAdminAuth_LoginRateLimitCapEviction(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	a := NewAdminAuth("secret-token", "127.0.0.1:8080")
+	a.loginMaxEntries = 3
+	a.loginMaxFailures = 2
+	a.loginWindow = 5 * time.Minute
+	a.loginCooldown = 5 * time.Minute
+	a.nowFunc = func() time.Time { return now }
+
+	// Block ip1 (2 failures).
+	a.recordLoginFailure("203.0.113.1")
+	a.recordLoginFailure("203.0.113.1")
+	if _, blocked := a.checkLoginRateLimit("203.0.113.1"); !blocked {
+		t.Fatalf("expected 203.0.113.1 to be blocked")
+	}
+
+	// Add 2 non-blocked entries to reach cap=3.
+	now = now.Add(10 * time.Second)
+	a.recordLoginFailure("203.0.113.2")
+	now = now.Add(10 * time.Second)
+	a.recordLoginFailure("203.0.113.3")
+	if len(a.loginAttempts) != 3 {
+		t.Fatalf("expected 3 rate-limit entries, got %d", len(a.loginAttempts))
+	}
+
+	// Adding a 4th distinct IP within the active window must enforce the hard cap by evicting
+	// the oldest non-blocked entry (203.0.113.2) while preserving actively blocked 203.0.113.1.
+	now = now.Add(10 * time.Second)
+	a.recordLoginFailure("203.0.113.4")
+	if len(a.loginAttempts) != 3 {
+		t.Fatalf("expected rate-limit map capped at 3, got %d", len(a.loginAttempts))
+	}
+	if _, blocked := a.checkLoginRateLimit("203.0.113.1"); !blocked {
+		t.Fatalf("expected actively blocked 203.0.113.1 to be preserved")
+	}
+	if _, exists := a.loginAttempts["203.0.113.2"]; exists {
+		t.Fatalf("expected oldest non-blocked entry 203.0.113.2 to be evicted")
+	}
+	if _, exists := a.loginAttempts["203.0.113.3"]; !exists {
+		t.Fatalf("expected 203.0.113.3 to remain")
+	}
+	if _, exists := a.loginAttempts["203.0.113.4"]; !exists {
+		t.Fatalf("expected 203.0.113.4 to exist")
+	}
+}
