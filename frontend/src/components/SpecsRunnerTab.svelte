@@ -18,6 +18,7 @@
   import SpecMetaStrip from './SpecMetaStrip.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -28,7 +29,7 @@
     onCreateNew?: () => void;
     onCreateIssue?: (key: string) => void;
     onDirtyChange?: (dirty: boolean) => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenLog: (title: string, log: string) => void;
     canManage?: boolean;
     onRequestAdminLogin?: () => void;
@@ -262,7 +263,7 @@
         items = await apiFetch<Item[]>(`/api/items?${p.toString()}`);
       }
     } catch (e) {
-      onNotify('一覧取得エラー: ' + (e as Error).message);
+      onNotify('一覧取得エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -302,7 +303,7 @@
       editComponent = res.item.component;
       liveLintPreview = res.ears || null;
     } catch (e) {
-      onNotify('詳細取得エラー: ' + (e as Error).message);
+      onNotify('詳細取得エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -345,12 +346,12 @@
           change_note: 'UIから更新',
         }),
       });
-      onNotify(`${updated.key} を更新しました`);
+      onNotify(`${updated.key} を更新しました`, 'success');
       await selectItem(updated.key, false, true);
       loadItems();
       loadTree();
     } catch (e) {
-      onNotify('更新エラー: ' + (e as Error).message);
+      onNotify('更新エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -358,7 +359,7 @@
     if (!selectedItem || !confirm(`${selectedItem.key} を削除しますか？`)) return;
     try {
       await apiFetch(`/api/items/${encodeURIComponent(selectedItem.key)}`, { method: 'DELETE' });
-      onNotify(`${selectedItem.key} を削除しました`);
+      onNotify(`${selectedItem.key} を削除しました`, 'success');
       lastLoadedKey = '';
       selectedItem = null;
       selectedEARS = null;
@@ -366,7 +367,7 @@
       loadItems();
       loadTree();
     } catch (e) {
-      onNotify('削除エラー: ' + (e as Error).message);
+      onNotify('削除エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -380,25 +381,25 @@
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
       });
       if (job.status === 'queued' || job.status === 'running') {
-        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`);
+        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`, 'info');
       } else {
-        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`, 'success');
       }
       jobsExpanded = true;
       await loadJobs();
       void loadItems();
     } catch (e) {
-      onNotify('実装ジョブエラー: ' + (e as Error).message);
+      onNotify('実装ジョブエラー: ' + (e as Error).message, 'error');
     }
   }
 
   async function cancelRunnerJob(jobId: string) {
     try {
       await apiFetch(`/api/runner/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
-      onNotify('実装ジョブのキャンセルを要求しました');
+      onNotify('実装ジョブのキャンセルを要求しました', 'info');
       await loadJobs();
     } catch (e) {
-      onNotify('ジョブキャンセルエラー: ' + (e as Error).message);
+      onNotify('ジョブキャンセルエラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -408,7 +409,7 @@
       const r = await apiFetch<{ prompt: string }>(`/api/runner/prompt/${encodeURIComponent(selectedItem.key)}`);
       promptPreview = r.prompt;
     } catch (e) {
-      onNotify('プロンプト取得失敗: ' + (e as Error).message);
+      onNotify('プロンプト取得失敗: ' + (e as Error).message, 'error');
     }
   }
 </script>
@@ -858,7 +859,7 @@
                   class="btn ghost small"
                   onclick={() => {
                     navigator.clipboard?.writeText(promptPreview);
-                    onNotify('実装プロンプトをコピーしました');
+                    onNotify('実装プロンプトをコピーしました', 'success');
                   }}
                 >
                   <Icon name="file-code" size={12} />

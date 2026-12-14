@@ -2,6 +2,7 @@
   // @relation(SPEC-018)
   import { apiFetch, type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import { renderMarkdown } from '../lib/markdown';
   import Icon from './Icon.svelte';
 
@@ -11,7 +12,7 @@
     health: HealthInfo | null;
     onClose: () => void;
     onOpenCopilotSettings: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let { activeTab, selectedKey, health, onClose, onOpenCopilotSettings, onNotify }: Props = $props();
@@ -89,7 +90,7 @@
       ];
     } catch (e) {
       const errMsg = (e as Error).message;
-      onNotify('AI チャットエラー: ' + errMsg);
+      onNotify('AI チャットエラー: ' + errMsg, 'error');
       messages = [
         ...messages,
         {

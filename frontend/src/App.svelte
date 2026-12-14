@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
   import { confirmDiscardIfDirty } from './lib/editGuard';
+  import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
@@ -85,7 +86,7 @@
   function openIssueCreatorForSpec(key: string) {
     if (!adminStatus?.can_manage) {
       openSettingsModal('github', true);
-      notify('Issue の起票には管理者ログインが必要です');
+      notify('Issue の起票には管理者ログインが必要です', 'info');
       return;
     }
     if (!navigate({ tab: 'tasks', item: '', component: '' })) return;
@@ -216,6 +217,7 @@
         historyIndex = 0;
       }
     };
+    loadHealth();
     window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => {
@@ -286,21 +288,12 @@
     }
   }
 
-  type ToastTone = 'success' | 'error' | 'info';
   let toastTone = $state<ToastTone>('info');
   let toastTimer: number | undefined;
 
-  function detectToastTone(msg: string): ToastTone {
-    if (/失敗|エラー|不可|無効|できません/.test(msg)) return 'error';
-    if (/完了|作成|更新|クローズ|再オープン|削除|追加|除外|有効|終了|戻しました|登録|認証|承認|生成/.test(msg)) {
-      return 'success';
-    }
-    return 'info';
-  }
-
-  function notify(msg: string) {
+  function notify(msg: string, tone: ToastTone = 'info') {
     toast = msg;
-    toastTone = detectToastTone(msg);
+    toastTone = resolveToastTone(tone);
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => (toast = ''), 3800);
   }
@@ -323,23 +316,22 @@
     }
   }
 
-  $effect(() => {
-    loadHealth();
-  });
-
   async function syncGithub() {
     try {
       await apiFetch('/api/github/sync', { method: 'POST' });
-      notify(health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました');
+      notify(
+        health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました',
+        health?.github_mock_mode ? 'success' : 'info',
+      );
     } catch (e) {
-      notify('同期エラー: ' + (e as Error).message);
+      notify('同期エラー: ' + (e as Error).message, 'error');
     }
   }
 
   async function enableGitHubMockQuick() {
     if (!adminStatus?.can_manage) {
       openSettingsModal('github', true);
-      notify('GitHub モックモードの切替には管理者ログインが必要です');
+      notify('GitHub モックモードの切替には管理者ログインが必要です', 'info');
       return;
     }
     try {
@@ -348,9 +340,9 @@
         body: JSON.stringify({ enabled: true }),
       });
       await loadHealth();
-      notify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+      notify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
     } catch (e) {
-      notify('モックモード切替エラー: ' + (e as Error).message);
+      notify('モックモード切替エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -713,7 +705,7 @@
 {/if}
 
 {#if toast}
-  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar">
+  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar" data-toast-tone={toastTone}>
     <span class="toast-icon" aria-hidden="true">
       <Icon
         name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'info'}

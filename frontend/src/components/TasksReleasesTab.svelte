@@ -13,11 +13,12 @@
   } from '../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     onOpenGitHubSetup?: () => void;
     githubMockMode?: boolean;
@@ -133,7 +134,7 @@
         if (subView === 'board') subView = 'tasks';
       }
     } catch (e) {
-      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message);
+      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -149,14 +150,14 @@
       selectedRepoKey = '';
       await Promise.all([loadAll(), Promise.resolve(onHealthChanged?.())]);
       if (reset) {
-        onNotify('GitHub モックデータを初期状態に戻しました');
+        onNotify('GitHub モックデータを初期状態に戻しました', 'success');
       } else if (enabled) {
-        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
       } else {
-        onNotify('GitHub モックモードを終了しました');
+        onNotify('GitHub モックモードを終了しました', 'success');
       }
     } catch (e) {
-      onNotify('モックモード切替に失敗しました: ' + (e as Error).message);
+      onNotify('モックモード切替に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       togglingMock = false;
     }
@@ -414,7 +415,7 @@
 
   async function saveIssue() {
     if (!issueTitle.trim()) {
-      onNotify('Issue のタイトルを入力してください');
+      onNotify('Issue のタイトルを入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -439,7 +440,7 @@
             clear_milestone: msNum === null,
           }),
         });
-        onNotify(`Issue #${editingIssue.number} を更新しました`);
+        onNotify(`Issue #${editingIssue.number} を更新しました`, 'success');
       } else {
         const res = await apiFetch<{ issue: GitHubWorkspaceIssue; project_warning?: string }>('/api/github/issues', {
           method: 'POST',
@@ -455,15 +456,15 @@
           }),
         });
         if (res.project_warning) {
-          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`);
+          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`, 'success');
         } else {
-          onNotify(`Issue #${res.issue.number} を作成しました`);
+          onNotify(`Issue #${res.issue.number} を作成しました`, 'success');
         }
       }
       showIssueModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('Issue 保存に失敗しました: ' + (e as Error).message);
+      onNotify('Issue 保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingIssue = false;
     }
@@ -483,11 +484,11 @@
           state_reason: closeReason,
         }),
       });
-      onNotify(`Issue #${closingIssue.number} をクローズしました`);
+      onNotify(`Issue #${closingIssue.number} をクローズしました`, 'success');
       closingIssue = null;
       await loadAll();
     } catch (e) {
-      onNotify('Issue クローズに失敗しました: ' + (e as Error).message);
+      onNotify('Issue クローズに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       closingBusy = false;
     }
@@ -506,10 +507,10 @@
           state_reason: 'reopened',
         }),
       });
-      onNotify(`Issue #${iss.number} を再オープンしました`);
+      onNotify(`Issue #${iss.number} を再オープンしました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('再オープンに失敗しました: ' + (e as Error).message);
+      onNotify('再オープンに失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -525,10 +526,10 @@
           option_id: optionId,
         }),
       });
-      onNotify(`#${iss.number} の Project ステータスを更新しました`);
+      onNotify(`#${iss.number} の Project ステータスを更新しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message);
+      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -542,10 +543,10 @@
           content_node_id: iss.node_id,
         }),
       });
-      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`);
+      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project への追加に失敗しました: ' + (e as Error).message);
+      onNotify('Project への追加に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -560,10 +561,10 @@
         }),
       });
       const projName = iss.project_item.project_title || primaryProject?.title || 'Project';
-      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`);
+      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project からの除外に失敗しました: ' + (e as Error).message);
+      onNotify('Project からの除外に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -586,7 +587,7 @@
 
   async function saveMilestone() {
     if (!msTitle.trim()) {
-      onNotify('マイルストーン名を入力してください');
+      onNotify('マイルストーン名を入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -605,7 +606,7 @@
             clear_due_on: msDueOn.trim() === '',
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`, 'success');
       } else {
         await apiFetch('/api/github/milestones', {
           method: 'POST',
@@ -617,12 +618,12 @@
             due_on: msDueOn.trim() || undefined,
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`, 'success');
       }
       showMilestoneModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingMilestone = false;
     }
@@ -643,10 +644,10 @@
           state: nextState,
         }),
       });
-      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`);
+      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -659,10 +660,10 @@
         `/api/github/milestones/${m.number}?owner=${encodeURIComponent(target.owner)}&repo=${encodeURIComponent(target.repo)}`,
         { method: 'DELETE' },
       );
-      onNotify(`マイルストーン「${m.title}」を削除しました`);
+      onNotify(`マイルストーン「${m.title}」を削除しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -698,9 +699,9 @@
       if (!relName.trim() && preview.suggested_name) {
         relName = preview.suggested_name;
       }
-      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`);
+      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`, 'success');
     } catch (e) {
-      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message);
+      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       generatingNotes = false;
     }
@@ -708,7 +709,7 @@
 
   async function saveRelease() {
     if (!relTag.trim()) {
-      onNotify('タグ名（例: v1.0.0）を入力してください');
+      onNotify('タグ名（例: v1.0.0）を入力してください', 'info');
       return;
     }
     const target = activeOwnerRepo();
@@ -727,11 +728,11 @@
           prerelease: relPrerelease,
         }),
       });
-      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`);
+      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`, 'success');
       showReleaseModal = false;
       await loadAll();
     } catch (e) {
-      onNotify('Release 作成に失敗しました: ' + (e as Error).message);
+      onNotify('Release 作成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingRelease = false;
     }
