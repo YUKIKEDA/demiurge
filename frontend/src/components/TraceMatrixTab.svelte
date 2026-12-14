@@ -35,8 +35,18 @@
     githubConfigured?: boolean;
     onOpenGitHubSetup?: () => void;
     onEnableGitHubMock?: () => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
-  let { onNotify, onOpenSpec, githubConfigured = false, onOpenGitHubSetup, onEnableGitHubMock }: Props = $props();
+  let {
+    onNotify,
+    onOpenSpec,
+    githubConfigured = false,
+    onOpenGitHubSetup,
+    onEnableGitHubMock,
+    canManage = false,
+    onRequestAdminLogin,
+  }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
   let specAssuranceMap = $state<Record<string, SpecAssurance>>({});
@@ -271,10 +281,23 @@
           type="button"
           class="btn secondary small"
           data-testid="matrix-enable-github-mock-btn"
+          disabled={!canManage}
+          title={canManage ? 'GitHub モックモードを有効にして PR/AI 照合を試します' : 'モックモードの切替には管理者ログインが必要です'}
           onclick={onEnableGitHubMock}
         >
           <Icon name="flask" size={13} />
           モックで PR/AI 照合を試す
+        </button>
+      {/if}
+      {#if !canManage && onRequestAdminLogin}
+        <button
+          type="button"
+          class="btn ghost small"
+          data-testid="matrix-admin-login-btn"
+          onclick={onRequestAdminLogin}
+        >
+          <Icon name="shield-check" size={13} class="ico-warn" />
+          管理者ログイン
         </button>
       {/if}
       <button type="button" class="btn ghost small" onclick={onOpenGitHubSetup}>

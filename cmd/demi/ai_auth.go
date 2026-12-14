@@ -36,28 +36,24 @@ func (s *Server) sessionStore() *ai.SessionStore {
 // resolveAIForRequest implements the 2-tier AI fallback chain:
 //  1. Caller's isolated HttpOnly session (personal GitHub Copilot OAuth / PAT / local CLI)
 //  2. Server-level team shared default provider (BYOK / team Copilot / mock)
-func (s *Server) resolveAIForRequest(r *http.Request) (cl ai.Client, scope string, login string, mode string) {
+func (s *Server) resolveAIForRequest(r *http.Request) (cl ai.Client, release func(), scope string, login string, mode string) {
 	if r != nil {
 		if ck, err := r.Cookie(aiSessionCookieName); err == nil && ck.Value != "" {
 			if sess := s.sessionStore().Get(ck.Value); sess != nil && sess.Client != nil {
-				return sess.Client, "personal", sess.Login, sess.Mode
+				return sess.Client, func() {}, "personal", sess.Login, sess.Mode
 			}
 		}
 	}
-	s.aiMu.RLock()
-	teamClient := s.AI
-	s.aiMu.RUnlock()
+	teamClient, rel := s.ensureAIManager().Acquire()
 	desc := ai.DescribeClient(teamClient)
 	if desc.Configured {
-		return teamClient, "team", "", desc.Provider
+		return teamClient, rel, "team", "", desc.Provider
 	}
-	return teamClient, "mock", "", "mock"
+	return teamClient, rel, "mock", "", "mock"
 }
 
 func (s *Server) buildAISessionStatus(r *http.Request) ai.SessionStatus {
-	s.aiMu.RLock()
-	teamDesc := ai.DescribeClient(s.AI)
-	s.aiMu.RUnlock()
+	teamDesc := ai.DescribeClient(s.ensureAIManager().Current())
 
 	oauthCfg := ai.LoadOAuthConfigFromEnv()
 	cliDetected, cliPath := ai.DetectLocalCopilotCLI()
@@ -330,7 +326,8 @@ func (s *Server) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Reques
 // @relation(SPEC-019)
 // handleListAIModels dynamically queries available models from the active connected provider.
 func (s *Server) handleListAIModels(w http.ResponseWriter, r *http.Request) {
-	cl, scope, _, _ := s.resolveAIForRequest(r)
+	cl, release, scope, _, _ := s.resolveAIForRequest(r)
+	defer release()
 	if scope == "mock" || cl == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"connected": false,

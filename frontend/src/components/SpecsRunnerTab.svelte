@@ -30,6 +30,8 @@
     onDirtyChange?: (dirty: boolean) => void;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
   let {
@@ -41,6 +43,8 @@
     onDirtyChange,
     onNotify,
     onOpenLog,
+    canManage = false,
+    onRequestAdminLogin,
   }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
@@ -117,6 +121,34 @@
   let editLintSeq = 0;
   let lastLoadedKey = '';
   let initialized = false;
+  let jobsPollTimer: number | undefined;
+  let hadActiveJobs = false;
+
+  function stopJobsPolling() {
+    if (jobsPollTimer !== undefined) {
+      clearInterval(jobsPollTimer);
+      jobsPollTimer = undefined;
+    }
+  }
+
+  function syncJobsPolling(list: ImplJob[]) {
+    const hasActive = list.some((j) => j.status === 'queued' || j.status === 'running');
+    if (hasActive) {
+      hadActiveJobs = true;
+      if (jobsPollTimer === undefined) {
+        jobsPollTimer = window.setInterval(() => {
+          void loadJobs();
+        }, 2000);
+      }
+    } else {
+      stopJobsPolling();
+      if (hadActiveJobs) {
+        hadActiveJobs = false;
+        void loadItems();
+        void loadTree();
+      }
+    }
+  }
 
   // @relation(SPEC-012) Unsaved edit dirty-state tracking and beforeunload guard
   let isDirty = $derived(
@@ -130,6 +162,24 @@
 
   function onDirtyBeforeUnload(e: BeforeUnloadEvent) {
     handleBeforeUnloadGuard(true, e);
+  }
+
+  function toggleEditMode() {
+    if (editMode) {
+      if (!confirmDiscardIfDirty(isDirty)) {
+        return;
+      }
+      if (selectedItem) {
+        editTitle = selectedItem.title;
+        editBody = selectedItem.body_md;
+        editStatus = selectedItem.status;
+        editComponent = selectedItem.component;
+      }
+      editMode = false;
+      return;
+    }
+    editMode = true;
+    scheduleEditLint();
   }
 
   $effect(() => {
@@ -173,6 +223,7 @@
     }
     return () => {
       clearTimeout(editLintTimer);
+      stopJobsPolling();
     };
   });
 
@@ -217,7 +268,9 @@
 
   export async function loadJobs() {
     try {
-      jobs = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      const list = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      jobs = list;
+      syncJobsPolling(list);
     } catch {
       /* noop */
     }
@@ -326,12 +379,26 @@
         method: 'POST',
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
       });
-      onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      if (job.status === 'queued' || job.status === 'running') {
+        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`);
+      } else {
+        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      }
       jobsExpanded = true;
-      loadJobs();
-      loadItems();
+      await loadJobs();
+      void loadItems();
     } catch (e) {
       onNotify('実装ジョブエラー: ' + (e as Error).message);
+    }
+  }
+
+  async function cancelRunnerJob(jobId: string) {
+    try {
+      await apiFetch(`/api/runner/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+      onNotify('実装ジョブのキャンセルを要求しました');
+      await loadJobs();
+    } catch (e) {
+      onNotify('ジョブキャンセルエラー: ' + (e as Error).message);
     }
   }
 
@@ -636,6 +703,8 @@
                 type="button"
                 class="btn secondary small"
                 data-testid="spec-create-issue-btn"
+                disabled={!canManage}
+                title={canManage ? 'この項目から GitHub Issue を起票します' : 'Issue の起票には管理者ログインが必要です'}
                 onclick={() => selectedItem && onCreateIssue(selectedItem.key)}
               >
                 <Icon name="git-branch" size={13} />
@@ -643,16 +712,20 @@
               </button>
             {/if}
             <button
+              type="button"
               class="btn secondary small"
-              onclick={() => {
-                editMode = !editMode;
-                if (editMode) scheduleEditLint();
-              }}
+              onclick={toggleEditMode}
             >
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
               {editMode ? 'プレビュー' : '編集'}
             </button>
-            <button class="btn danger small" onclick={deleteSelected}>
+            <button
+              class="btn danger small"
+              data-testid="spec-delete-btn"
+              disabled={!canManage}
+              title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
+              onclick={deleteSelected}
+            >
               <Icon name="trash" size={13} />
               削除
             </button>
@@ -726,8 +799,12 @@
               <button
                 type="button"
                 class="btn"
+                data-testid="runner-start-local-btn"
+                disabled={!canManage}
                 onclick={() => startRunner('local')}
-                title="このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います"
+                title={canManage
+                  ? 'このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います'
+                  : '自動実装ランナーの実行には管理者ログインが必要です'}
               >
                 <Icon name="terminal" size={14} />
                 このマシンで自動実装
@@ -735,8 +812,12 @@
               <button
                 type="button"
                 class="btn secondary"
+                data-testid="runner-start-github-btn"
+                disabled={!canManage}
                 onclick={() => startRunner('github')}
-                title="GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます"
+                title={canManage
+                  ? 'GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます'
+                  : '自動実装ランナーの実行には管理者ログインが必要です'}
               >
                 <Icon name="git-pull-request" size={14} />
                 GitHub Issue を起票して実装依頼
@@ -751,6 +832,18 @@
                 <Icon name="code" size={14} />
                 実装プロンプトを確認
               </button>
+              {#if !canManage && onRequestAdminLogin}
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  data-testid="specs-admin-login-btn"
+                  onclick={onRequestAdminLogin}
+                  title="削除や実装ランナーを実行するには管理者ログインが必要です"
+                >
+                  <Icon name="shield-check" size={13} class="ico-warn" />
+                  管理者ログイン
+                </button>
+              {/if}
             </div>
           </div>
         {/if}
@@ -839,6 +932,18 @@
                       <Icon name="terminal" size={12} />
                       ログ
                     </button>
+                    {#if j.status === 'queued' || j.status === 'running'}
+                      <button
+                        type="button"
+                        class="btn ghost small"
+                        data-testid="runner-cancel-btn"
+                        disabled={!canManage}
+                        title={canManage ? '実行中の実装ジョブを停止します' : 'ジョブの停止には管理者ログインが必要です'}
+                        onclick={() => cancelRunnerJob(j.id)}
+                      >
+                        停止
+                      </button>
+                    {/if}
                   </td>
                 </tr>
               {/each}
