@@ -246,11 +246,28 @@
     }
   }
 
+  type ToastTone = 'success' | 'error' | 'info';
+  let toastTone = $state<ToastTone>('info');
   let toastTimer: number | undefined;
+
+  function detectToastTone(msg: string): ToastTone {
+    if (/失敗|エラー|不可|無効|できません/.test(msg)) return 'error';
+    if (/完了|作成|更新|クローズ|再オープン|削除|追加|除外|有効|終了|戻しました|登録|認証|承認|生成/.test(msg)) {
+      return 'success';
+    }
+    return 'info';
+  }
+
   function notify(msg: string) {
     toast = msg;
+    toastTone = detectToastTone(msg);
     clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (toast = ''), 3400);
+    toastTimer = window.setTimeout(() => (toast = ''), 3800);
+  }
+
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    toast = '';
   }
 
   async function loadHealth() {
@@ -644,7 +661,18 @@
 {/if}
 
 {#if toast}
-  <div class="toast">{toast}</div>
+  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar">
+    <span class="toast-icon" aria-hidden="true">
+      <Icon
+        name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'sparkles'}
+        size={15}
+      />
+    </span>
+    <span class="toast-msg">{toast}</span>
+    <button type="button" class="toast-close" onclick={dismissToast} aria-label="通知を閉じる">
+      <Icon name="x" size={13} />
+    </button>
+  </div>
 {/if}
 
 <style>
@@ -1030,16 +1058,87 @@
   }
   .toast {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
-    background: var(--panel-2);
+    bottom: 22px;
+    right: 22px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(440px, calc(100vw - 32px));
+    background: rgba(22, 31, 46, 0.96);
+    backdrop-filter: blur(8px);
     border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--blue);
     color: var(--text);
-    padding: 10px 16px;
-    border-radius: 8px;
-    z-index: 60;
+    padding: 10px 12px 10px 14px;
+    border-radius: 9px;
+    z-index: 80;
     font-size: 13px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    line-height: 1.45;
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.55),
+      0 2px 6px rgba(0, 0, 0, 0.35);
+    animation: toast-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .toast-success {
+    border-left-color: var(--green);
+    border-color: rgba(63, 185, 80, 0.32);
+    border-left-width: 3px;
+  }
+  .toast-error {
+    border-left-color: var(--red);
+    border-color: rgba(248, 81, 73, 0.38);
+    border-left-width: 3px;
+  }
+  .toast-info {
+    border-left-color: var(--blue);
+    border-color: rgba(88, 166, 255, 0.32);
+    border-left-width: 3px;
+  }
+  .toast-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .toast-success .toast-icon {
+    color: var(--green);
+  }
+  .toast-error .toast-icon {
+    color: var(--red);
+  }
+  .toast-info .toast-icon {
+    color: var(--blue);
+  }
+  .toast-msg {
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .toast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 4px;
+    border-radius: 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.12s ease, background-color 0.12s ease;
+  }
+  .toast-close:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.08);
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
   }
   .modal-backdrop {
     position: fixed;

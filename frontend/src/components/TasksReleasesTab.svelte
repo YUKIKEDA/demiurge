@@ -50,15 +50,20 @@
   let stateFilter = $state<'open' | 'closed' | 'all'>('open');
   let projectStatusFilter = $state('');
 
-  // Issue Create/Edit modal
+  // Issue Create/Edit modal (structured multi-select pickers for specs, labels, assignees)
   let showIssueModal = $state(false);
   let editingIssue = $state<GitHubWorkspaceIssue | null>(null);
   let issueTitle = $state('');
   let issueBody = $state('');
-  let issueSpecKey = $state('');
+  let issueSelectedSpecs = $state<string[]>([]);
+  let issueSpecPickerValue = $state('');
   let issueMilestone = $state('');
-  let issueLabels = $state('');
-  let issueAssignees = $state('');
+  let issueSelectedLabels = $state<string[]>([]);
+  let issueLabelPickerValue = $state('');
+  let customLabelInput = $state('');
+  let issueSelectedAssignees = $state<string[]>([]);
+  let issueAssigneePickerValue = $state('');
+  let customAssigneeInput = $state('');
   let issueProjectId = $state('');
   let savingIssue = $state(false);
 
@@ -185,55 +190,143 @@
     });
   });
 
+  const DEFAULT_LABEL_SUGGESTIONS = ['enhancement', 'bug', 'documentation', 'priority:high'];
+
+  let availableLabels = $derived.by(() => {
+    const set = new Set<string>(DEFAULT_LABEL_SUGGESTIONS);
+    for (const f of FEATURE_CATALOG) set.add(f.id);
+    for (const iss of overview?.issues || []) {
+      for (const lb of iss.labels || []) {
+        if (lb.trim()) set.add(lb.trim());
+      }
+    }
+    return Array.from(set)
+      .filter((lb) => !issueSelectedLabels.includes(lb))
+      .toSorted((a, b) => a.localeCompare(b));
+  });
+
+  let availableAssignees = $derived.by(() => {
+    const set = new Set<string>();
+    for (const iss of overview?.issues || []) {
+      for (const u of iss.assignees || []) {
+        if (u.trim()) set.add(u.trim());
+      }
+    }
+    if (overview?.mock_mode && set.size === 0) {
+      set.add('yukikeda');
+      set.add('alice');
+      set.add('bob');
+    }
+    return Array.from(set)
+      .filter((u) => !issueSelectedAssignees.includes(u))
+      .toSorted((a, b) => a.localeCompare(b));
+  });
+
+  let availableSpecs = $derived.by(() =>
+    demiItems.filter((it) => !issueSelectedSpecs.includes(it.key)),
+  );
+
+  function specTitleByKey(key: string): string {
+    return demiItems.find((it) => it.key === key)?.title || '';
+  }
+
+  function stripAutoSpecHeader(body: string): string {
+    return body.replace(/^関連仕様:\s*[^\n]+\n*/m, '').trimStart();
+  }
+
+  function composeBodyWithSpecs(body: string, specs: string[]): string {
+    const clean = stripAutoSpecHeader(body).trim();
+    if (specs.length === 0) return clean;
+    const header = `関連仕様: ${specs.join(', ')}`;
+    return clean ? `${header}\n\n${clean}` : header;
+  }
+
+  function addSpecToIssue(key: string) {
+    const k = key.trim();
+    if (!k || issueSelectedSpecs.includes(k)) return;
+    issueSelectedSpecs = [...issueSelectedSpecs, k];
+    issueSpecPickerValue = '';
+    const matched = demiItems.find((it) => it.key === k);
+    if (!matched) return;
+    if (!editingIssue && !issueTitle.trim()) {
+      issueTitle = `[${matched.key}] ${matched.title}`;
+    }
+    if (matched.component && !issueSelectedLabels.includes(matched.component)) {
+      issueSelectedLabels = [...issueSelectedLabels, matched.component];
+    }
+  }
+
+  function removeSpecFromIssue(key: string) {
+    issueSelectedSpecs = issueSelectedSpecs.filter((k) => k !== key);
+  }
+
+  function addLabelToIssue(label: string) {
+    const v = label.trim();
+    if (!v || issueSelectedLabels.includes(v)) return;
+    issueSelectedLabels = [...issueSelectedLabels, v];
+    issueLabelPickerValue = '';
+  }
+
+  function addCustomLabel() {
+    if (!customLabelInput.trim()) return;
+    addLabelToIssue(customLabelInput.trim());
+    customLabelInput = '';
+  }
+
+  function removeLabelFromIssue(label: string) {
+    issueSelectedLabels = issueSelectedLabels.filter((l) => l !== label);
+  }
+
+  function addAssigneeToIssue(user: string) {
+    const v = user.trim().replace(/^@/, '');
+    if (!v || issueSelectedAssignees.includes(v)) return;
+    issueSelectedAssignees = [...issueSelectedAssignees, v];
+    issueAssigneePickerValue = '';
+  }
+
+  function addCustomAssignee() {
+    if (!customAssigneeInput.trim()) return;
+    addAssigneeToIssue(customAssigneeInput.trim());
+    customAssigneeInput = '';
+  }
+
+  function removeAssigneeFromIssue(user: string) {
+    issueSelectedAssignees = issueSelectedAssignees.filter((u) => u !== user);
+  }
+
   function openCreateIssueModal(specKey = '') {
     editingIssue = null;
-    issueSpecKey = specKey;
     const matched = specKey ? demiItems.find((it) => it.key === specKey) : null;
+    issueSelectedSpecs = matched ? [matched.key] : [];
+    issueSpecPickerValue = '';
     issueTitle = matched ? `[${matched.key}] ${matched.title}` : '';
-    issueBody = matched
-      ? `## 関連仕様\n- ${matched.key}: ${matched.title}\n\n## 作業内容\n- \n`
-      : '';
-    issueLabels = matched?.component ? matched.component : '';
-    issueAssignees = '';
+    issueBody = matched ? `## 作業内容\n- \n` : '';
+    issueSelectedLabels = matched?.component ? [matched.component] : [];
+    issueLabelPickerValue = '';
+    customLabelInput = '';
+    issueSelectedAssignees = [];
+    issueAssigneePickerValue = '';
+    customAssigneeInput = '';
     issueMilestone = '';
     issueProjectId = primaryProject?.id || '';
     showIssueModal = true;
   }
 
-  function applySpecTemplateToIssue() {
-    if (!issueSpecKey) return;
-    const matched = demiItems.find((it) => it.key === issueSpecKey);
-    if (!matched) return;
-    if (!issueTitle.trim()) {
-      issueTitle = `[${matched.key}] ${matched.title}`;
-    } else if (!issueTitle.includes(matched.key)) {
-      issueTitle = `[${matched.key}] ${issueTitle}`;
-    }
-    if (!issueBody.includes(matched.key)) {
-      issueBody = `関連仕様: ${matched.key} (${matched.title})\n\n${issueBody}`.trim();
-    }
-    if (matched.component && !issueLabels.includes(matched.component)) {
-      issueLabels = issueLabels ? `${issueLabels}, ${matched.component}` : matched.component;
-    }
-  }
-
   function openEditIssueModal(iss: GitHubWorkspaceIssue) {
     editingIssue = iss;
-    issueSpecKey = iss.linked_keys[0] || '';
+    issueSelectedSpecs = [...(iss.linked_keys || [])];
+    issueSpecPickerValue = '';
     issueTitle = iss.title;
-    issueBody = iss.body || '';
-    issueLabels = (iss.labels || []).join(', ');
-    issueAssignees = (iss.assignees || []).join(', ');
+    issueBody = stripAutoSpecHeader(iss.body || '');
+    issueSelectedLabels = [...(iss.labels || [])];
+    issueLabelPickerValue = '';
+    customLabelInput = '';
+    issueSelectedAssignees = [...(iss.assignees || [])];
+    issueAssigneePickerValue = '';
+    customAssigneeInput = '';
     issueMilestone = iss.milestone ? String(iss.milestone.number) : '';
     issueProjectId = '';
     showIssueModal = true;
-  }
-
-  function parseCSV(raw: string): string[] {
-    return raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
   }
 
   async function saveIssue() {
@@ -245,8 +338,9 @@
     if (!target) return;
     savingIssue = true;
     try {
-      const labels = parseCSV(issueLabels);
-      const assignees = parseCSV(issueAssignees);
+      const labels = [...issueSelectedLabels];
+      const assignees = [...issueSelectedAssignees];
+      const finalBody = composeBodyWithSpecs(issueBody, issueSelectedSpecs);
       const msNum = issueMilestone ? Number(issueMilestone) : null;
       if (editingIssue) {
         await apiFetch(`/api/github/issues/${editingIssue.number}`, {
@@ -255,7 +349,7 @@
             owner: target.owner,
             repo: target.repo,
             title: issueTitle.trim(),
-            body: issueBody,
+            body: finalBody,
             labels,
             assignees,
             milestone: msNum,
@@ -270,7 +364,7 @@
             owner: target.owner,
             repo: target.repo,
             title: issueTitle.trim(),
-            body: issueBody,
+            body: finalBody,
             labels,
             assignees,
             milestone: msNum,
@@ -768,9 +862,17 @@
       <div class="filter-meta">
         <span class="badge neutral count-badge">表示 {filteredIssues.length} / {overview.issues.length} 件</span>
         {#if primaryProject}
-          <a class="proj-link" href={primaryProject.url} target="_blank" rel="noreferrer">
+          <a
+            class="proj-link"
+            href={primaryProject.url}
+            target="_blank"
+            rel="noreferrer"
+            title="GitHub Projects ボードを新しいタブで開く"
+            data-testid="primary-project-link"
+          >
             <Icon name="layers" size={12} />
-            Project: {primaryProject.title}
+            <span>Project: {primaryProject.title}</span>
+            <Icon name="external-link" size={11} />
           </a>
         {/if}
       </div>
@@ -1046,21 +1148,47 @@
       </button>
     </div>
     <div class="modal-body">
-      {#if !editingIssue}
-        <div class="form-row">
-          <label for="issue-spec-pick">紐づける仕様 / ストーリー（任意）</label>
-          <select id="issue-spec-pick" bind:value={issueSpecKey} onchange={applySpecTemplateToIssue}>
-            <option value="">選択しない（自由入力）</option>
-            {#each demiItems as it (it.key)}
-              <option value={it.key}>{it.key} — {it.title}</option>
-            {/each}
-          </select>
-        </div>
-      {/if}
       <div class="form-row">
         <label for="issue-title-input">タイトル <span class="req-mark">*</span></label>
         <input id="issue-title-input" type="text" bind:value={issueTitle} placeholder="[SPEC-021] 実装タスクのタイトル" />
       </div>
+
+      <div class="form-row">
+        <label for="issue-spec-pick">関連仕様・ストーリー</label>
+        <div class="chip-picker" data-testid="issue-spec-picker">
+          {#if issueSelectedSpecs.length > 0}
+            <div class="chip-list">
+              {#each issueSelectedSpecs as key (key)}
+                <span class="picker-chip chip-spec" title={specTitleByKey(key) || key}>
+                  <code>{key}</code>
+                  {#if specTitleByKey(key)}
+                    <span class="chip-sub">{specTitleByKey(key)}</span>
+                  {/if}
+                  <button
+                    type="button"
+                    class="chip-remove"
+                    aria-label="{key} を解除"
+                    onclick={() => removeSpecFromIssue(key)}
+                  >
+                    <Icon name="x" size={11} />
+                  </button>
+                </span>
+              {/each}
+            </div>
+          {/if}
+          <select
+            id="issue-spec-pick"
+            bind:value={issueSpecPickerValue}
+            onchange={() => addSpecToIssue(issueSpecPickerValue)}
+          >
+            <option value="">+ 関連する仕様 / ストーリーを選択して追加...</option>
+            {#each availableSpecs as it (it.key)}
+              <option value={it.key}>{it.key} — {it.title}</option>
+            {/each}
+          </select>
+        </div>
+      </div>
+
       <div class="form-grid-2">
         <div class="form-row">
           <label for="issue-ms-select">マイルストーン</label>
@@ -1070,16 +1198,6 @@
               <option value={String(m.number)}>{m.title}</option>
             {/each}
           </select>
-        </div>
-        <div class="form-row">
-          <label for="issue-labels-input">ラベル（カンマ区切り）</label>
-          <input id="issue-labels-input" type="text" bind:value={issueLabels} placeholder="ops, enhancement" />
-        </div>
-      </div>
-      <div class="form-grid-2">
-        <div class="form-row">
-          <label for="issue-assignees-input">担当者 GitHub ID（カンマ区切り）</label>
-          <input id="issue-assignees-input" type="text" bind:value={issueAssignees} placeholder="octocat" />
         </div>
         {#if !editingIssue && overview?.projects_available && overview.projects.length > 0}
           <div class="form-row">
@@ -1093,9 +1211,117 @@
           </div>
         {/if}
       </div>
+
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label for="issue-label-pick">ラベル</label>
+          <div class="chip-picker" data-testid="issue-label-picker">
+            {#if issueSelectedLabels.length > 0}
+              <div class="chip-list">
+                {#each issueSelectedLabels as lb (lb)}
+                  <span class="picker-chip chip-label">
+                    <span>{lb}</span>
+                    <button
+                      type="button"
+                      class="chip-remove"
+                      aria-label="ラベル {lb} を削除"
+                      onclick={() => removeLabelFromIssue(lb)}
+                    >
+                      <Icon name="x" size={11} />
+                    </button>
+                  </span>
+                {/each}
+              </div>
+            {/if}
+            <select
+              id="issue-label-pick"
+              bind:value={issueLabelPickerValue}
+              onchange={() => addLabelToIssue(issueLabelPickerValue)}
+            >
+              <option value="">+ 既存ラベルから選択...</option>
+              {#each availableLabels as lb (lb)}
+                <option value={lb}>{lb}</option>
+              {/each}
+            </select>
+            <div class="picker-custom-row">
+              <input
+                type="text"
+                bind:value={customLabelInput}
+                placeholder="新規ラベル名を入力"
+                aria-label="新規ラベル名"
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addCustomLabel();
+                  }
+                }}
+              />
+              <button type="button" class="btn secondary small" onclick={addCustomLabel} disabled={!customLabelInput.trim()}>
+                追加
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="issue-assignee-pick">担当者</label>
+          <div class="chip-picker" data-testid="issue-assignee-picker">
+            {#if issueSelectedAssignees.length > 0}
+              <div class="chip-list">
+                {#each issueSelectedAssignees as user (user)}
+                  <span class="picker-chip chip-user">
+                    <span>@{user}</span>
+                    <button
+                      type="button"
+                      class="chip-remove"
+                      aria-label="担当者 {user} を解除"
+                      onclick={() => removeAssigneeFromIssue(user)}
+                    >
+                      <Icon name="x" size={11} />
+                    </button>
+                  </span>
+                {/each}
+              </div>
+            {/if}
+            <select
+              id="issue-assignee-pick"
+              bind:value={issueAssigneePickerValue}
+              onchange={() => addAssigneeToIssue(issueAssigneePickerValue)}
+            >
+              <option value="">+ 担当者を選択...</option>
+              {#each availableAssignees as u (u)}
+                <option value={u}>@{u}</option>
+              {/each}
+            </select>
+            <div class="picker-custom-row">
+              <input
+                type="text"
+                bind:value={customAssigneeInput}
+                placeholder="GitHub ID を直接追加"
+                aria-label="担当者 GitHub ID"
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addCustomAssignee();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                class="btn secondary small"
+                onclick={addCustomAssignee}
+                disabled={!customAssigneeInput.trim()}
+              >
+                追加
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="form-row">
-        <label for="issue-body-input">本文（Markdown）</label>
-        <textarea id="issue-body-input" rows="7" bind:value={issueBody} placeholder="仕様キー（SPEC-xxx 等）を含めると自動で関連付けられます"></textarea>
+        <label for="issue-body-input">説明・作業内容（Markdown）</label>
+        <textarea id="issue-body-input" rows="5" bind:value={issueBody} placeholder="実装方針や完了条件などを記入してください"></textarea>
       </div>
     </div>
     <div class="modal-foot">
@@ -1348,8 +1574,96 @@
     align-items: center;
     gap: 5px;
     font-size: 12px;
-    color: var(--info);
-    text-decoration: none;
+    font-weight: 500;
+    color: var(--blue);
+    padding: 3px 8px;
+    border-radius: 6px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(88, 166, 255, 0.45);
+    transition: background-color 0.14s ease, color 0.14s ease, text-decoration-color 0.14s ease;
+  }
+  .proj-link:hover {
+    color: #79c0ff;
+    background: rgba(88, 166, 255, 0.1);
+    text-decoration-color: #79c0ff;
+  }
+  .chip-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .picker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 6px 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.3;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .chip-spec {
+    border-color: rgba(245, 158, 11, 0.38);
+    background: rgba(245, 158, 11, 0.1);
+  }
+  .chip-spec code {
+    color: var(--amber);
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 11.5px;
+  }
+  .chip-sub {
+    color: var(--muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+  .chip-label {
+    border-color: rgba(88, 166, 255, 0.35);
+    background: rgba(88, 166, 255, 0.1);
+    color: #93c5fd;
+  }
+  .chip-user {
+    border-color: rgba(63, 185, 80, 0.35);
+    background: rgba(63, 185, 80, 0.1);
+    color: #7ee787;
+  }
+  .chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 2px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .chip-remove:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .picker-custom-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .picker-custom-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    font-size: 12px;
   }
   .scroll-region {
     flex: 1;

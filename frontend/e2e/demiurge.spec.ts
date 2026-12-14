@@ -916,13 +916,30 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('github-mock-banner')).toBeVisible();
     await expect(page.getByTestId('issue-card').first()).toBeVisible();
 
-    // 2. 新規 Issue をモック上で作成し一覧に反映されること
+    // 1b. Project リンクが青字＋下線でリンクとして視認できること
+    const projLink = page.getByTestId('primary-project-link');
+    await expect(projLink).toBeVisible();
+    const projStyle = await projLink.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, deco: s.textDecorationLine };
+    });
+    expect(projStyle.color).toBe('rgb(88, 166, 255)');
+    expect(projStyle.deco).toContain('underline');
+
+    // 2. 新規 Issue を選択式ピッカー（関連仕様・ラベル・担当者）経由で作成し一覧とスナックバーに反映されること
     await page.getByTestId('new-issue-btn').click();
     const issueDialog = page.getByRole('dialog', { name: '新規 Issue 作成' });
     await expect(issueDialog).toBeVisible();
+    await expect(issueDialog.getByTestId('issue-spec-picker')).toBeVisible();
+    await expect(issueDialog.getByTestId('issue-label-picker')).toBeVisible();
+    await expect(issueDialog.getByTestId('issue-assignee-picker')).toBeVisible();
+    await issueDialog.locator('#issue-spec-pick').selectOption('SPEC-021');
+    await issueDialog.locator('#issue-label-pick').selectOption('enhancement');
     await issueDialog.locator('#issue-title-input').fill('[SPEC-021] モック動作確認用Issue');
     await issueDialog.getByRole('button', { name: 'Issue を作成' }).click();
     await expect(page.getByTestId('tasks-releases-tab')).toContainText('[SPEC-021] モック動作確認用Issue');
+    await expect(page.getByTestId('app-snackbar')).toBeVisible();
+    await expect(page.getByTestId('app-snackbar').getByRole('button', { name: '通知を閉じる' })).toBeVisible();
 
     // 3. リリース計画サブビューで 計画線先行 / 機能先行マイルストーンとリリースノート生成を確認
     await page.getByTestId('subview-releases-btn').click();
