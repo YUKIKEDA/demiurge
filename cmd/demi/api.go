@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,12 +38,61 @@ type Server struct {
 	SpecsLoaded  bool
 	RepoRoot     string
 	aiMu         sync.RWMutex
+	aiConfigMu   sync.Mutex
+	aiMgr        *ai.ClientManager
+	aiMgrSeed    ai.Client
+	aiMgrSwapped bool
 	aiSessions   *ai.SessionStore
 	aiToken      string
 	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
 
+const teamAIConfigSettingKey = "team_ai_config"
+
+// @relation(SPEC-018)
+func (s *Server) ensureAIManager() *ai.ClientManager {
+	s.aiMu.RLock()
+	if s.aiMgr != nil && (s.aiMgrSwapped || s.AI == s.aiMgrSeed) {
+		mgr := s.aiMgr
+		s.aiMu.RUnlock()
+		return mgr
+	}
+	s.aiMu.RUnlock()
+
+	s.aiMu.Lock()
+	defer s.aiMu.Unlock()
+	if s.aiMgr == nil {
+		s.aiMgr = ai.NewClientManager(s.AI)
+		s.aiMgrSeed = s.AI
+	} else if !s.aiMgrSwapped && s.AI != s.aiMgrSeed {
+		s.aiMgr.Swap(s.AI)
+		s.aiMgrSeed = s.AI
+	}
+	return s.aiMgr
+}
+
+// @relation(SPEC-018)
+func (s *Server) wireAIConsumers() {
+	s.ensureAIManager()
+	if s.Grill != nil && s.Grill.ClientProvider == nil {
+		s.Grill.ClientProvider = func() (ai.Client, func()) {
+			return s.ensureAIManager().Acquire()
+		}
+	}
+	if s.Verifier != nil && s.Verifier.AIProvider == nil {
+		s.Verifier.AIProvider = func() (ai.Client, func()) {
+			return s.ensureAIManager().Acquire()
+		}
+	}
+	if s.Runner != nil && s.Runner.AgentProvider == nil {
+		s.Runner.AgentProvider = func() (ai.AgentExecutor, func()) {
+			return s.ensureAIManager().AcquireAgent()
+		}
+	}
+}
+
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {
+	s.wireAIConsumers()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 
 	// Product Charter, Strict EARS & Live Assurance Evidence Chain
@@ -698,9 +748,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 
 // @relation(SPEC-018)
 func (s *Server) handleGetAIConfig(w http.ResponseWriter, _ *http.Request) {
-	s.aiMu.RLock()
-	desc := ai.DescribeClient(s.AI)
-	s.aiMu.RUnlock()
+	desc := ai.DescribeClient(s.ensureAIManager().Current())
 	writeJSON(w, http.StatusOK, desc)
 }
 
@@ -715,39 +763,59 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.aiMu.Lock()
+
+	s.aiConfigMu.Lock()
+	defer s.aiConfigMu.Unlock()
+
+	s.aiMu.RLock()
 	existingTok := s.aiToken
 	if existingTok == "" {
 		existingTok = s.GHToken
 	}
+	s.aiMu.RUnlock()
+
 	cl, desc, err := ai.BuildClientFromConfig(in, existingTok)
 	if err != nil {
-		s.aiMu.Unlock()
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if prev, ok := s.AI.(*ai.CopilotSDKClient); ok && prev != nil {
-		_ = prev.Close()
+
+	if s.Store != nil {
+		sanitized := ai.SanitizeForPersistence(desc)
+		raw, mErr := json.Marshal(sanitized)
+		if mErr != nil {
+			if closer, ok := cl.(io.Closer); ok && closer != nil {
+				_ = closer.Close()
+			}
+			writeErr(w, http.StatusInternalServerError, mErr)
+			return
+		}
+		if pErr := s.Store.SetAppSetting(r.Context(), teamAIConfigSettingKey, string(raw)); pErr != nil {
+			if closer, ok := cl.(io.Closer); ok && closer != nil {
+				_ = closer.Close()
+			}
+			writeErr(w, http.StatusInternalServerError, pErr)
+			return
+		}
 	}
-	s.AI = cl
+
+	mgr := s.ensureAIManager()
+	s.aiMu.Lock()
+	s.aiMgrSwapped = true
 	if strings.TrimSpace(in.Token) != "" {
 		s.aiToken = strings.TrimSpace(in.Token)
 	}
-	if s.Grill != nil {
-		s.Grill.Client = cl
-	}
-	if s.Verifier != nil {
-		s.Verifier.AI = cl
-	}
-
 	s.aiMu.Unlock()
+
+	mgr.Swap(cl)
 	logging.Audit(r.Context(), actor, "ai.team_config.update", desc.ActiveName, "success", "provider", desc.Provider, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, desc)
 }
 
 // @relation(SPEC-018)
 func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
-	cl, scope, _, _ := s.resolveAIForRequest(r)
+	cl, release, scope, _, _ := s.resolveAIForRequest(r)
+	defer release()
 	if cl == nil {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("AI client not initialized"))
 		return
@@ -796,7 +864,8 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cl, scope, login, _ := s.resolveAIForRequest(r)
+	cl, release, scope, login, _ := s.resolveAIForRequest(r)
+	defer release()
 
 	var ctxParts []string
 	contextLabel := "ワークスペース全体"
