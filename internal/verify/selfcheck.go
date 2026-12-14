@@ -335,7 +335,7 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 
 func isScannableSource(name string) bool {
 	lower := strings.ToLower(name)
-	for _, ext := range []string{".go", ".ts", ".js", ".svelte", ".cs", ".cpp", ".hpp", ".h"} {
+	for _, ext := range []string{".go", ".ts", ".tsx", ".js", ".jsx", ".svelte", ".py", ".rs", ".cs", ".cpp", ".hpp", ".h"} {
 		if strings.HasSuffix(lower, ext) {
 			return true
 		}

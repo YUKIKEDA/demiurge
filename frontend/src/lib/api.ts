@@ -80,6 +80,7 @@ export interface CodeEvidence {
   status?: 'pass' | 'fail' | 'skip' | 'not_run';
   duration_ms?: number;
   output?: string;
+  runner?: string;
 }
 
 export interface Item {
@@ -188,6 +189,20 @@ export interface AssuranceReport {
   live_run_status: 'idle' | 'running' | 'passed' | 'failed' | 'unavailable';
   live_run_duration_ms: number;
   live_run_error?: string;
+  runner_summaries?: RunnerRunSummary[];
+}
+
+export interface RunnerRunSummary {
+  name: string;
+  kind: string;
+  dir?: string;
+  status: 'passed' | 'failed' | 'unavailable';
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  duration_ms: number;
+  error?: string;
 }
 
 export interface GrillQuestion {
