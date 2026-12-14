@@ -44,7 +44,15 @@ type Server struct {
 	aiMgrSwapped bool
 	aiSessions   *ai.SessionStore
 	aiToken      string
+	BaseCtx      context.Context
 	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
+}
+
+func (s *Server) baseContext() context.Context {
+	if s.BaseCtx != nil {
+		return s.BaseCtx
+	}
+	return context.Background()
 }
 
 const teamAIConfigSettingKey = "team_ai_config"
@@ -147,6 +155,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
+	mux.HandleFunc("GET /api/runner/jobs/{id}", s.handleGetImplJob)
+	mux.HandleFunc("POST /api/runner/jobs/{id}/cancel", s.handleCancelImplJob)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
 
@@ -661,9 +671,47 @@ func (s *Server) handlePreviewPrompt(w http.ResponseWriter, r *http.Request) {
 }
 
 // @relation(SPEC-019)
+func (s *Server) handleGetImplJob(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	job, err := s.Store.GetImplJob(r.Context(), id)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+// @relation(SPEC-019)
+func (s *Server) handleCancelImplJob(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	actor, ok := s.requireAdmin(w, r, "runner.cancel", id)
+	if !ok {
+		return
+	}
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
+		return
+	}
+	canceled := s.Runner.CancelJob(id)
+	logging.Audit(r.Context(), actor, "runner.cancel", id, "success", "canceled", canceled, "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":       id,
+		"canceled": canceled,
+	})
+}
+
+// @relation(SPEC-019)
 func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
 	actor, ok := s.requireAdmin(w, r, "runner.start", "runner")
 	if !ok {
+		return
+	}
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
 		return
 	}
 	var req runner.RunRequest
@@ -672,13 +720,20 @@ func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.StartedBy = actor
-	job, err := s.Runner.Start(r.Context(), req)
+	job, err := s.Runner.StartAsync(s.baseContext(), req)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		switch {
+		case errors.Is(err, runner.ErrInvalidRunnerMode):
+			writeErr(w, http.StatusBadRequest, err)
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusNotFound, err)
+		default:
+			writeErr(w, http.StatusInternalServerError, err)
+		}
 		return
 	}
 	logging.Audit(r.Context(), actor, "runner.start", req.SpecKey, "success", "mode", req.Mode, "job_id", job.ID, "remote_addr", r.RemoteAddr)
-	writeJSON(w, http.StatusOK, job)
+	writeJSON(w, http.StatusAccepted, job)
 }
 
 // @relation(SPEC-019)

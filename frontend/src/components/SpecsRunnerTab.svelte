@@ -116,6 +116,34 @@
 
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
+  let jobsPollTimer: number | undefined;
+  let hadActiveJobs = false;
+
+  function stopJobsPolling() {
+    if (jobsPollTimer !== undefined) {
+      clearInterval(jobsPollTimer);
+      jobsPollTimer = undefined;
+    }
+  }
+
+  function syncJobsPolling(list: ImplJob[]) {
+    const hasActive = list.some((j) => j.status === 'queued' || j.status === 'running');
+    if (hasActive) {
+      hadActiveJobs = true;
+      if (jobsPollTimer === undefined) {
+        jobsPollTimer = window.setInterval(() => {
+          void loadJobs();
+        }, 2000);
+      }
+    } else {
+      stopJobsPolling();
+      if (hadActiveJobs) {
+        hadActiveJobs = false;
+        void loadItems();
+        void loadTree();
+      }
+    }
+  }
 
   $effect(() => {
     filterComponent = initialComponent;
@@ -133,6 +161,7 @@
     }
     return () => {
       clearTimeout(editLintTimer);
+      stopJobsPolling();
     };
   });
 
@@ -177,7 +206,9 @@
 
   export async function loadJobs() {
     try {
-      jobs = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      const list = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      jobs = list;
+      syncJobsPolling(list);
     } catch {
       /* noop */
     }
@@ -277,12 +308,26 @@
         method: 'POST',
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
       });
-      onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      if (job.status === 'queued' || job.status === 'running') {
+        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`);
+      } else {
+        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      }
       jobsExpanded = true;
-      loadJobs();
-      loadItems();
+      await loadJobs();
+      void loadItems();
     } catch (e) {
       onNotify('実装ジョブエラー: ' + (e as Error).message);
+    }
+  }
+
+  async function cancelRunnerJob(jobId: string) {
+    try {
+      await apiFetch(`/api/runner/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+      onNotify('実装ジョブのキャンセルを要求しました');
+      await loadJobs();
+    } catch (e) {
+      onNotify('ジョブキャンセルエラー: ' + (e as Error).message);
     }
   }
 
@@ -815,6 +860,18 @@
                       <Icon name="terminal" size={12} />
                       ログ
                     </button>
+                    {#if j.status === 'queued' || j.status === 'running'}
+                      <button
+                        type="button"
+                        class="btn ghost small"
+                        data-testid="runner-cancel-btn"
+                        disabled={!canManage}
+                        title={canManage ? '実行中の実装ジョブを停止します' : 'ジョブの停止には管理者ログインが必要です'}
+                        onclick={() => cancelRunnerJob(j.id)}
+                      >
+                        停止
+                      </button>
+                    {/if}
                   </td>
                 </tr>
               {/each}

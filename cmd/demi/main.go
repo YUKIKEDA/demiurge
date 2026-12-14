@@ -169,6 +169,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	go poller.Start(ctx)
 
 	implRunner := runner.NewHybridRunner(store, ghClient)
+	defer implRunner.Wait()
 	implRunner.LocalAgentCmd = cfg.Runner.AgentCmd
 	implRunner.LocalTestCmd = cfg.Runner.TestCmd
 	if cfg.Runner.CopilotAssignee != "" {
@@ -193,6 +194,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	srvApp := &Server{
 		Store:       store,
+		BaseCtx:     ctx,
 		AI:          aiClient,
 		aiMgr:       aiMgr,
 		aiMgrSeed:   aiClient,

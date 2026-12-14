@@ -81,6 +81,7 @@ func TestAdminRBACProtectsDestructiveAndServerMutatingRoutes(t *testing.T) {
 		GHWorkspace: stubGH,
 		Admin:       NewAdminAuth(adminToken, "0.0.0.0:8080"),
 	}
+	defer srv.Runner.Wait()
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
 	handler := WrapHTTP(mux)
@@ -99,6 +100,14 @@ func TestAdminRBACProtectsDestructiveAndServerMutatingRoutes(t *testing.T) {
 			path:       "/api/runner/start",
 			body:       `{"spec_key":"` + specItem.Key + `","mode":"github"}`,
 			action:     "runner.start",
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:       "runner cancel",
+			method:     http.MethodPost,
+			path:       "/api/runner/jobs/job-rbac-test/cancel",
+			body:       `{}`,
+			action:     "runner.cancel",
 			wantStatus: http.StatusOK,
 		},
 		{
