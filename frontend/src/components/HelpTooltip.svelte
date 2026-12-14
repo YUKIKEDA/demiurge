@@ -97,8 +97,8 @@
     color: var(--muted);
     cursor: help;
     transition:
-      color 0.12s,
-      background 0.12s;
+      color 140ms var(--ease-out),
+      background-color 140ms var(--ease-out);
   }
   .help-trigger:hover,
   .help-trigger:focus-visible {

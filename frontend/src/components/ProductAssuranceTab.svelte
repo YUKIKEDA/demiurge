@@ -421,7 +421,7 @@
       <input
         type="text"
         bind:value={searchText}
-        placeholder="STORY / REQ / SPEC キー・タイトル・機能領域で絞り込み..."
+        placeholder="STORY / REQ / SPEC キー・タイトル・機能領域で絞り込み"
       />
     </div>
     <div class="toolbar-right">
@@ -676,7 +676,7 @@
     overflow: hidden;
   }
   .assurance-header {
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     padding-bottom: 8px;
     flex-shrink: 0;
   }
@@ -698,16 +698,16 @@
   .charter-card {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 14px;
-    margin-bottom: 10px;
+    border-radius: var(--r-md);
+    padding: 10px 16px;
+    margin-bottom: 12px;
     flex-shrink: 0;
   }
   .charter-top {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 14px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .charter-ident {
@@ -722,8 +722,8 @@
   }
   .charter-name {
     margin: 0;
-    font-size: 17px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 600;
   }
   .charter-actions {
     display: flex;
@@ -733,9 +733,9 @@
   }
   .purpose-text {
     margin: 4px 0 0;
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: #c9d1d9;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-sec);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -747,17 +747,17 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 11.5px;
-    font-weight: 700;
+    font-size: 12px;
+    font-weight: 600;
     color: var(--muted);
     margin-bottom: 8px;
   }
   .charter-grid {
     display: grid;
     grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 14px;
-    margin-top: 14px;
-    padding-top: 14px;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
     border-top: 1px solid var(--border);
   }
   @media (max-width: 1150px) {
@@ -768,8 +768,8 @@
   .charter-col {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 12px 14px;
+    border-radius: var(--r-sm);
+    padding: 12px 16px;
   }
   .persona-list,
   .bullet-list {
@@ -778,13 +778,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.5;
   }
   .persona-list li {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     list-style: none;
     margin-left: -16px;
     padding-bottom: 6px;
@@ -796,14 +796,14 @@
   }
   .persona-list strong {
     color: var(--text);
-    font-size: 12.5px;
+    font-size: 13px;
   }
   .persona-list span {
     color: var(--muted);
     font-size: 12px;
   }
   .bullet-list li {
-    color: #c9d1d9;
+    color: var(--text-sec);
   }
   .small-txt {
     font-size: 12px;
@@ -813,8 +813,8 @@
   .kpi-strip {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: 12px;
+    margin-bottom: 12px;
     flex-shrink: 0;
   }
   @media (max-width: 960px) {
@@ -825,8 +825,8 @@
   .kpi-tile {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 13px;
+    border-radius: var(--r-md);
+    padding: 10px 14px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -837,13 +837,13 @@
     align-items: center;
   }
   .kpi-lbl {
-    font-size: 11.5px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--muted);
   }
   .kpi-num {
-    font-size: 22px;
-    font-weight: 700;
+    font-size: 24px;
+    font-weight: 600;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
   }
@@ -853,7 +853,7 @@
     color: var(--muted);
   }
   .kpi-sub {
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--muted);
   }
 
@@ -982,10 +982,10 @@
     font-size: 11px;
     font-weight: 600;
     background: var(--bg);
-    color: #c9d1d9;
+    color: var(--text-sec);
     border: 1px solid var(--border);
-    padding: 2px 7px;
-    border-radius: 5px;
+    padding: 2px 8px;
+    border-radius: var(--r-sm);
     cursor: pointer;
   }
   .adr-chip:hover {
@@ -1010,7 +1010,7 @@
   }
   .req-desc {
     padding: 0 16px 12px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--muted);
     line-height: 1.55;
   }
@@ -1024,9 +1024,9 @@
     background: var(--bg);
     border: 1px solid var(--border);
     padding: 0 4px;
-    border-radius: 3px;
-    font-size: 11.5px;
-    color: #c9d1d9;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--text-sec);
   }
 
   .spec-list {
@@ -1042,11 +1042,11 @@
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    transition: background 0.1s ease;
+    transition: background-color 140ms var(--ease-out);
     flex-wrap: wrap;
   }
   .spec-row:hover {
-    background: rgba(255, 255, 255, 0.025);
+    background: rgba(238, 240, 245, 0.03);
   }
   .spec-row-wrap.open > .spec-row {
     background: var(--panel-2);

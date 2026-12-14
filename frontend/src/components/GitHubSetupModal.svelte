@@ -1041,7 +1041,7 @@
     max-height: 92dvh;
     background: var(--panel);
     border: 1px solid var(--border-strong);
-    border-radius: 10px;
+    border-radius: var(--r-lg);
     z-index: 70;
     display: flex;
     flex-direction: column;
@@ -1246,7 +1246,10 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    transition:
+      background-color 140ms var(--ease-out),
+      color 140ms var(--ease-out),
+      border-color 140ms var(--ease-out);
   }
   .method-seg-btn:hover {
     color: var(--text);

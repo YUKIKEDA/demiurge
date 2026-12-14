@@ -849,13 +849,16 @@
     align-items: center;
     gap: 6px;
     padding: 4px 10px 4px 6px;
-    border-radius: 999px;
+    border-radius: var(--r-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
     font-size: 12.5px;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    transition:
+      background-color 140ms var(--ease-out),
+      border-color 140ms var(--ease-out),
+      color 140ms var(--ease-out);
   }
   .step:disabled {
     cursor: not-allowed;
@@ -877,12 +880,13 @@
   .step-num {
     width: 20px;
     height: 20px;
-    border-radius: 999px;
+    border-radius: 4px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--mono);
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     background: var(--panel-2);
     border: 1px solid var(--border-strong);
   }
@@ -929,12 +933,12 @@
     flex-wrap: wrap;
   }
   .similar-card {
-    border-color: rgba(88, 166, 255, 0.35);
-    background: linear-gradient(180deg, rgba(88, 166, 255, 0.05), transparent 60px), var(--panel);
+    border-color: rgba(88, 166, 255, 0.28);
+    background: var(--panel);
   }
   .similar-card.has-conflicts {
-    border-color: rgba(248, 81, 73, 0.45);
-    background: linear-gradient(180deg, rgba(248, 81, 73, 0.06), transparent 60px), var(--panel);
+    border-color: rgba(229, 72, 77, 0.38);
+    background: var(--panel);
   }
   .similar-header {
     display: flex;

@@ -205,7 +205,7 @@
   .ev-column {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-md);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -216,7 +216,7 @@
     align-items: center;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.015);
+    background: rgba(238, 240, 245, 0.02);
   }
   .ev-col-title {
     display: flex;
@@ -306,15 +306,16 @@
     background: rgba(245, 158, 11, 0.14);
   }
   .ln-no {
-    width: 38px;
+    width: 40px;
     flex-shrink: 0;
-    color: #6e7681;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
     user-select: none;
     text-align: right;
-    padding-right: 10px;
+    padding-right: 12px;
   }
   .ln-txt {
-    color: #c9d1d9;
+    color: var(--text-sec);
   }
   .test-out {
     margin: 6px 0 0;
@@ -324,7 +325,7 @@
     border-radius: 5px;
     font-family: var(--mono);
     font-size: 11px;
-    color: #c9d1d9;
+    color: var(--text-sec);
     white-space: pre-wrap;
     overflow-x: auto;
   }

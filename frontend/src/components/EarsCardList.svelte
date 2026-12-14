@@ -137,12 +137,12 @@
   }
   .ears-list {
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-md);
     overflow: hidden;
     background: var(--panel);
   }
   .ears-clause {
-    padding: 11px 14px;
+    padding: 12px 16px;
     border-top: 1px solid var(--border);
   }
   .ears-clause:first-child {
@@ -215,7 +215,7 @@
     border-radius: 4px;
     font-family: var(--mono);
     font-size: 12px;
-    color: #e6edf3;
+    color: var(--text);
   }
   .missing-val {
     color: #ff7b72;

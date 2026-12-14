@@ -664,7 +664,7 @@
   <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar">
     <span class="toast-icon" aria-hidden="true">
       <Icon
-        name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'sparkles'}
+        name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'info'}
         size={15}
       />
     </span>
@@ -679,20 +679,20 @@
   aside.sidebar {
     background: var(--bg-elev);
     border-right: 1px solid var(--border);
-    padding: 14px 10px;
+    padding: 12px 8px;
     display: flex;
     flex-direction: column;
     gap: 8px;
     flex-shrink: 0;
     overflow: hidden;
-    transition: width 0.14s ease;
+    transition: width 160ms var(--ease-out);
   }
   aside.sidebar.resizing {
     transition: none;
     user-select: none;
   }
   aside.sidebar.collapsed {
-    padding: 14px 8px;
+    padding: 12px 8px;
     align-items: center;
   }
   .brand {
@@ -700,20 +700,20 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 4px 4px 14px;
+    padding: 4px 4px 12px;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 6px;
+    margin-bottom: 4px;
     width: 100%;
     min-width: 0;
   }
   aside.sidebar.collapsed .brand {
     justify-content: center;
-    padding: 4px 0 14px;
+    padding: 4px 0 12px;
   }
   .brand-ident {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
     overflow: hidden;
   }
@@ -722,10 +722,10 @@
     overflow: hidden;
   }
   .brand-name {
-    font-weight: 800;
-    font-size: 15.5px;
+    font-weight: 700;
+    font-size: 16px;
     letter-spacing: -0.01em;
-    line-height: 1.1;
+    line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -745,7 +745,7 @@
   .nav {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     width: 100%;
   }
   .nav-btn {
@@ -755,17 +755,20 @@
     gap: 10px;
     background: transparent;
     border: 1px solid transparent;
-    color: var(--muted);
+    color: var(--text-sec);
     text-align: left;
     padding: 8px 10px;
-    border-radius: 6px;
+    min-height: 36px;
+    border-radius: var(--r-sm);
     cursor: pointer;
+    font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     min-width: 0;
     transition:
-      background 0.12s ease,
-      color 0.12s ease;
+      background-color 140ms var(--ease-out),
+      color 140ms var(--ease-out),
+      border-color 140ms var(--ease-out);
   }
   aside.sidebar.collapsed .nav-btn {
     justify-content: center;
@@ -777,13 +780,18 @@
     text-overflow: ellipsis;
   }
   .nav-btn:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(238, 240, 245, 0.04);
     color: var(--text);
+  }
+  .nav-btn:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: -2px;
   }
   .nav-btn.active {
     background: var(--panel);
     color: var(--text);
     border-color: var(--border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     font-weight: 600;
   }
   .nav-btn.active::before {
@@ -841,8 +849,8 @@
   .sys-card {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 9px 10px;
+    border-radius: var(--r-sm);
+    padding: 8px 12px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -853,7 +861,7 @@
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -917,7 +925,7 @@
     flex: 1;
     min-width: 0;
     height: 100dvh;
-    padding: 10px 22px 14px;
+    padding: 12px 24px 16px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -990,10 +998,11 @@
   .kbd-hint {
     font-family: var(--mono);
     font-size: 10px;
-    padding: 1px 4px;
+    padding: 2px 5px;
     border-radius: 4px;
-    background: var(--bg);
-    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.06);
     color: var(--muted);
   }
   @media (max-width: 720px) {
@@ -1058,26 +1067,23 @@
   }
   .toast {
     position: fixed;
-    bottom: 22px;
-    right: 22px;
+    bottom: 24px;
+    right: 24px;
     display: flex;
     align-items: center;
     gap: 10px;
     max-width: min(440px, calc(100vw - 32px));
-    background: rgba(22, 31, 46, 0.96);
-    backdrop-filter: blur(8px);
+    background: var(--panel-2);
     border: 1px solid var(--border-strong);
     border-left: 3px solid var(--blue);
     color: var(--text);
     padding: 10px 12px 10px 14px;
-    border-radius: 9px;
+    border-radius: var(--r-md);
     z-index: 80;
     font-size: 13px;
     line-height: 1.45;
-    box-shadow:
-      0 12px 32px rgba(0, 0, 0, 0.55),
-      0 2px 6px rgba(0, 0, 0, 0.35);
-    animation: toast-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    animation: toast-in 180ms var(--ease-out);
   }
   .toast-success {
     border-left-color: var(--green);

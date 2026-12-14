@@ -797,7 +797,7 @@
     overflow: hidden;
   }
   .specs-header {
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     padding-bottom: 8px;
     flex-shrink: 0;
   }
@@ -807,7 +807,7 @@
     gap: 8px;
     align-items: center;
     padding: 10px 12px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     flex-shrink: 0;
     min-width: 0;
   }
@@ -879,13 +879,13 @@
     padding: 10px 14px;
     cursor: pointer;
     color: var(--text);
-    transition: background 0.1s ease;
+    transition: background-color 140ms var(--ease-out);
   }
   .item-row:last-child {
     border-bottom: none;
   }
   .item-row:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(238, 240, 245, 0.04);
   }
   .item-row.selected {
     background: var(--panel-2);
@@ -918,7 +918,7 @@
     margin-top: 4px;
     font-size: 13px;
     font-weight: 500;
-    color: #c9d1d9;
+    color: var(--text-sec);
   }
   .detail-title {
     display: flex;
@@ -1056,11 +1056,11 @@
     border: none;
     color: var(--text);
     cursor: pointer;
-    padding: 7px 10px;
-    transition: background 0.1s ease;
+    padding: 8px 10px;
+    transition: background-color 140ms var(--ease-out);
   }
   .tree-row:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(238, 240, 245, 0.04);
   }
   .tree-row.selected {
     background: var(--panel-2);
@@ -1103,8 +1103,8 @@
   .tree-title {
     margin-top: 2px;
     font-size: 12px;
-    line-height: 1.35;
-    color: #c9d1d9;
+    line-height: 1.4;
+    color: var(--text-sec);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
