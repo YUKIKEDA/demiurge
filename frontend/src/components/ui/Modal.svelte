@@ -1,0 +1,152 @@
+<script lang="ts">
+  // @relation(SPEC-020)
+  import type { Snippet } from 'svelte';
+  import Icon from '../Icon.svelte';
+
+  interface Props {
+    title?: string;
+    titleId?: string;
+    ariaLabel?: string;
+    size?: 'sm' | 'md' | 'lg';
+    closeTestId?: string;
+    footerAlign?: 'end' | 'between';
+    disableEscape?: boolean;
+    onClose: () => void;
+    header?: Snippet;
+    children: Snippet;
+    footer?: Snippet;
+  }
+
+  let {
+    title = '',
+    titleId,
+    ariaLabel,
+    size = 'md',
+    closeTestId,
+    footerAlign = 'end',
+    disableEscape = false,
+    onClose,
+    header,
+    children,
+    footer,
+  }: Props = $props();
+
+  function handleKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !disableEscape) {
+      e.preventDefault();
+      onClose();
+    }
+  }
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+<div class="ui-modal-backdrop" role="presentation" onclick={onClose}></div>
+<div
+  class="ui-modal-box size-{size}"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby={titleId || undefined}
+  aria-label={!titleId ? ariaLabel || title : undefined}
+>
+  <div class="ui-modal-head">
+    {#if header}
+      {@render header()}
+    {:else}
+      <h3 id={titleId} class="ui-modal-title">{title}</h3>
+    {/if}
+    <button
+      type="button"
+      class="btn ghost small ui-modal-close"
+      onclick={onClose}
+      aria-label="閉じる"
+      title="閉じる (Esc)"
+      data-testid={closeTestId}
+    >
+      <Icon name="x" size={15} />
+    </button>
+  </div>
+
+  <div class="ui-modal-body">
+    {@render children()}
+  </div>
+
+  {#if footer}
+    <div class="ui-modal-foot align-{footerAlign}">
+      {@render footer()}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .ui-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 13, 0.65);
+    backdrop-filter: blur(2px);
+    z-index: 60;
+  }
+  .ui-modal-box {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(640px, 94vw);
+    max-height: 92dvh;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-lg, 12px);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .ui-modal-box.size-sm {
+    width: min(480px, 94vw);
+  }
+  .ui-modal-box.size-lg {
+    width: min(760px, 94vw);
+  }
+  .ui-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elev);
+    flex-shrink: 0;
+  }
+  .ui-modal-title {
+    margin: 0;
+    font-size: 14.5px;
+  }
+  .ui-modal-close {
+    padding: 5px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .ui-modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ui-modal-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-elev);
+    flex-shrink: 0;
+  }
+  .ui-modal-foot.align-end {
+    justify-content: flex-end;
+  }
+  .ui-modal-foot.align-between {
+    justify-content: space-between;
+  }
+</style>

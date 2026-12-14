@@ -7,6 +7,27 @@ import (
 	"testing"
 )
 
+var githubSetupComponentFiles = []string{
+	"frontend/src/components/GitHubSetupModal.svelte",
+	"frontend/src/components/settings/AdminAuthSection.svelte",
+	"frontend/src/components/settings/GitHubReposSection.svelte",
+	"frontend/src/components/settings/AiCopilotSection.svelte",
+}
+
+func readJoinedFiles(t *testing.T, repoRoot string, relPaths ...string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, rel := range relPaths {
+		data, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		b.Write(data)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // @relation(SPEC-012)
 func TestBrowserHistoryNavigationContract(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
@@ -191,18 +212,14 @@ func TestGitHubSetupModalAndSidebarContract(t *testing.T) {
 		}
 	}
 
-	modalBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "GitHubSetupModal.svelte"))
-	if err != nil {
-		t.Fatalf("read GitHubSetupModal.svelte: %v", err)
-	}
-	modalSrc := string(modalBytes)
+	modalSrc := readJoinedFiles(t, repoRoot, githubSetupComponentFiles...)
 	for _, token := range []string{"@relation(SPEC-016)", "/api/github/repos", "/api/admin/status", "adminStatus.can_manage", "personal-method-tabs", "/api/ai/models"} {
 		if !strings.Contains(modalSrc, token) {
-			t.Errorf("GitHubSetupModal.svelte missing required token %q", token)
+			t.Errorf("GitHubSetupModal module missing required token %q", token)
 		}
 	}
 	if strings.Contains(modalSrc, "$env:GITHUB_TOKEN") {
-		t.Errorf("GitHubSetupModal.svelte must not expose server env-var tutorials to regular users")
+		t.Errorf("GitHubSetupModal module must not expose server env-var tutorials to regular users")
 	}
 }
 
@@ -267,14 +284,10 @@ func TestCopilotSDKAndAIChatContract(t *testing.T) {
 		}
 	}
 
-	modalBytes, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "components", "GitHubSetupModal.svelte"))
-	if err != nil {
-		t.Fatalf("read GitHubSetupModal.svelte: %v", err)
-	}
-	modalSrc := string(modalBytes)
+	modalSrc := readJoinedFiles(t, repoRoot, githubSetupComponentFiles...)
 	for _, tok := range []string{"@relation(SPEC-018)", "/api/ai/config", "/api/ai/test", "copilot-sdk"} {
 		if !strings.Contains(modalSrc, tok) {
-			t.Errorf("GitHubSetupModal.svelte missing required SPEC-018 token %q", tok)
+			t.Errorf("GitHubSetupModal module missing required SPEC-018 token %q", tok)
 		}
 	}
 
@@ -297,25 +310,21 @@ func TestISO25010UsabilityContract(t *testing.T) {
 		t.Fatalf("resolve repo root: %v", err)
 	}
 	checks := []struct {
-		rel    string
-		tokens []string
+		relPaths []string
+		tokens   []string
 	}{
-		{"frontend/src/app.css", []string{"color-scheme: dark", "::-webkit-scrollbar", ".col-resizer"}},
-		{"frontend/src/components/AssuranceGraph.svelte", []string{"@relation(SPEC-020)", "zoomByStep(0.05)", "clampedDelta"}},
-		{"frontend/src/components/TraceMatrixTab.svelte", []string{"@relation(SPEC-020)", "startColResize", "col-resizer-spec"}},
-		{"frontend/src/components/ProductAssuranceTab.svelte", []string{"@relation(SPEC-020)", "filteredStories", "story-group-"}},
-		{"frontend/src/components/SpecsRunnerTab.svelte", []string{"@relation(SPEC-020)", "specs-hierarchy-tree", "tree-story-"}},
-		{"frontend/src/components/GitHubSetupModal.svelte", []string{"@relation(SPEC-020)", "personal-method-tabs", "dynamic-model-section", "DELETE"}},
+		{[]string{"frontend/src/app.css"}, []string{"color-scheme: dark", "::-webkit-scrollbar", ".col-resizer"}},
+		{[]string{"frontend/src/components/AssuranceGraph.svelte"}, []string{"@relation(SPEC-020)", "zoomByStep(0.05)", "clampedDelta"}},
+		{[]string{"frontend/src/components/TraceMatrixTab.svelte"}, []string{"@relation(SPEC-020)", "startColResize", "col-resizer-spec"}},
+		{[]string{"frontend/src/components/ProductAssuranceTab.svelte"}, []string{"@relation(SPEC-020)", "filteredStories", "story-group-"}},
+		{[]string{"frontend/src/components/SpecsRunnerTab.svelte"}, []string{"@relation(SPEC-020)", "specs-hierarchy-tree", "tree-story-"}},
+		{githubSetupComponentFiles, []string{"@relation(SPEC-020)", "personal-method-tabs", "dynamic-model-section", "DELETE"}},
 	}
 	for _, c := range checks {
-		b, err := os.ReadFile(filepath.Join(repoRoot, c.rel))
-		if err != nil {
-			t.Fatalf("read %s: %v", c.rel, err)
-		}
-		src := string(b)
+		src := readJoinedFiles(t, repoRoot, c.relPaths...)
 		for _, tok := range c.tokens {
 			if !strings.Contains(src, tok) {
-				t.Errorf("%s missing required SPEC-020 token %q", c.rel, tok)
+				t.Errorf("%s missing required SPEC-020 token %q", strings.Join(c.relPaths, ", "), tok)
 			}
 		}
 	}
