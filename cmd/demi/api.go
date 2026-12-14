@@ -28,6 +28,7 @@ type Server struct {
 	Assurance    *verify.AssuranceEngine
 	Runner       *runner.HybridRunner
 	GHToken      string
+	GHAPI        github.API
 	GHWorkspace  github.WorkspaceAPI
 	ghMockMu     sync.RWMutex
 	ghMockMode   bool
@@ -59,6 +60,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
+
+	// Bidirectional Specs GitOps Export & PR Flow (SPEC-008)
+	mux.HandleFunc("GET /api/specs/export/preview", s.handlePreviewSpecsExport)
+	mux.HandleFunc("POST /api/specs/export", s.handleExportSpecs)
+	mux.HandleFunc("POST /api/specs/export/pr", s.handleCreateSpecsPR)
 
 	// AI Grill 3-Phase API
 	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
