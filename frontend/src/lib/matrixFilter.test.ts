@@ -112,6 +112,41 @@ describe('matrixFilter (SPEC-015)', () => {
     expect(hasActiveMatrixFilter({ ...INITIAL_MATRIX_FILTER, prFilter: 'has_pr' })).toBe(true);
   });
 
+  it('filters by spec drift warning status', () => {
+    const withDrift: TraceMatrixRow[] = sampleRows.map((r, idx) =>
+      idx === 1
+        ? {
+            ...r,
+            drift: {
+              status: 'warning',
+              impl_commits_since_spec: 3,
+              git_available: true,
+              reasons: ['3 commits since spec update'],
+            },
+          }
+        : {
+            ...r,
+            drift: {
+              status: 'ok',
+              impl_commits_since_spec: 0,
+              git_available: true,
+            },
+          },
+    );
+    const warnings = filterMatrixRows(withDrift, {
+      ...INITIAL_MATRIX_FILTER,
+      driftFilter: 'warning',
+    });
+    expect(warnings.map((r) => r.spec_key)).toEqual(['SPEC-005']);
+
+    const nonWarnings = filterMatrixRows(withDrift, {
+      ...INITIAL_MATRIX_FILTER,
+      driftFilter: 'ok',
+    });
+    expect(nonWarnings.map((r) => r.spec_key)).toEqual(['SPEC-001', 'SPEC-999']);
+    expect(hasActiveMatrixFilter({ ...INITIAL_MATRIX_FILTER, driftFilter: 'warning' })).toBe(true);
+  });
+
   it('extracts sorted unique REQ options', () => {
     const opts = extractReqOptions(sampleRows);
     expect(opts).toEqual([

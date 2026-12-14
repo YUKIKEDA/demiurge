@@ -21,7 +21,7 @@
   let loading = $state(true);
   let runningLive = $state(false);
   let viewMode = $state<'graph' | 'list'>('graph');
-  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed'>('all');
+  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed' | 'drift'>('all');
   let searchText = $state('');
   let charterExpanded = $state(false);
   let expandedSpecs = $state<Record<string, boolean>>({});
@@ -123,7 +123,11 @@
   }
 
   function specMatches(sp: SpecAssurance, reqKey: string, reqTitle: string, q: string): boolean {
-    if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) return false;
+    if (statusFilter === 'drift') {
+      if (sp.drift?.status !== 'warning') return false;
+    } else if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) {
+      return false;
+    }
     if (!q) return true;
     return (
       sp.spec.key.toLowerCase().includes(q) ||
@@ -414,6 +418,28 @@
     </div>
   {/if}
 
+  {#if (report.summary.drift_warning_specs ?? 0) > 0}
+    <div class="drift-alert" role="status" data-testid="assurance-drift-banner">
+      <div class="drift-alert-left">
+        <Icon name="alert-triangle" size={15} class="ico-warn" />
+        <span>
+          <strong>仕様ドリフト疑い ({report.summary.drift_warning_specs}件):</strong>
+          仕様更新以降に実装コードのみが複数回更新された、または未記載変更が未解消の仕様があります。
+        </span>
+      </div>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={() => {
+          statusFilter = statusFilter === 'drift' ? 'all' : 'drift';
+          viewMode = 'list';
+        }}
+      >
+        {statusFilter === 'drift' ? 'すべて表示' : 'ドリフト疑いを絞り込む'}
+      </button>
+    </div>
+  {/if}
+
   <!-- Filter & Expand Controls -->
   <div class="chain-toolbar">
     <div class="search-wrap toolbar-search">
@@ -432,6 +458,13 @@
           { id: 'static_ok', label: '静的OK' },
           { id: 'warning', label: '要確認' },
           { id: 'failed', label: '不整合' },
+          {
+            id: 'drift',
+            label:
+              (report.summary.drift_warning_specs ?? 0) > 0
+                ? `ドリフト疑い (${report.summary.drift_warning_specs})`
+                : 'ドリフト疑い',
+          },
         ] as opt (opt.id)}
           <button
             class="seg-btn {statusFilter === opt.id ? 'active' : ''}"
@@ -549,6 +582,16 @@
                     <Icon name="flask" size={13} />
                     {tm.text}
                   </span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      data-testid="spec-drift-badge-{sp.spec.key}"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い{sp.drift.impl_commits_since_spec > 0 ? ` (${sp.drift.impl_commits_since_spec}件)` : ''}
+                    </span>
+                  {/if}
                   {#if sp.latest_pr_check}
                     <span
                       class="badge {sp.latest_pr_check.verdict === 'consistent' ? 'ok' : sp.latest_pr_check.verdict === 'inconsistent' ? 'ng' : 'warn'}"
@@ -566,6 +609,32 @@
 
               {#if isOpen}
                 <div class="spec-drawer">
+                  {#if sp.drift?.status === 'warning'}
+                    <div class="drift-detail-box" data-testid="spec-drift-detail-{sp.spec.key}">
+                      <div class="drift-detail-head">
+                        <Icon name="alert-triangle" size={14} class="ico-warn" />
+                        <strong>仕様ドリフト疑い</strong>
+                        {#if sp.drift.impl_commits_since_spec > 0}
+                          <span class="badge warn">実装先行 +{sp.drift.impl_commits_since_spec} コミット</span>
+                        {/if}
+                      </div>
+                      {#if sp.drift.reasons?.length}
+                        <ul class="drift-reason-list">
+                          {#each sp.drift.reasons as reason, idx (idx)}
+                            <li>{reason}</li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      {#if sp.drift.drifted_files?.length}
+                        <div class="drift-files-row">
+                          <span class="muted">先行変更コード:</span>
+                          {#each sp.drift.drifted_files as f (f)}
+                            <code>{f}</code>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
                   <EarsCardList lint={sp.ears} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
@@ -645,6 +714,15 @@
                   <span class="metric-chip"><Icon name="file-code" size={13} /> {sp.ears.clauses.length}</span>
                   <span class="metric-chip"><Icon name="code" size={13} /> {sp.implementations.length}</span>
                   <span class="metric-chip {tm.cls}"><Icon name="flask" size={13} /> {tm.text}</span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い
+                    </span>
+                  {/if}
                   <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>
                     <Icon name="external-link" size={12} />
                     詳細
@@ -1143,5 +1221,65 @@
   }
   .story-reqs {
     padding: 12px 14px 2px;
+  }
+  .drift-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: rgba(245, 158, 11, 0.09);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .drift-alert-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .drift-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .drift-detail-box {
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drift-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .drift-reason-list {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.5;
+  }
+  .drift-files-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .drift-files-row code {
+    font-family: var(--mono);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
   }
 </style>
