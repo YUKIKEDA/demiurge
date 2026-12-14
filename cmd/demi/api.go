@@ -20,26 +20,26 @@ import (
 )
 
 type Server struct {
-	Store       *db.Store
-	AI          ai.Client
-	Grill       *ai.GrillEngine
-	Poller      *github.Poller
-	Verifier    *verify.Pipeline
-	Assurance   *verify.AssuranceEngine
-	Runner      *runner.HybridRunner
+	Store        *db.Store
+	AI           ai.Client
+	Grill        *ai.GrillEngine
+	Poller       *github.Poller
+	Verifier     *verify.Pipeline
+	Assurance    *verify.AssuranceEngine
+	Runner       *runner.HybridRunner
 	GHToken      string
 	GHWorkspace  github.WorkspaceAPI
 	ghMockMu     sync.RWMutex
 	ghMockMode   bool
 	ghMockClient *github.MockWorkspaceClient
-	Admin       *AdminAuth
-	SpecsDir    string
-	SpecsLoaded bool
-	RepoRoot    string
-	aiMu        sync.RWMutex
-	aiSessions  *ai.SessionStore
-	aiToken     string
-	VerifyAI    func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
+	Admin        *AdminAuth
+	SpecsDir     string
+	SpecsLoaded  bool
+	RepoRoot     string
+	aiMu         sync.RWMutex
+	aiSessions   *ai.SessionStore
+	aiToken      string
+	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
 
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {

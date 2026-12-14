@@ -122,10 +122,18 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Start demi server & run Playwright E2E
+        env:
+          DEMI_ADMIN_TOKEN: e2e-admin-secret
+          DEMI_E2E_ADMIN_TOKEN: e2e-admin-secret
         run: |
           ./demi -addr 127.0.0.1:18080 -db /tmp/e2e.db -poll 3600 &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
-          sleep 1
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
           cd frontend
           DEMI_BASE_URL=http://127.0.0.1:18080 npm run test:e2e

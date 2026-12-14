@@ -581,6 +581,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 2. GitHub Copilot SDK タブへ切り替え、2層認証UI・ダークテーマpassword入力・個人セッション接続/解除・管理者設定折りたたみを確認
     await dialog.getByRole('tab', { name: /GitHub Copilot SDK/ }).click();
     await expect(dialog.getByTestId('ai-scope-status')).toBeVisible();
+    await dialog.getByRole('radio', { name: '個人 PAT' }).click();
 
     // password 入力欄が白背景ではなくダークテーマで描画されていること
     const patInput = dialog.getByTestId('personal-pat-input');
@@ -799,6 +800,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByTestId('sidebar-copilot-btn').click();
     const copilotDlg = page.getByRole('dialog');
     await expect(copilotDlg).toBeVisible();
+    await copilotDlg.getByRole('radio', { name: '個人 PAT' }).click();
     const segBox = await copilotDlg.getByTestId('personal-method-tabs').boundingBox();
     const patBox = await copilotDlg.getByTestId('personal-pat-input').boundingBox();
     expect(segBox).not.toBeNull();
