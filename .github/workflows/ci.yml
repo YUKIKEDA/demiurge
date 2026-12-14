@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -73,6 +75,11 @@ jobs:
 
       - name: Demiurge self-check (Dogfooding specs/ @relation verification)
         run: go run ./cmd/demi -db /tmp/ci-selfcheck.db -bootstrap specs -self-check -repo-root .
+
+      - name: Demiurge CI report (Dogfooding GitHub Step Summary)
+        run: |
+          BASE_REF="origin/${GITHUB_BASE_REF:-main}"
+          go run ./cmd/demi -db /tmp/ci-selfcheck.db -ci-report -base "$BASE_REF" -format markdown -repo-root . >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Linux binary
         run: CGO_ENABLED=0 go build -trimpath -o demi ./cmd/demi
