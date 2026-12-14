@@ -17,6 +17,7 @@
   import SpecMetaStrip from './SpecMetaStrip.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -308,27 +309,41 @@
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
-    <select bind:value={filterType} onchange={loadItems} aria-label="種別フィルタ">
-      <option value="">全種別</option>
-      <option value="story">story (ユーザーストーリー)</option>
-      <option value="req">req (要件)</option>
-      <option value="spec">spec (外部仕様)</option>
-      <option value="adr">adr (意思決定)</option>
-      <option value="task">task</option>
-    </select>
-    <select bind:value={filterStatus} onchange={loadItems} aria-label="ステータスフィルタ">
-      <option value="">全ステータス</option>
-      <option value="draft">draft</option>
-      <option value="approved">approved</option>
-      <option value="in_progress">in_progress</option>
-      <option value="done">done</option>
-    </select>
-    <select bind:value={filterComponent} onchange={loadItems} aria-label="機能領域フィルタ" data-testid="specs-feature-filter">
-      <option value="">すべての機能領域</option>
-      {#each FEATURE_CATALOG as fc (fc.id)}
-        <option value={fc.id}>{fc.label}</option>
-      {/each}
-    </select>
+    <DarkSelect
+      bind:value={filterType}
+      onchange={loadItems}
+      ariaLabel="種別フィルタ"
+      options={[
+        { value: '', label: '全種別' },
+        { value: 'story', label: 'story (ユーザーストーリー)' },
+        { value: 'req', label: 'req (要件)' },
+        { value: 'spec', label: 'spec (外部仕様)' },
+        { value: 'adr', label: 'adr (意思決定)' },
+        { value: 'task', label: 'task' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterStatus}
+      onchange={loadItems}
+      ariaLabel="ステータスフィルタ"
+      options={[
+        { value: '', label: '全ステータス' },
+        { value: 'draft', label: 'draft' },
+        { value: 'approved', label: 'approved' },
+        { value: 'in_progress', label: 'in_progress' },
+        { value: 'done', label: 'done' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterComponent}
+      onchange={loadItems}
+      ariaLabel="機能領域フィルタ"
+      testId="specs-feature-filter"
+      options={[
+        { value: '', label: 'すべての機能領域' },
+        ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+      ]}
+    />
     <button class="btn secondary" onclick={loadItems}>
       <Icon name="search" size={14} />
       検索

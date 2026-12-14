@@ -980,4 +980,57 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('13. モーダルのフォーカストラップ・フォーカス復帰とダークテーマ選択UI (DarkSelect / color-scheme)', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    // 1. サイドバーから設定モーダルを開き、Tab / Shift+Tab がモーダル内に閉じ込められ、Escape で元ボタンへフォーカス復帰すること
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/API: ok/)).toBeVisible();
+
+    const triggerBtn = page.locator('.sidebar-footer button.gh-setup-btn').first();
+    await triggerBtn.focus();
+    await triggerBtn.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+
+    // 初期フォーカスがモーダル内に移動していること
+    await expect
+      .poll(async () => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))))
+      .toBe(true);
+
+    // Shift+Tab / Tab を複数回押してもフォーカスがダイアログ外へ抜けないこと
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+
+    // Escape でモーダルを閉じると元のトリガーボタンへフォーカスが戻ること
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(triggerBtn).toBeFocused();
+
+    // 2. SpecsRunnerTab でカスタム DarkSelect (role="combobox" + role="listbox") がキーボード操作で選択できること
+    await page.goto('/?tab=specs', { waitUntil: 'domcontentloaded' });
+    const featureCombo = page.getByTestId('specs-feature-filter');
+    await expect(featureCombo).toBeVisible();
+    await expect(featureCombo).toHaveAttribute('role', 'combobox');
+    await featureCombo.focus();
+    await page.keyboard.press('Enter');
+    const listbox = page.getByRole('listbox', { name: '機能領域フィルタ' });
+    await expect(listbox).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(listbox).toHaveCount(0);
+
+    // 3. :root の color-scheme が dark であること
+    const colorScheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+    expect(colorScheme).toContain('dark');
+
+    expect(errors).toEqual([]);
+  });
 });

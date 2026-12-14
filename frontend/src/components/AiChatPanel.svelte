@@ -1,6 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-018)
   import { apiFetch, type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
+  import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
   import { renderMarkdown } from '../lib/markdown';
   import Icon from './Icon.svelte';
@@ -112,7 +113,7 @@
   }
 </script>
 
-<aside class="ai-dock" aria-label={GLOSSARY.aiChat.label}>
+<aside class="ai-dock" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
   <div class="ai-dock-header">
     <div class="ai-dock-title">
       <Icon name="sparkles" size={16} class="ico-warn" />

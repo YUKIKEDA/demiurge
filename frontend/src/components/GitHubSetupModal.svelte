@@ -14,6 +14,7 @@
     type GitHubRepo,
     type HealthInfo,
   } from '../lib/api';
+  import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY } from '../lib/glossary';
   import Icon from './Icon.svelte';
 
@@ -116,17 +117,8 @@
     }
   });
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-    }
-  }
-
   $effect(() => {
     loadAll();
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
   });
 
   async function loadAll() {
@@ -425,7 +417,7 @@
 </script>
 
 <div class="gh-backdrop" onclick={onClose} role="presentation"></div>
-<div class="gh-modal" role="dialog" aria-modal="true" aria-labelledby="gh-setup-title">
+<div class="gh-modal" role="dialog" aria-modal="true" aria-labelledby="gh-setup-title" use:focusTrap={{ onEscape: onClose }}>
   <div class="gh-modal-header">
     <div class="gh-modal-title-wrap">
       <Icon name={activeTab === 'copilot' ? 'cpu' : 'git-branch'} size={17} class="ico-warn" />
