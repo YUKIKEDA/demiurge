@@ -1,3 +1,6 @@
+-- Baseline Schema (Migration v1 — managed via PRAGMA user_version in internal/db/migrate.go)
+-- 今後のスキーマ変更は schema.sql を直接書き換えず、migrate.go の defaultMigrations に連番マイグレーションを追加すること。
+
 -- コアグラフ: ユーザーストーリー(story) / 要件(req) / 仕様(spec) / ADR(adr) / タスク(task) / 任意要求(need)
 CREATE TABLE IF NOT EXISTS items (
     id            TEXT PRIMARY KEY,
