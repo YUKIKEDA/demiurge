@@ -297,6 +297,11 @@
   }
 
   async function enableGitHubMockQuick() {
+    if (!adminStatus?.can_manage) {
+      openSettingsModal('github', true);
+      notify('GitHub モックモードの切替には管理者ログインが必要です');
+      return;
+    }
     try {
       await apiFetch('/api/github/mock', {
         method: 'POST',
@@ -587,6 +592,8 @@
         onCreateIssue={openIssueCreatorForSpec}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'matrix'}
       <TraceMatrixTab
@@ -595,6 +602,8 @@
         githubConfigured={health?.github_configured ?? false}
         onOpenGitHubSetup={() => (showGitHubModal = true)}
         onEnableGitHubMock={enableGitHubMockQuick}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'tasks'}
       <TasksReleasesTab
@@ -605,6 +614,8 @@
         onHealthChanged={loadHealth}
         prefillSpecKey={prefillIssueSpecKey}
         onConsumedPrefill={() => (prefillIssueSpecKey = '')}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'intake'}
       <IntakeGrillTab
