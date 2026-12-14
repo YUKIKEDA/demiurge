@@ -19,9 +19,17 @@ type HybridRunner struct {
 	Store               *db.Store
 	GH                  github.API
 	Agent               ai.AgentExecutor
+	AgentProvider       func() (ai.AgentExecutor, func())
 	LocalAgentCmd       string // 例: COPILOT_AGENT_CMD
 	LocalTestCmd        string // 例: "go test ./..."
 	CopilotAgentAccount string // GitHub委譲時のアサイン先 (デフォルト: copilot-swe-agent)
+}
+
+func (r *HybridRunner) acquireAgent() (ai.AgentExecutor, func()) {
+	if r.AgentProvider != nil {
+		return r.AgentProvider()
+	}
+	return r.Agent, func() {}
 }
 
 func NewHybridRunner(store *db.Store, gh github.API) *HybridRunner {
@@ -209,9 +217,12 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	promptFile := filepath.Join(wtDir, ".demiurge-prompt.md")
 	_ = os.WriteFile(promptFile, []byte(prompt), 0o600)
 
+	agent, releaseAgent := r.acquireAgent()
+	defer releaseAgent()
+
 	switch {
-	case r.Agent != nil:
-		out, err := r.Agent.RunAgentInWorkdir(ctx, wtDir, prompt)
+	case agent != nil:
+		out, err := agent.RunAgentInWorkdir(ctx, wtDir, prompt)
 		fmt.Fprintf(&logBuf, "[copilot-sdk-agent] %s\n", out)
 		if err != nil {
 			job.Status = "failed"
