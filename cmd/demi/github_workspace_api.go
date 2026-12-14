@@ -241,9 +241,10 @@ func computeMilestoneReadiness(milestones []github.MilestoneInfo, issues []Enric
 				continue
 			}
 			for _, ls := range iss.LinkedSpecs {
-				if ls.ItemType == "story" {
+				switch ls.ItemType {
+				case "story":
 					storySeen[ls.Key] = ls
-				} else if ls.ItemType == "spec" {
+				case "spec":
 					specSeen[ls.Key] = ls
 				}
 			}
@@ -440,7 +441,7 @@ func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+	if err = json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -741,7 +742,7 @@ func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Requ
 		DueOn       *string `json:"due_on"`
 		ClearDueOn  bool    `json:"clear_due_on"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err = json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -862,9 +863,10 @@ func (s *Server) handleReleaseNotesPreview(w http.ResponseWriter, r *http.Reques
 			openIssues = append(openIssues, iss)
 		}
 		for _, ls := range iss.LinkedSpecs {
-			if ls.ItemType == "story" {
+			switch ls.ItemType {
+			case "story":
 				storyMap[ls.Key] = ls
-			} else if ls.ItemType == "spec" {
+			case "spec":
 				specMap[ls.Key] = ls
 			}
 		}

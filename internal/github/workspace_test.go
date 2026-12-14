@@ -89,7 +89,7 @@ func TestRESTClientWorkspaceCRUDAndProjectsV2(t *testing.T) {
 	if err != nil || m3.Number != 3 {
 		t.Fatalf("CreateMilestone failed: %v %+v", err, m3)
 	}
-	if err := cl.DeleteMilestone(ctx, "acme", "demi", 3); err != nil {
+	if err = cl.DeleteMilestone(ctx, "acme", "demi", 3); err != nil {
 		t.Fatalf("DeleteMilestone failed: %v", err)
 	}
 

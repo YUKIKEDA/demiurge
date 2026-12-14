@@ -175,7 +175,7 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	ctx := context.Background()
 	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-021", ItemType: "spec", Title: "Issue連携", Status: "approved", Component: "ops"})
 	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-015", ItemType: "spec", Title: "同期検証", Status: "approved", Component: "verify"})
