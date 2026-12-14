@@ -173,3 +173,10 @@ CREATE TABLE IF NOT EXISTS impl_jobs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_impl_jobs_item ON impl_jobs(item_id, created_at DESC);
+
+-- アプリケーション永続設定（シークレットは保存しない）
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
