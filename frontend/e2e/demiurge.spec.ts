@@ -916,7 +916,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('github-mock-banner')).toBeVisible();
     await expect(page.getByTestId('issue-card').first()).toBeVisible();
 
-    // 1b. Project リンクが青字＋下線でリンクとして視認できること
+    // 1b. 対象リポジトリと対象プロジェクトがヘッダーに明示され、Project リンクが青字＋下線で視認できること
+    await expect(page.getByTestId('project-picker-wrap')).toBeVisible();
+    await expect(page.getByTestId('project-picker-wrap')).toContainText('対象プロジェクト');
+    await expect(page.getByTestId('project-picker-select')).toContainText('Demiurge 開発ボード');
+    await expect(page.getByTestId('issue-project-ctrl').first()).toContainText('Demiurge 開発ボード');
+    await expect(page.getByTestId('add-to-project-btn').first()).toContainText('「Demiurge 開発ボード」に追加');
+
     const projLink = page.getByTestId('primary-project-link');
     await expect(projLink).toBeVisible();
     const projStyle = await projLink.evaluate((el) => {
@@ -926,6 +932,16 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(projStyle.color).toBe('rgb(88, 166, 255)');
     expect(projStyle.deco).toContain('underline');
 
+    // 1c. プロジェクトボードタブでカンバン表示と未登録 Issue (#106) のボード追加が動作すること
+    await page.getByTestId('subview-board-btn').click();
+    await expect(page.getByTestId('project-board-view')).toBeVisible();
+    await expect(page.getByTestId('kanban-col')).toHaveCount(4);
+    await expect(page.getByTestId('unregistered-tray')).toContainText('#106');
+    await page.getByTestId('tray-add-to-project-106').click();
+    await expect(page.getByTestId('project-board-view')).toContainText('#106');
+    await expect(page.getByTestId('tray-add-to-project-106')).toHaveCount(0);
+    await page.getByTestId('subview-tasks-btn').click();
+
     // 2. 新規 Issue を選択式ピッカー（関連仕様・ラベル・担当者）経由で作成し一覧とスナックバーに反映されること
     await page.getByTestId('new-issue-btn').click();
     const issueDialog = page.getByRole('dialog', { name: '新規 Issue 作成' });
@@ -933,7 +949,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(issueDialog.getByTestId('issue-spec-picker')).toBeVisible();
     await expect(issueDialog.getByTestId('issue-label-picker')).toBeVisible();
     await expect(issueDialog.getByTestId('issue-assignee-picker')).toBeVisible();
-    await expect(page.locator('.repo-picker-label')).toContainText('対象リポジトリ');
+    await expect(page.locator('.repo-picker-label').first()).toContainText('対象リポジトリ');
     await issueDialog.getByTestId('issue-spec-search').fill('SPEC-021');
     await expect(issueDialog.getByTestId('spec-option-SPEC-021')).toBeVisible();
     await issueDialog.getByTestId('spec-option-SPEC-021').click();

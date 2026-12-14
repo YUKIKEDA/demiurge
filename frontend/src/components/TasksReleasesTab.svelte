@@ -36,12 +36,13 @@
     onConsumedPrefill,
   }: Props = $props();
 
-  let subView = $state<'tasks' | 'releases'>('tasks');
+  let subView = $state<'tasks' | 'board' | 'releases'>('tasks');
   let loading = $state(false);
   let togglingMock = $state(false);
   let overview = $state<GitHubWorkspaceOverview | null>(null);
   let demiItems = $state<Item[]>([]);
   let selectedRepoKey = $state('');
+  let selectedProjectId = $state('');
 
   // Task filters
   let keyword = $state('');
@@ -119,6 +120,14 @@
       if (!selectedRepoKey && ov.active_repo) {
         selectedRepoKey = `${ov.active_repo.owner}/${ov.active_repo.repo}`;
       }
+      if (ov.projects && ov.projects.length > 0) {
+        if (!selectedProjectId || !ov.projects.some((pr) => pr.id === selectedProjectId)) {
+          selectedProjectId = ov.projects[0].id;
+        }
+      } else {
+        selectedProjectId = '';
+        if (subView === 'board') subView = 'tasks';
+      }
     } catch (e) {
       onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message);
     } finally {
@@ -162,8 +171,39 @@
   });
 
   let primaryProject = $derived<GitHubProjectV2 | null>(
-    overview?.projects && overview.projects.length > 0 ? overview.projects[0] : null,
+    overview?.projects && overview.projects.length > 0
+      ? overview.projects.find((pr) => pr.id === selectedProjectId) || overview.projects[0]
+      : null,
   );
+
+  let boardIssues = $derived.by(() => {
+    if (!primaryProject) return [] as GitHubWorkspaceIssue[];
+    return (overview?.issues || []).filter((iss) => iss.project_item?.project_id === primaryProject.id);
+  });
+
+  let unregisteredIssues = $derived.by(() => {
+    if (!primaryProject) return [] as GitHubWorkspaceIssue[];
+    return (overview?.issues || []).filter((iss) => iss.project_item?.project_id !== primaryProject.id);
+  });
+
+  let boardColumns = $derived.by(() => {
+    if (!primaryProject) return [] as Array<{ id: string; name: string; issues: GitHubWorkspaceIssue[] }>;
+    const cols: Array<{ id: string; name: string; issues: GitHubWorkspaceIssue[] }> = primaryProject.status_options.map(
+      (opt) => ({
+        id: opt.id,
+        name: opt.name,
+        issues: boardIssues.filter(
+          (iss) => iss.project_item?.status_id === opt.id || iss.project_item?.status_name === opt.name,
+        ),
+      }),
+    );
+    const assignedNums = new Set(cols.flatMap((c) => c.issues.map((i) => i.number)));
+    const unset = boardIssues.filter((iss) => !assignedNums.has(iss.number));
+    if (unset.length > 0) {
+      cols.push({ id: '__unset__', name: 'ステータス未設定', issues: unset });
+    }
+    return cols;
+  });
 
   let filteredIssues = $derived.by(() => {
     const list = overview?.issues || [];
@@ -175,7 +215,12 @@
       if (milestoneFilter && milestoneFilter !== '__none__' && String(iss.milestone?.number || '') !== milestoneFilter) {
         return false;
       }
-      if (projectStatusFilter && (iss.project_item?.status_name || '') !== projectStatusFilter) return false;
+      if (projectStatusFilter === '__none__') {
+        if (iss.project_item && (!primaryProject || iss.project_item.project_id === primaryProject.id)) return false;
+      } else if (projectStatusFilter) {
+        if (!iss.project_item || (primaryProject && iss.project_item.project_id !== primaryProject.id)) return false;
+        if ((iss.project_item.status_name || '') !== projectStatusFilter) return false;
+      }
       if (kw) {
         const hay = [
           `#${iss.number}`,
@@ -491,7 +536,7 @@
           content_node_id: iss.node_id,
         }),
       });
-      onNotify(`#${iss.number} を Project「${primaryProject.title}」へ追加しました`);
+      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`);
       await loadAll();
     } catch (e) {
       onNotify('Project への追加に失敗しました: ' + (e as Error).message);
@@ -508,7 +553,8 @@
           item_id: iss.project_item.item_id,
         }),
       });
-      onNotify(`#${iss.number} を Project から除外しました`);
+      const projName = iss.project_item.project_title || primaryProject?.title || 'Project';
+      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`);
       await loadAll();
     } catch (e) {
       onNotify('Project からの除外に失敗しました: ' + (e as Error).message);
@@ -733,6 +779,37 @@
           </select>
         </label>
       {/if}
+      {#if overview?.configured && overview.projects_available && primaryProject}
+        <div class="repo-picker project-picker" data-testid="project-picker-wrap" title="表示・操作対象の GitHub Projects v2 ボード">
+          <label class="project-picker-inner">
+            <span class="repo-picker-label">
+              <Icon name="layers" size={12} />
+              対象プロジェクト
+            </span>
+            <select
+              class="repo-select project-select"
+              bind:value={selectedProjectId}
+              aria-label="対象プロジェクト"
+              data-testid="project-picker-select"
+            >
+              {#each overview.projects as pr (pr.id)}
+                <option value={pr.id}>{pr.title}</option>
+              {/each}
+            </select>
+          </label>
+          <a
+            class="proj-link header-proj-link"
+            href={primaryProject.url}
+            target="_blank"
+            rel="noreferrer"
+            title={`GitHub でプロジェクト「${primaryProject.title}」を開く`}
+            data-testid="primary-project-link"
+          >
+            <span>GitHub</span>
+            <Icon name="external-link" size={11} />
+          </a>
+        </div>
+      {/if}
     </div>
 
     <div class="header-actions">
@@ -747,8 +824,21 @@
             onclick={() => (subView = 'tasks')}
           >
             <Icon name="list" size={14} />
-            タスク ({overview.issues.length})
+            タスク一覧 ({overview.issues.length})
           </button>
+          {#if overview.projects_available && primaryProject}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'board'}
+              class="seg-btn {subView === 'board' ? 'active' : ''}"
+              data-testid="subview-board-btn"
+              onclick={() => (subView = 'board')}
+            >
+              <Icon name="layers" size={14} />
+              プロジェクトボード ({boardIssues.length})
+            </button>
+          {/if}
           <button
             type="button"
             role="tab"
@@ -762,7 +852,7 @@
           </button>
         </div>
 
-        {#if subView === 'tasks'}
+        {#if subView === 'tasks' || subView === 'board'}
           <button type="button" class="btn primary small" data-testid="new-issue-btn" onclick={() => openCreateIssueModal()}>
             <Icon name="plus" size={14} />
             新規 Issue
@@ -894,8 +984,9 @@
           <option value="all">すべて</option>
         </select>
         {#if primaryProject && primaryProject.status_options.length > 0}
-          <select bind:value={projectStatusFilter} aria-label="Project ステータス絞り込み">
-            <option value="">Project: すべて</option>
+          <select bind:value={projectStatusFilter} aria-label="プロジェクト状態絞り込み">
+            <option value="">プロジェクト状態: すべて</option>
+            <option value="__none__">プロジェクト未登録のみ</option>
             {#each primaryProject.status_options as opt (opt.id)}
               <option value={opt.name}>{opt.name}</option>
             {/each}
@@ -904,19 +995,16 @@
       </div>
       <div class="filter-meta">
         <span class="badge neutral count-badge">表示 {filteredIssues.length} / {overview.issues.length} 件</span>
-        {#if primaryProject}
-          <a
-            class="proj-link"
-            href={primaryProject.url}
-            target="_blank"
-            rel="noreferrer"
-            title="GitHub Projects ボードを新しいタブで開く"
-            data-testid="primary-project-link"
+        {#if overview.projects_available && primaryProject}
+          <button
+            type="button"
+            class="btn ghost small board-jump-btn"
+            onclick={() => (subView = 'board')}
+            data-testid="open-board-shortcut-btn"
           >
             <Icon name="layers" size={12} />
-            <span>Project: {primaryProject.title}</span>
-            <Icon name="external-link" size={11} />
-          </a>
+            <span>「{primaryProject.title}」ボードを表示（登録済 {boardIssues.length} 件）</span>
+          </button>
         {/if}
       </div>
     </div>
@@ -976,10 +1064,17 @@
               <div class="issue-actions">
                 {#if overview.projects_available && primaryProject}
                   {#if iss.project_item && projectOptionsFor(iss).length > 0}
-                    <div class="proj-ctrl">
+                    <div class="proj-ctrl" data-testid="issue-project-ctrl">
+                      <span
+                        class="proj-ctrl-name"
+                        title={`所属プロジェクト: ${iss.project_item.project_title || primaryProject.title}`}
+                      >
+                        <Icon name="layers" size={11} />
+                        {iss.project_item.project_title || primaryProject.title}
+                      </span>
                       <select
                         class="proj-status-select"
-                        aria-label={`#${iss.number} の Project ステータス`}
+                        aria-label={`#${iss.number} のプロジェクトステータス`}
                         value={iss.project_item.status_id || ''}
                         onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                       >
@@ -991,7 +1086,7 @@
                       <button
                         type="button"
                         class="btn ghost small"
-                        title="Project から除外（Issue 自体は残ります）"
+                        title={`プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）`}
                         onclick={() => removeIssueFromProject(iss)}
                       >
                         <Icon name="x" size={12} />
@@ -1000,12 +1095,13 @@
                   {:else}
                     <button
                       type="button"
-                      class="btn ghost small"
-                      title={`Project「${primaryProject.title}」に追加`}
+                      class="btn ghost small add-proj-btn"
+                      data-testid="add-to-project-btn"
+                      title={`プロジェクト「${primaryProject.title}」に追加`}
                       onclick={() => addIssueToPrimaryProject(iss)}
                     >
-                      <Icon name="layers" size={12} />
-                      Project追加
+                      <Icon name="plus" size={12} />
+                      「{primaryProject.title}」に追加
                     </button>
                   {/if}
                 {/if}
@@ -1038,8 +1134,157 @@
         </div>
       {/if}
     </div>
+  {:else if subView === 'board' && primaryProject}
+    <!-- Sub-view 2: Project Kanban Board -->
+    <div class="card board-summary-bar" data-testid="project-board-summary">
+      <div class="board-summary-left">
+        <span class="board-title">
+          <Icon name="layers" size={15} class="ico-info" />
+          <strong>{primaryProject.title}</strong>
+        </span>
+        <span class="badge neutral">ボード登録済 {boardIssues.length} 件</span>
+        <span class="badge neutral">未登録 Issue {unregisteredIssues.length} 件</span>
+      </div>
+      <div class="board-summary-right">
+        <button type="button" class="btn ghost small" onclick={() => (subView = 'tasks')}>
+          <Icon name="list" size={12} />
+          タスク一覧へ
+        </button>
+        <a
+          class="proj-link"
+          href={primaryProject.url}
+          target="_blank"
+          rel="noreferrer"
+          title={`GitHub で「${primaryProject.title}」を開く`}
+        >
+          <span>GitHub Projects で開く</span>
+          <Icon name="external-link" size={11} />
+        </a>
+      </div>
+    </div>
+
+    <div class="scroll-region board-layout" data-testid="project-board-view">
+      <div class="kanban-grid">
+        {#each boardColumns as col (col.id)}
+          <section class="kanban-col" data-testid="kanban-col" data-col-name={col.name}>
+            <div class="kanban-col-head">
+              <span class="kanban-col-title">{col.name}</span>
+              <span class="badge neutral">{col.issues.length}</span>
+            </div>
+            <div class="kanban-col-body">
+              {#if col.issues.length === 0}
+                <div class="kanban-empty">該当 Issue なし</div>
+              {:else}
+                {#each col.issues as iss (iss.number)}
+                  <article class="card kanban-card" data-testid="kanban-card">
+                    <div class="kanban-card-top">
+                      <a class="issue-num" href={iss.html_url} target="_blank" rel="noreferrer">#{iss.number}</a>
+                      <span class="issue-state-badge {iss.state === 'open' ? 'open' : iss.state_reason === 'not_planned' ? 'not-planned' : 'closed'}">
+                        {iss.state === 'open' ? 'Open' : iss.state_reason === 'not_planned' ? '対応しない' : '完了'}
+                      </span>
+                    </div>
+                    <div class="kanban-card-title">{iss.title}</div>
+                    <div class="kanban-card-meta">
+                      {#if iss.feature_component}
+                        <span class="badge neutral">{featureLabel(iss.feature_component)}</span>
+                      {/if}
+                      {#each iss.linked_specs as sp (sp.key)}
+                        {#if onOpenSpec}
+                          <button type="button" class="spec-chip" onclick={() => onOpenSpec(sp.key)} title={sp.title}>
+                            <code>{sp.key}</code>
+                          </button>
+                        {:else}
+                          <span class="spec-chip"><code>{sp.key}</code></span>
+                        {/if}
+                      {/each}
+                      {#if iss.milestone}
+                        <span class="ms-pill">
+                          <Icon name="target" size={10} />
+                          {iss.milestone.title}
+                        </span>
+                      {/if}
+                      {#if iss.assignees.length > 0}
+                        <span class="assignee-text">@{iss.assignees.join(', @')}</span>
+                      {/if}
+                    </div>
+                    <div class="kanban-card-foot">
+                      <select
+                        class="proj-status-select"
+                        aria-label={`#${iss.number} のプロジェクトステータス`}
+                        value={iss.project_item?.status_id || ''}
+                        onchange={(e) => updateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
+                      >
+                        <option value="">ステータス未設定</option>
+                        {#each projectOptionsFor(iss) as opt (opt.id)}
+                          <option value={opt.id}>{opt.name}</option>
+                        {/each}
+                      </select>
+                      <div class="kanban-card-btns">
+                        <button type="button" class="btn ghost small" title="Issue を編集" onclick={() => openEditIssueModal(iss)}>
+                          <Icon name="pencil" size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          title={`「${primaryProject.title}」から除外（Issue 自体は残ります）`}
+                          onclick={() => removeIssueFromProject(iss)}
+                        >
+                          <Icon name="x" size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                {/each}
+              {/if}
+            </div>
+          </section>
+        {/each}
+      </div>
+
+      <section class="card unregistered-tray" data-testid="unregistered-tray">
+        <div class="unregistered-tray-head">
+          <h4>
+            <Icon name="list" size={14} class="ico-muted" />
+            「{primaryProject.title}」に未登録の Issue（{unregisteredIssues.length} 件）
+          </h4>
+          <span class="muted small-hint">リポジトリ内の Issue をプロジェクトボードへ追加できます</span>
+        </div>
+        {#if unregisteredIssues.length === 0}
+          <div class="unregistered-empty">すべての Issue が「{primaryProject.title}」に登録されています。</div>
+        {:else}
+          <div class="unregistered-list">
+            {#each unregisteredIssues as iss (iss.number)}
+              <div class="unregistered-row">
+                <div class="unregistered-row-info">
+                  <span class="issue-state-badge {iss.state === 'open' ? 'open' : iss.state_reason === 'not_planned' ? 'not-planned' : 'closed'}">
+                    {iss.state === 'open' ? 'Open' : iss.state_reason === 'not_planned' ? '対応しない' : '完了'}
+                  </span>
+                  <a class="issue-num" href={iss.html_url} target="_blank" rel="noreferrer">#{iss.number}</a>
+                  <span class="unregistered-row-title">{iss.title}</span>
+                  {#if iss.milestone}
+                    <span class="ms-pill">
+                      <Icon name="target" size={10} />
+                      {iss.milestone.title}
+                    </span>
+                  {/if}
+                </div>
+                <button
+                  type="button"
+                  class="btn secondary small"
+                  data-testid="tray-add-to-project-{iss.number}"
+                  onclick={() => addIssueToPrimaryProject(iss)}
+                >
+                  <Icon name="plus" size={12} />
+                  「{primaryProject.title}」に追加
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    </div>
   {:else}
-    <!-- Sub-view 2: Releases & Milestones -->
+    <!-- Sub-view 3: Releases & Milestones -->
     <div class="scroll-region releases-layout">
       <section class="section-block">
         <div class="section-head">
@@ -2104,15 +2349,224 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  .project-picker {
+    gap: 6px;
+    padding-right: 6px;
+  }
+  .project-picker-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .project-select {
+    font-family: var(--sans);
+    font-weight: 600;
+    min-width: 150px;
+  }
+  .header-proj-link {
+    font-size: 11.5px;
+    padding: 2px 6px;
+  }
+  .board-jump-btn {
+    color: var(--blue);
+  }
   .proj-ctrl {
     display: inline-flex;
     align-items: center;
+    gap: 5px;
+    padding: 2px 4px 2px 8px;
+    border-radius: 7px;
+    border: 1px solid rgba(88, 166, 255, 0.25);
+    background: rgba(88, 166, 255, 0.06);
+  }
+  .proj-ctrl-name {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--blue);
+    white-space: nowrap;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .proj-status-select {
     width: auto;
     font-size: 11.5px;
-    padding: 3px 8px;
+    padding: 3px 24px 3px 8px;
+  }
+  .add-proj-btn {
+    border: 1px dashed var(--border-strong);
+    color: var(--blue);
+  }
+  .add-proj-btn:hover {
+    border-color: var(--blue);
+    background: rgba(88, 166, 255, 0.08);
+  }
+
+  /* Project Kanban Board */
+  .board-summary-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
+  }
+  .board-summary-left,
+  .board-summary-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .board-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+  }
+  .board-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 16px;
+  }
+  .kanban-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
+  .kanban-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    min-height: 180px;
+  }
+  .kanban-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .kanban-col-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .kanban-col-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .kanban-empty {
+    padding: 18px 8px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .kanban-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    margin-bottom: 0;
+  }
+  .kanban-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .kanban-card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .kanban-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .kanban-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .kanban-card-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .unregistered-tray {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    margin-bottom: 0;
+  }
+  .unregistered-tray-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .unregistered-tray-head h4 {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .unregistered-empty {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 6px 0;
+  }
+  .unregistered-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .unregistered-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .unregistered-row-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    flex: 1;
+  }
+  .unregistered-row-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
   }
 
   /* Releases & Milestones */
