@@ -11,6 +11,7 @@
     verdictJa,
   } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
   import {
@@ -30,7 +31,7 @@
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     githubConfigured?: boolean;
     onOpenGitHubSetup?: () => void;
@@ -135,7 +136,7 @@
         specAssuranceMap = nextMap;
       }
     } catch (e) {
-      onNotify('マトリクス取得失敗: ' + (e as Error).message);
+      onNotify('マトリクス取得失敗: ' + (e as Error).message, 'error');
     }
   }
 

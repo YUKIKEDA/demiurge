@@ -14,7 +14,9 @@
     type GitHubRepo,
     type HealthInfo,
   } from '../lib/api';
+  import { onMount } from 'svelte';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -24,7 +26,7 @@
     onClose: () => void;
     onRefreshHealth: () => Promise<void>;
     onSyncNow?: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -123,7 +125,7 @@
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     loadAll();
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -146,7 +148,7 @@
     try {
       repos = await apiFetch<GitHubRepo[]>('/api/github/repos');
     } catch (e) {
-      onNotify('監視リポジトリ取得失敗: ' + (e as Error).message);
+      onNotify('監視リポジトリ取得失敗: ' + (e as Error).message, 'error');
     } finally {
       loadingRepos = false;
     }
@@ -197,7 +199,7 @@
   async function loginAdmin(e: SubmitEvent) {
     e.preventDefault();
     if (!adminTokenInput.trim()) {
-      onNotify('管理者トークンを入力してください');
+      onNotify('管理者トークンを入力してください', 'info');
       return;
     }
     adminBusy = true;
@@ -209,9 +211,9 @@
       adminTokenInput = '';
       showAdminLoginBox = false;
       await onRefreshHealth();
-      onNotify('管理者として認証しました');
+      onNotify('管理者として認証しました', 'success');
     } catch (err) {
-      onNotify('管理者認証失敗: ' + (err as Error).message);
+      onNotify('管理者認証失敗: ' + (err as Error).message, 'error');
     } finally {
       adminBusy = false;
     }
@@ -223,9 +225,9 @@
       adminStatus = await apiFetch<AdminStatus>('/api/admin/logout', { method: 'POST' });
       showAdminAI = false;
       await onRefreshHealth();
-      onNotify('管理者セッションを終了しました');
+      onNotify('管理者セッションを終了しました', 'success');
     } catch (err) {
-      onNotify('管理者ログアウト失敗: ' + (err as Error).message);
+      onNotify('管理者ログアウト失敗: ' + (err as Error).message, 'error');
     } finally {
       adminBusy = false;
     }
@@ -236,7 +238,7 @@
     const o = owner.trim();
     const r = repo.trim();
     if (!o || !r) {
-      onNotify('owner と repo を両方入力してください');
+      onNotify('owner と repo を両方入力してください', 'info');
       return;
     }
     savingRepo = true;
@@ -254,9 +256,9 @@
       repo = '';
       localPath = '';
       await Promise.all([loadRepos(), onRefreshHealth()]);
-      onNotify(`監視リポジトリ ${o}/${r} を登録しました`);
+      onNotify(`監視リポジトリ ${o}/${r} を登録しました`, 'success');
     } catch (err) {
-      onNotify('リポジトリ登録失敗: ' + (err as Error).message);
+      onNotify('リポジトリ登録失敗: ' + (err as Error).message, 'error');
     } finally {
       savingRepo = false;
     }
@@ -267,9 +269,9 @@
     try {
       await apiFetch(`/api/github/repos/${gr.id}`, { method: 'DELETE' });
       await Promise.all([loadRepos(), onRefreshHealth()]);
-      onNotify(`監視リポジトリ ${gr.owner}/${gr.repo} を解除しました`);
+      onNotify(`監視リポジトリ ${gr.owner}/${gr.repo} を解除しました`, 'success');
     } catch (err) {
-      onNotify('リポジトリ削除失敗: ' + (err as Error).message);
+      onNotify('リポジトリ削除失敗: ' + (err as Error).message, 'error');
     } finally {
       deletingRepoId = null;
     }
@@ -277,7 +279,7 @@
 
   async function connectPersonalSession(mode: 'pat' | 'local-cli') {
     if (mode === 'pat' && !personalToken.trim()) {
-      onNotify('個人用 Fine-grained PAT を入力してください');
+      onNotify('個人用 Fine-grained PAT を入力してください', 'info');
       return;
     }
     connectingPersonal = true;
@@ -298,11 +300,12 @@
         mode === 'local-cli'
           ? 'ローカル Copilot CLI ログインで個人セッションを接続しました'
           : '個人 Copilot セッションを接続しました（このブラウザのみ有効）',
+        'success',
       );
     } catch (err) {
       const msg = (err as Error).message;
       connectError = msg;
-      onNotify('個人セッション接続失敗: ' + msg);
+      onNotify('個人セッション接続失敗: ' + msg, 'error');
     } finally {
       connectingPersonal = false;
     }
@@ -317,9 +320,9 @@
         body: JSON.stringify({ model: modelId }),
       });
       await onRefreshHealth();
-      onNotify(`個人セッションのモデルを ${modelId} に変更しました`);
+      onNotify(`個人セッションのモデルを ${modelId} に変更しました`, 'success');
     } catch (err) {
-      onNotify('モデル変更失敗: ' + (err as Error).message);
+      onNotify('モデル変更失敗: ' + (err as Error).message, 'error');
     } finally {
       switchingModel = false;
     }
@@ -333,9 +336,9 @@
       availableModels = [];
       modelsError = '';
       await onRefreshHealth();
-      onNotify('個人 Copilot セッションを解除しました');
+      onNotify('個人 Copilot セッションを解除しました', 'success');
     } catch (err) {
-      onNotify('解除失敗: ' + (err as Error).message);
+      onNotify('解除失敗: ' + (err as Error).message, 'error');
     } finally {
       disconnectingPersonal = false;
     }
@@ -361,9 +364,9 @@
       aiConfig = updated;
       aiTokenInput = '';
       await Promise.all([loadAIState(), onRefreshHealth()]);
-      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`);
+      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`, 'success');
     } catch (err) {
-      onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message);
+      onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message, 'error');
     } finally {
       savingAI = false;
     }
@@ -390,7 +393,7 @@
     rechecking = true;
     try {
       await Promise.all([onRefreshHealth(), loadAll()]);
-      onNotify('連携状態を再確認しました');
+      onNotify('連携状態を再確認しました', 'info');
     } finally {
       rechecking = false;
     }
@@ -405,14 +408,14 @@
       });
       await Promise.all([onRefreshHealth(), loadRepos()]);
       if (reset) {
-        onNotify('GitHub モックデータを初期状態に戻しました');
+        onNotify('GitHub モックデータを初期状態に戻しました', 'success');
       } else if (enabled) {
-        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
       } else {
-        onNotify('GitHub モックモードを終了しました');
+        onNotify('GitHub モックモードを終了しました', 'success');
       }
     } catch (err) {
-      onNotify('モックモード切替失敗: ' + (err as Error).message);
+      onNotify('モックモード切替失敗: ' + (err as Error).message, 'error');
     } finally {
       mockBusy = false;
     }

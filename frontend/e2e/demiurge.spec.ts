@@ -980,4 +980,41 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('13. トースト種別の明示指定（エラー文字列を含む正常完了が success 扱いになること）と onMount 初回フェッチ', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    // 1. ProductAssuranceTab が onMount で初回ロードを正常完了すること
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.locator('.assurance-shell')).toBeVisible();
+
+    // 2. タスク・リリースで GitHub モックを有効化し、「エラー」を含む名称のマイルストーンを作成しても success トーンになること
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('enable-github-mock-btn').click();
+    const snackbar = page.getByTestId('app-snackbar');
+    await expect(snackbar).toBeVisible();
+    await expect(snackbar).toHaveAttribute('data-toast-tone', 'success');
+
+    await page.getByTestId('subview-releases-btn').click();
+    await page.getByRole('button', { name: '新規マイルストーン' }).click();
+    const msDialog = page.getByRole('dialog', { name: '新規マイルストーン作成' });
+    await expect(msDialog).toBeVisible();
+    await msDialog.locator('input[type="text"]').first().fill('エラー処理・無効状態の仕様リリース');
+    await msDialog.getByRole('button', { name: 'マイルストーンを作成' }).click();
+
+    await expect(snackbar).toContainText('エラー処理・無効状態の仕様リリース');
+    await expect(snackbar).toHaveAttribute('data-toast-tone', 'success');
+    await expect(snackbar).toHaveClass(/toast-success/);
+
+    // クリーンアップ: モックを終了
+    await page.getByTestId('disable-github-mock-btn').click();
+    await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });
