@@ -1598,7 +1598,7 @@
               bind:value={issueLabelPickerValue}
               onchange={() => addLabelToIssue(issueLabelPickerValue)}
             >
-              <option value="">+ 既存ラベルから選択...</option>
+              <option value="">+ 既存ラベルから選択</option>
               {#each availableLabels as lb (lb)}
                 <option value={lb}>{lb}</option>
               {/each}
@@ -1648,7 +1648,7 @@
               bind:value={issueAssigneePickerValue}
               onchange={() => addAssigneeToIssue(issueAssigneePickerValue)}
             >
-              <option value="">+ 担当者を選択...</option>
+              <option value="">+ 担当者を選択</option>
               {#each availableAssignees as u (u)}
                 <option value={u}>@{u}</option>
               {/each}
@@ -2087,15 +2087,15 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 7px 10px;
+    padding: 8px 12px;
     border: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid rgba(238, 240, 245, 0.04);
     background: transparent;
     color: var(--text);
     text-align: left;
     font-size: 12px;
     cursor: pointer;
-    transition: background-color 0.12s ease;
+    transition: background-color 140ms var(--ease-out);
   }
   .spec-option-row:last-child {
     border-bottom: none;
@@ -2265,19 +2265,19 @@
     align-items: center;
     gap: 4px;
     font-size: 11px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 999px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: var(--r-sm);
   }
   .issue-state-badge.open {
     color: var(--ok);
-    background: rgba(46, 160, 67, 0.14);
-    border: 1px solid rgba(46, 160, 67, 0.35);
+    background: rgba(76, 195, 138, 0.12);
+    border: 1px solid rgba(76, 195, 138, 0.28);
   }
   .issue-state-badge.closed {
-    color: #a371f7;
-    background: rgba(163, 113, 247, 0.14);
-    border: 1px solid rgba(163, 113, 247, 0.35);
+    color: var(--text-sec);
+    background: rgba(238, 240, 245, 0.06);
+    border: 1px solid var(--border-strong);
   }
   .issue-state-badge.not-planned {
     color: var(--muted);
@@ -2333,8 +2333,8 @@
   }
   .label-chip {
     font-size: 11px;
-    padding: 1px 6px;
-    border-radius: 999px;
+    padding: 2px 6px;
+    border-radius: 4px;
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--muted);

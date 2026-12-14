@@ -52,7 +52,10 @@ describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SP
     ];
     for (const [file, content] of entries) {
       for (const term of bannedTerms) {
-        expect(content, `${file} must not contain inconsistent/banned term "${term}"`).not.toContain(term);
+        expect(
+          content,
+          `${file} must not contain inconsistent/banned term "${term}"`,
+        ).not.toContain(term);
       }
     }
   });

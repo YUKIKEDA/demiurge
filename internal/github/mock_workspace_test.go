@@ -41,10 +41,10 @@ func TestMockWorkspaceClientFullLifecycle(t *testing.T) {
 	if err != nil || itemID == "" {
 		t.Fatalf("add to project failed: itemID=%q err=%v", itemID, err)
 	}
-	if err := mock.UpdateProjectV2ItemStatus(ctx, projects[0].ID, itemID, projects[0].StatusFieldID, "opt_inprog"); err != nil {
+	if err = mock.UpdateProjectV2ItemStatus(ctx, projects[0].ID, itemID, projects[0].StatusFieldID, "opt_inprog"); err != nil {
 		t.Fatalf("update project status failed: %v", err)
 	}
-	if err := mock.DeleteProjectV2Item(ctx, projects[0].ID, itemID); err != nil {
+	if err = mock.DeleteProjectV2Item(ctx, projects[0].ID, itemID); err != nil {
 		t.Fatalf("delete project item failed: %v", err)
 	}
 
@@ -66,7 +66,7 @@ func TestMockWorkspaceClientFullLifecycle(t *testing.T) {
 	if err != nil || msCreated.PlanningMode != "scope_boxed" {
 		t.Fatalf("create milestone failed: %+v err=%v", msCreated, err)
 	}
-	if err := mock.DeleteMilestone(ctx, MockDefaultOwner, MockDefaultRepo, msCreated.Number); err != nil {
+	if err = mock.DeleteMilestone(ctx, MockDefaultOwner, MockDefaultRepo, msCreated.Number); err != nil {
 		t.Fatalf("delete milestone failed: %v", err)
 	}
 

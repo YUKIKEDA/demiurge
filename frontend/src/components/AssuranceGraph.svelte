@@ -470,12 +470,12 @@
   }
 
   function edgeColor(status: NodeHealth, highlighted: boolean): string {
-    if (!highlighted) return '#303b4f';
+    if (!highlighted) return '#283042';
     switch (status) {
       case 'ok':
-        return '#3fb950';
+        return '#4cc38a';
       case 'ng':
-        return '#f85149';
+        return '#e5484d';
       case 'warn':
         return '#f59e0b';
       default:
@@ -1154,7 +1154,7 @@
     border-left-color: var(--muted);
   }
   .g-node.layer-product {
-    background: #162033;
+    background: var(--panel-2);
     border-color: var(--border-strong);
     border-left-color: var(--amber);
   }
@@ -1181,7 +1181,7 @@
     white-space: nowrap;
   }
   .g-node-title {
-    color: #c9d1d9;
+    color: var(--text-sec);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1299,7 +1299,7 @@
     padding-left: 16px;
     font-size: 12px;
     line-height: 1.55;
-    color: #c9d1d9;
+    color: var(--text-sec);
   }
   .insp-spec-links {
     display: flex;
@@ -1339,34 +1339,38 @@
     align-items: center;
     gap: 5px;
     padding: 3px 9px;
-    border-radius: 999px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
-    font-size: 11.5px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    transition:
+      background-color 140ms var(--ease-out),
+      border-color 140ms var(--ease-out),
+      color 140ms var(--ease-out);
   }
   .feature-chip:hover {
     color: var(--text);
     border-color: var(--border-strong);
   }
   .feature-chip.active {
-    background: rgba(88, 166, 255, 0.16);
+    background: rgba(88, 166, 255, 0.14);
     border-color: var(--blue);
     color: var(--text);
   }
   .feature-chip-cnt {
+    font-family: var(--mono);
     font-size: 10px;
     padding: 0 5px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    background: rgba(238, 240, 245, 0.08);
     color: var(--muted);
   }
   .feature-chip.active .feature-chip-cnt {
-    background: rgba(88, 166, 255, 0.25);
+    background: rgba(88, 166, 255, 0.22);
     color: var(--blue);
   }
   .g-node-key {
@@ -1376,12 +1380,12 @@
     display: inline-flex;
     align-items: center;
     padding: 1px 5px;
-    border-radius: 999px;
+    border-radius: 4px;
     font-size: 9px;
     font-weight: 600;
     line-height: 1.25;
-    background: rgba(88, 166, 255, 0.14);
-    border: 1px solid rgba(88, 166, 255, 0.35);
+    background: rgba(88, 166, 255, 0.12);
+    border: 1px solid rgba(88, 166, 255, 0.32);
     color: #93c5fd;
     white-space: nowrap;
     max-width: 110px;

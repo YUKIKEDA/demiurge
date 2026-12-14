@@ -121,12 +121,12 @@
   .meta-pill {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: 6px;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
     background: var(--bg);
     border: 1px solid var(--border);
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text);
     line-height: 1.4;
   }
@@ -145,7 +145,7 @@
   .meta-pill-btn {
     cursor: pointer;
     font-family: inherit;
-    transition: border-color 0.12s ease;
+    transition: border-color 140ms var(--ease-out);
   }
   .meta-pill-btn:hover {
     border-color: var(--accent);

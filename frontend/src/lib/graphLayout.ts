@@ -461,7 +461,10 @@ export function buildAssuranceGraph(
         const k = (sp.spec.component || '').trim().toLowerCase();
         if (k) reqFeatSet.set(k, featureLabel(k));
       }
-      const reqFeatures: FeatureTag[] = Array.from(reqFeatSet.entries()).map(([id, label]) => ({ id, label }));
+      const reqFeatures: FeatureTag[] = Array.from(reqFeatSet.entries()).map(([id, label]) => ({
+        id,
+        label,
+      }));
       addNode({
         id: grp.id,
         layer: 'req',
@@ -509,7 +512,10 @@ export function buildAssuranceGraph(
           if (k) storyFeatMap.set(k, featureLabel(k));
         }
       }
-      const storyFeatures: FeatureTag[] = Array.from(storyFeatMap.entries()).map(([id, label]) => ({ id, label }));
+      const storyFeatures: FeatureTag[] = Array.from(storyFeatMap.entries()).map(([id, label]) => ({
+        id,
+        label,
+      }));
       addNode({
         id: storyId,
         layer: 'story',
@@ -611,7 +617,11 @@ export function collectFeatureLineage(
   const nodeIds = new Set<string>();
   const edgeIds = new Set<string>();
   const seedIds = nodes
-    .filter((n) => (n.layer === 'spec' || n.layer === 'req') && (n.feature === featureId || n.features?.some((f) => f.id === featureId)))
+    .filter(
+      (n) =>
+        (n.layer === 'spec' || n.layer === 'req') &&
+        (n.feature === featureId || n.features?.some((f) => f.id === featureId)),
+    )
     .map((n) => n.id);
   for (const sid of seedIds) {
     const sub = collectLineage(sid, edges);

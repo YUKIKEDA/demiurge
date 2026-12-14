@@ -182,8 +182,8 @@
   .kpi-card {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 13px 15px;
+    border-radius: var(--r-md);
+    padding: 12px 16px;
     min-width: 0;
   }
   .kpi-head {
@@ -191,11 +191,11 @@
     justify-content: space-between;
     align-items: center;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
   }
   .kpi-val {
     font-size: 24px;
-    font-weight: 700;
+    font-weight: 600;
     margin-top: 6px;
     font-variant-numeric: tabular-nums;
   }
@@ -214,22 +214,22 @@
     text-align: left;
     color: var(--text);
     background: var(--bg);
-    border-radius: 8px;
-    padding: 14px;
+    border-radius: var(--r-md);
+    padding: 16px;
     cursor: pointer;
     min-width: 180px;
-    min-height: 118px;
+    min-height: 120px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     gap: 8px;
     border: 1px solid var(--border);
     transition:
-      border-color 0.12s ease,
-      transform 0.12s ease;
+      border-color 140ms var(--ease-out),
+      background-color 140ms var(--ease-out);
   }
   .tile:hover {
-    transform: translateY(-2px);
+    background: var(--panel-2);
     border-color: var(--border-strong);
   }
   .tile-top {

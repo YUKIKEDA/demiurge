@@ -765,7 +765,7 @@
     overflow: hidden;
   }
   .matrix-header {
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     padding-bottom: 8px;
     flex-shrink: 0;
   }
@@ -773,8 +773,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px 12px;
-    margin-bottom: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
     flex-shrink: 0;
     min-width: 0;
   }
@@ -860,11 +860,11 @@
     background: var(--bg-elev);
   }
   tbody tr.clickable:hover td {
-    background: #1c2432;
+    background: var(--panel-hover);
     cursor: pointer;
   }
   tbody tr.clickable:hover .sticky-col {
-    background: #1c2432;
+    background: var(--panel-hover);
   }
   .spec-cell {
     white-space: normal;
@@ -1215,7 +1215,7 @@
     font-family: var(--mono);
     font-size: 11px;
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: 4px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
     color: var(--text);

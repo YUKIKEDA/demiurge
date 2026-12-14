@@ -236,7 +236,7 @@
     <div class="composer-foot">
       <span class="muted hint-xs">Ctrl+K で開閉</span>
       <button type="submit" class="btn small" disabled={sending || !input.trim()}>
-        <Icon name="sparkles" size={13} />
+        <Icon name="send" size={13} />
         送信
       </button>
     </div>
@@ -296,10 +296,10 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
-    border-radius: 999px;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
     font-family: var(--mono);
-    font-size: 10.5px;
+    font-size: 11px;
     cursor: pointer;
     border: 1px solid var(--border);
     background: var(--panel);
@@ -307,6 +307,9 @@
     min-width: 0;
     max-width: 128px;
     overflow: hidden;
+    transition:
+      border-color 140ms var(--ease-out),
+      color 140ms var(--ease-out);
   }
   .provider-pill :global(.pill-ico) {
     flex-shrink: 0;
@@ -394,17 +397,17 @@
   .quick-btn {
     display: flex;
     align-items: flex-start;
-    gap: 7px;
+    gap: 8px;
     text-align: left;
     background: var(--panel);
     border: 1px solid var(--border);
     color: var(--text);
-    border-radius: 7px;
-    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    padding: 8px 12px;
     font-size: 12px;
-    line-height: 1.4;
+    line-height: 1.45;
     cursor: pointer;
-    transition: border-color 0.12s ease;
+    transition: border-color 140ms var(--ease-out);
   }
   .quick-btn:hover {
     border-color: var(--amber);

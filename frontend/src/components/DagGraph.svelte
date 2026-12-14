@@ -34,32 +34,32 @@
     <svg width="100%" height={svgHeight} viewBox="0 0 640 {svgHeight}">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#7d8597" />
         </marker>
       </defs>
 
       {#each parents as p, i}
         {@const py = nodeY(i, parents.length)}
-        <line x1="250" y1={centerY} x2="155" y2={py} stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="200" y={(centerY + py) / 2 - 4} fill="#94a3b8" font-size="10" text-anchor="middle">{p.type}</text>
+        <line x1="250" y1={centerY} x2="155" y2={py} stroke="#7d8597" stroke-width="1.5" marker-end="url(#arrow)" />
+        <text x="200" y={(centerY + py) / 2 - 4} fill="#a6adbb" font-size="10" text-anchor="middle">{p.type}</text>
         <g class="node" role="button" tabindex="0" onclick={() => onSelectKey(p.key)} onkeydown={(e) => e.key === 'Enter' && onSelectKey(p.key)}>
-          <rect x="20" y={py - 16} width="130" height="32" rx="6" fill="#1e293b" stroke="#3b82f6" stroke-width="1.5" />
-          <text x="85" y={py + 4} fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">{p.key}</text>
+          <rect x="20" y={py - 16} width="130" height="32" rx="6" fill="#121620" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="85" y={py + 4} fill="#eef0f5" font-size="12" font-weight="600" text-anchor="middle">{p.key}</text>
         </g>
       {/each}
 
       <g>
-        <rect x="250" y={centerY - 18} width="140" height="36" rx="6" fill="#0b192c" stroke="#e69a00" stroke-width="2" />
-        <text x="320" y={centerY + 4} fill="#e69a00" font-size="13" font-weight="700" text-anchor="middle">{current.key}</text>
+        <rect x="250" y={centerY - 18} width="140" height="36" rx="6" fill="#181d2a" stroke="#f59e0b" stroke-width="2" />
+        <text x="320" y={centerY + 4} fill="#f59e0b" font-size="13" font-weight="700" text-anchor="middle">{current.key}</text>
       </g>
 
       {#each children as c, i}
         {@const cy = nodeY(i, children.length)}
-        <line x1="490" y1={cy} x2="395" y2={centerY} stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="442" y={(centerY + cy) / 2 - 4} fill="#94a3b8" font-size="10" text-anchor="middle">{c.type}</text>
+        <line x1="490" y1={cy} x2="395" y2={centerY} stroke="#7d8597" stroke-width="1.5" marker-end="url(#arrow)" />
+        <text x="442" y={(centerY + cy) / 2 - 4} fill="#a6adbb" font-size="10" text-anchor="middle">{c.type}</text>
         <g class="node" role="button" tabindex="0" onclick={() => onSelectKey(c.key)} onkeydown={(e) => e.key === 'Enter' && onSelectKey(c.key)}>
-          <rect x="490" y={cy - 16} width="130" height="32" rx="6" fill="#1e293b" stroke="#22c55e" stroke-width="1.5" />
-          <text x="555" y={cy + 4} fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">{c.key}</text>
+          <rect x="490" y={cy - 16} width="130" height="32" rx="6" fill="#121620" stroke="#4cc38a" stroke-width="1.5" />
+          <text x="555" y={cy + 4} fill="#eef0f5" font-size="12" font-weight="600" text-anchor="middle">{c.key}</text>
         </g>
       {/each}
     </svg>
@@ -80,6 +80,13 @@
     font-weight: 600;
     margin-bottom: 4px;
   }
-  .node { cursor: pointer; }
-  .node:hover rect { filter: brightness(1.2); }
+  .node {
+    cursor: pointer;
+  }
+  .node rect {
+    transition: fill 140ms var(--ease-out);
+  }
+  .node:hover rect {
+    fill: #181d2a;
+  }
 </style>
