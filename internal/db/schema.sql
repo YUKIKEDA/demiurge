@@ -180,3 +180,34 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- プロダクト戦略テーマ & 成功指標 KPI (Issue #46)
+CREATE TABLE IF NOT EXISTS strategy_themes (
+    id             TEXT PRIMARY KEY,
+    key            TEXT NOT NULL UNIQUE,
+    title          TEXT NOT NULL,
+    objective      TEXT NOT NULL DEFAULT '',
+    target_persona TEXT NOT NULL,
+    kpi_name       TEXT NOT NULL,
+    kpi_target     TEXT NOT NULL,
+    kpi_current    TEXT NOT NULL DEFAULT '',
+    kpi_unit       TEXT NOT NULL DEFAULT '',
+    priority_score INTEGER NOT NULL DEFAULT 50 CHECK (priority_score >= 1 AND priority_score <= 100),
+    timeframe      TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'achieved', 'paused', 'archived')),
+    created_by     TEXT NOT NULL DEFAULT 'system',
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_strategy_themes_status_prio ON strategy_themes(status, priority_score DESC, key);
+
+CREATE TABLE IF NOT EXISTS strategy_story_links (
+    strategy_id TEXT NOT NULL REFERENCES strategy_themes(id) ON DELETE CASCADE,
+    story_id    TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    created_by  TEXT NOT NULL DEFAULT 'system',
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (strategy_id, story_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_strategy_story_links_story ON strategy_story_links(story_id);

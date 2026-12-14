@@ -74,7 +74,13 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+		if d.IsDir() {
+			if strings.EqualFold(d.Name(), "strategy") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
 			return nil
 		}
 		// product.md / glossary.md はメタ定義ファイルのため通常アイテム取り込みから除外する

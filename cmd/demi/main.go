@@ -122,6 +122,11 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 			} else {
 				specsLoaded = true
 				log.Printf("[bootstrap] auto-synced %s (newly created: %d)", cfg.SpecsDir, n)
+				if sn, sErr := verify.SyncStrategyFromDir(ctx, store, cfg.SpecsDir); sErr != nil {
+					log.Printf("[bootstrap] strategy sync warning: %v", sErr)
+				} else if sn > 0 {
+					log.Printf("[bootstrap] synced %d strategy theme(s) from %s/strategy", sn, cfg.SpecsDir)
+				}
 			}
 		}
 	}
