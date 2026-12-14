@@ -15,6 +15,7 @@ import (
 	"demiurge/internal/db"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
+	"demiurge/internal/mcp"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -105,6 +106,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ai/config", s.handleUpdateAIConfig)
 	mux.HandleFunc("POST /api/ai/test", s.handleTestAI)
 	mux.HandleFunc("POST /api/ai/chat", s.handleAIChat)
+	mux.HandleFunc("POST /api/mcp", s.handleMCP)
 	mux.HandleFunc("GET /api/ai/session", s.handleGetAISession)
 	mux.HandleFunc("POST /api/ai/session/connect", s.handleConnectAISession)
 	mux.HandleFunc("POST /api/ai/session/disconnect", s.handleDisconnectAISession)
@@ -843,4 +845,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// @relation(SPEC-008)
+func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	mcpSrv := mcp.NewServer(s.Store, s.Assurance, s.SpecsDir, s.RepoRoot)
+	mcpSrv.ServeHTTP(w, r)
 }

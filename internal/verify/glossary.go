@@ -217,3 +217,91 @@ func CheckGlossaryCompliance(repoRoot, specsDir string) ([]GlossaryViolation, er
 	})
 	return violations, nil
 }
+
+// GlossaryTextIssue describes a forbidden or deprecated term found in arbitrary input text.
+type GlossaryTextIssue struct {
+	Line       int    `json:"line"`
+	Term       string `json:"term"`
+	Preferred  string `json:"preferred,omitempty"`
+	Category   string `json:"category,omitempty"`
+	Suggestion string `json:"suggestion"`
+}
+
+// GlossaryTextCheckResult is the structured output of CheckGlossaryText.
+type GlossaryTextCheckResult struct {
+	Valid          bool                `json:"valid"`
+	GlossarySource string              `json:"glossary_source"`
+	IssueCount     int                 `json:"issue_count"`
+	Issues         []GlossaryTextIssue `json:"issues"`
+}
+
+// @relation(SPEC-011)
+// CheckGlossaryText inspects arbitrary text against specs/glossary.md forbidden and deprecated terms.
+func CheckGlossaryText(specsDir, text string) (GlossaryTextCheckResult, error) {
+	glossary, err := LoadGlossary(specsDir)
+	if err != nil {
+		return GlossaryTextCheckResult{}, err
+	}
+
+	type termRule struct {
+		term      string
+		preferred string
+		category  string
+	}
+	seen := make(map[string]struct{})
+	rules := make([]termRule, 0, len(glossary.ForbiddenUITerms))
+	for _, t := range glossary.Terms {
+		for _, dep := range t.Deprecated {
+			trimmed := strings.TrimSpace(dep)
+			if trimmed == "" {
+				continue
+			}
+			if _, ok := seen[trimmed]; !ok {
+				seen[trimmed] = struct{}{}
+				rules = append(rules, termRule{
+					term:      trimmed,
+					preferred: t.Preferred,
+					category:  t.Category,
+				})
+			}
+		}
+	}
+	for _, f := range glossary.ForbiddenUITerms {
+		trimmed := strings.TrimSpace(f)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			rules = append(rules, termRule{term: trimmed})
+		}
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].term < rules[j].term })
+
+	issues := make([]GlossaryTextIssue, 0)
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for idx, line := range lines {
+		for _, rule := range rules {
+			if strings.Contains(line, rule.term) {
+				suggestion := fmt.Sprintf("禁止・非推奨表記 %q を仕様辞書に沿った統一表現へ置換してください", rule.term)
+				if rule.preferred != "" {
+					suggestion = fmt.Sprintf("%q の代わりに正規表記 %q を使用してください", rule.term, rule.preferred)
+				}
+				issues = append(issues, GlossaryTextIssue{
+					Line:       idx + 1,
+					Term:       rule.term,
+					Preferred:  rule.preferred,
+					Category:   rule.category,
+					Suggestion: suggestion,
+				})
+			}
+		}
+	}
+
+	return GlossaryTextCheckResult{
+		Valid:          len(issues) == 0,
+		GlossarySource: glossary.SourceFile,
+		IssueCount:     len(issues),
+		Issues:         issues,
+	}, nil
+}

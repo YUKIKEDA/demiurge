@@ -172,6 +172,21 @@ func Open(path string) (*Store, error) {
 	return &Store{DB: conn}, nil
 }
 
+// OpenReadOnly は既存のSQLiteファイルを読み取り専用（query_only=ON）で開き、意図しない書き込みを防止する
+func OpenReadOnly(path string) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(5000)", path)
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(1)
+	if pingErr := conn.Ping(); pingErr != nil {
+		_ = conn.Close()
+		return nil, pingErr
+	}
+	return &Store{DB: conn}, nil
+}
+
 func (s *Store) Close() error {
 	return s.DB.Close()
 }
