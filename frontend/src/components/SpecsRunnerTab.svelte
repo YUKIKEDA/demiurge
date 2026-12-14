@@ -584,6 +584,8 @@
                 type="button"
                 class="btn secondary small"
                 data-testid="spec-create-issue-btn"
+                disabled={!canManage}
+                title={canManage ? 'この項目から GitHub Issue を起票します' : 'Issue の起票には管理者ログインが必要です'}
                 onclick={() => selectedItem && onCreateIssue(selectedItem.key)}
               >
                 <Icon name="git-branch" size={13} />

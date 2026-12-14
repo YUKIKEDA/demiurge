@@ -81,6 +81,11 @@
   let prefillIssueSpecKey = $state('');
 
   function openIssueCreatorForSpec(key: string) {
+    if (!adminStatus?.can_manage) {
+      openSettingsModal('github', true);
+      notify('Issue の起票には管理者ログインが必要です');
+      return;
+    }
     prefillIssueSpecKey = key;
     navigate({ tab: 'tasks', item: '', component: '' });
   }

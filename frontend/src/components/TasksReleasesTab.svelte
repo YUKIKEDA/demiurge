@@ -169,7 +169,9 @@
 
   $effect(() => {
     if (prefillSpecKey && overview?.configured) {
-      openCreateIssueModal(prefillSpecKey);
+      if (canManage) {
+        openCreateIssueModal(prefillSpecKey);
+      }
       onConsumedPrefill?.();
     }
   });

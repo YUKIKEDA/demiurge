@@ -1030,6 +1030,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('spec-create-issue-btn')).toBeDisabled();
     await expect(page.getByTestId('spec-delete-btn')).toBeDisabled();
     await expect(page.getByTestId('runner-start-local-btn')).toBeDisabled();
     await expect(page.getByTestId('runner-start-github-btn')).toBeDisabled();
@@ -1044,6 +1045,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dlg.getByTestId('admin-mode-badge')).toBeVisible();
     await dlg.getByTestId('modal-close-btn').click();
 
+    await expect(page.getByTestId('spec-create-issue-btn')).toBeEnabled();
     await expect(page.getByTestId('spec-delete-btn')).toBeEnabled();
     await expect(page.getByTestId('runner-start-local-btn')).toBeEnabled();
     await expect(page.getByTestId('runner-start-github-btn')).toBeEnabled();
