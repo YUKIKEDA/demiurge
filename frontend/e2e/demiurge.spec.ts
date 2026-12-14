@@ -886,7 +886,21 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('issue-card').first()).toContainText('#42');
     await expect(page.getByTestId('issue-card').first()).toContainText('運用・設定基盤');
 
-    // 新規 Issue モーダルが開くこと
+    // 非管理者状態では閲覧専用バナーが表示され、新規 Issue ボタンが無効化されていること
+    await expect(page.getByTestId('tasks-admin-readonly-banner')).toBeVisible();
+    await expect(page.getByTestId('new-issue-btn')).toBeDisabled();
+
+    // 管理者ログイン後は新規 Issue モーダルが開けること
+    await page.getByTestId('tasks-admin-login-btn').click();
+    const adminDlg = page.getByRole('dialog');
+    await expect(adminDlg).toBeVisible();
+    await adminDlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await adminDlg.getByRole('button', { name: '管理者として認証' }).click();
+    await expect(adminDlg.getByTestId('admin-mode-badge')).toBeVisible();
+    await adminDlg.getByTestId('modal-close-btn').click();
+    await expect(page.getByTestId('tasks-admin-readonly-banner')).toHaveCount(0);
+
+    await expect(page.getByTestId('new-issue-btn')).toBeEnabled();
     await page.getByTestId('new-issue-btn').click();
     await expect(page.getByRole('dialog', { name: '新規 Issue 作成' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -912,8 +926,18 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
 
-    // 1. 未連携カードからワンクリックで GitHub モックモードを有効化
+    // 1. 非管理者状態ではモック有効化ボタンが無効化されており、管理者ログイン誘導から認証して有効化できること
     await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
+    await expect(page.getByTestId('enable-github-mock-btn')).toBeDisabled();
+    await page.getByTestId('tasks-unconf-admin-login-btn').click();
+    const mockAdminDlg = page.getByRole('dialog');
+    await expect(mockAdminDlg).toBeVisible();
+    await mockAdminDlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await mockAdminDlg.getByRole('button', { name: '管理者として認証' }).click();
+    await expect(mockAdminDlg.getByTestId('admin-mode-badge')).toBeVisible();
+    await mockAdminDlg.getByTestId('modal-close-btn').click();
+
+    await expect(page.getByTestId('enable-github-mock-btn')).toBeEnabled();
     await page.getByTestId('enable-github-mock-btn').click();
     await expect(page.getByTestId('github-mock-banner')).toBeVisible();
     await expect(page.getByTestId('issue-card').first()).toBeVisible();
@@ -979,5 +1003,52 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('tasks-unconfigured-card')).toBeVisible();
 
     expect(errors).toEqual([]);
+  });
+
+  test('enforces admin RBAC on destructive/server-mutating APIs and gates UI buttons for non-admins (SPEC-019)', async ({
+    page,
+    request,
+  }) => {
+    const protectedEndpoints: Array<{ method: 'POST' | 'DELETE'; url: string; data?: Record<string, unknown> }> = [
+      { method: 'POST', url: '/api/runner/start', data: { spec_key: 'SPEC-001', mode: 'github' } },
+      { method: 'POST', url: '/api/github/mock', data: { enabled: true } },
+      { method: 'POST', url: '/api/demo/seed', data: {} },
+      { method: 'DELETE', url: '/api/items/SPEC-001' },
+      { method: 'POST', url: '/api/github/releases', data: { tag_name: 'v0.0.1-rbac' } },
+      { method: 'DELETE', url: '/api/github/milestones/1' },
+    ];
+
+    for (const ep of protectedEndpoints) {
+      const res =
+        ep.method === 'POST'
+          ? await request.post(ep.url, { data: ep.data })
+          : await request.delete(ep.url);
+      expect(res.status(), `${ep.method} ${ep.url} should require admin`).toBe(403);
+      const body = (await res.json()) as { code?: string };
+      expect(body.code).toBe('admin_required');
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('spec-create-issue-btn')).toBeDisabled();
+    await expect(page.getByTestId('spec-delete-btn')).toBeDisabled();
+    await expect(page.getByTestId('runner-start-local-btn')).toBeDisabled();
+    await expect(page.getByTestId('runner-start-github-btn')).toBeDisabled();
+    await expect(page.getByTestId('specs-admin-login-btn')).toBeVisible();
+
+    // 管理者ログイン後に削除・ランナーボタンが有効化されること
+    await page.getByTestId('specs-admin-login-btn').click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+    await dlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await dlg.getByRole('button', { name: '管理者として認証' }).click();
+    await expect(dlg.getByTestId('admin-mode-badge')).toBeVisible();
+    await dlg.getByTestId('modal-close-btn').click();
+
+    await expect(page.getByTestId('spec-create-issue-btn')).toBeEnabled();
+    await expect(page.getByTestId('spec-delete-btn')).toBeEnabled();
+    await expect(page.getByTestId('runner-start-local-btn')).toBeEnabled();
+    await expect(page.getByTestId('runner-start-github-btn')).toBeEnabled();
+    await expect(page.getByTestId('specs-admin-login-btn')).toHaveCount(0);
   });
 });

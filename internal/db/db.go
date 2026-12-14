@@ -1000,3 +1000,28 @@ func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
 	}
 	return j, err
 }
+
+// @relation(SPEC-018)
+// GetAppSetting retrieves a JSON-encoded persistent setting by key, returning ErrNotFound if absent.
+func (s *Store) GetAppSetting(ctx context.Context, key string) (string, error) {
+	var valueJSON string
+	err := s.DB.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return valueJSON, err
+}
+
+// @relation(SPEC-018)
+// SetAppSetting upserts a JSON-encoded persistent setting by key.
+func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO app_settings (key, value_json, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET
+			value_json = excluded.value_json,
+			updated_at = CURRENT_TIMESTAMP`,
+		key, valueJSON,
+	)
+	return err
+}

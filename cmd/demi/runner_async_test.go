@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"demiurge/internal/ai"
 	"demiurge/internal/db"
 	"demiurge/internal/runner"
 )
@@ -91,6 +92,7 @@ func TestHandleStartRunner_Returns202AndCompletesAfterHTTPDisconnect(t *testing.
 	agent := &slowAsyncAgent{started: make(chan struct{}), unblock: make(chan struct{})}
 	implRunner := runner.NewHybridRunner(store, nil)
 	implRunner.Agent = agent
+	implRunner.AgentProvider = func() (ai.AgentExecutor, func()) { return agent, func() {} }
 	implRunner.LocalAgentCmd = ""
 	implRunner.LocalTestCmd = ""
 	implRunner.JobTimeout = 30 * time.Second
@@ -99,6 +101,7 @@ func TestHandleStartRunner_Returns202AndCompletesAfterHTTPDisconnect(t *testing.
 		Store:   store,
 		Runner:  implRunner,
 		BaseCtx: baseCtx,
+		Admin:   NewAdminAuth("async-admin-secret", ""),
 	}
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
@@ -108,6 +111,7 @@ func TestHandleStartRunner_Returns202AndCompletesAfterHTTPDisconnect(t *testing.
 	body := `{"spec_key":"` + spec.Key + `","mode":"local","repo_id":` + jsonNumber(repo.ID) + `}`
 	req := httptest.NewRequest(http.MethodPost, "/api/runner/start", strings.NewReader(body)).WithContext(reqCtx)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Demi-Admin-Token", "async-admin-secret")
 	rec := httptest.NewRecorder()
 
 	startAt := time.Now()
