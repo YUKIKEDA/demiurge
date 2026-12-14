@@ -6,6 +6,7 @@
   // @relation(SPEC-018)
   import { onMount } from 'svelte';
   import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
+  import { confirmDiscardIfDirty } from './lib/editGuard';
   import { featureLabel } from './lib/features';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
@@ -79,10 +80,11 @@
   let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
   let prefillIssueSpecKey = $state('');
+  let hasUnsavedSpecEdit = $state(false);
 
   function openIssueCreatorForSpec(key: string) {
+    if (!navigate({ tab: 'tasks', item: '', component: '' })) return;
     prefillIssueSpecKey = key;
-    navigate({ tab: 'tasks', item: '', component: '' });
   }
 
   function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
@@ -114,14 +116,20 @@
     });
   }
 
-  function navigate(next: Partial<RouteState>, replace = false) {
+  function navigate(next: Partial<RouteState>, replace = false, skipDirtyCheck = false): boolean {
     const target = normalizeRoute({
       tab: next.tab ?? activeTab,
       item: next.item ?? '',
       component: next.component ?? '',
     });
     if (!replace && routesEqual(currentRoute(), target)) {
-      return;
+      return true;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) {
+      return false;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit) {
+      hasUnsavedSpecEdit = false;
     }
     applyRoute(target);
     const search = buildSearchFromRoute(target);
@@ -135,15 +143,20 @@
       const entry: HistoryEntryState = { ...target, historyIndex };
       window.history.pushState(entry, '', nextUrl);
     }
+    return true;
   }
 
   function goBack() {
     if (historyIndex <= 0) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.back();
   }
 
   function goForward() {
     if (historyIndex >= historyMaxIndex) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.forward();
   }
 
@@ -163,9 +176,31 @@
     const nextUrl = `${window.location.pathname}${buildSearchFromRoute(initialRoute)}${window.location.hash}`;
     window.history.replaceState(entry, '', nextUrl);
 
+    let ignoreNextPopState = false;
     const onPopState = (e: PopStateEvent) => {
+      if (ignoreNextPopState) {
+        ignoreNextPopState = false;
+        return;
+      }
       const state = e.state as Partial<HistoryEntryState> | null;
       const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
+      if (hasUnsavedSpecEdit && !routesEqual(currentRoute(), restored)) {
+        if (!confirmDiscardIfDirty(true)) {
+          const targetIdx = typeof state?.historyIndex === 'number' ? state.historyIndex : 0;
+          const delta = historyIndex - targetIdx;
+          if (delta !== 0) {
+            ignoreNextPopState = true;
+            window.history.go(delta);
+          } else {
+            const cur = currentRoute();
+            const curEntry: HistoryEntryState = { ...cur, historyIndex };
+            const curUrl = `${window.location.pathname}${buildSearchFromRoute(cur)}${window.location.hash}`;
+            window.history.pushState(curEntry, '', curUrl);
+          }
+          return;
+        }
+        hasUnsavedSpecEdit = false;
+      }
       applyRoute(restored);
       if (typeof state?.historyIndex === 'number') {
         historyIndex = state.historyIndex;
@@ -314,7 +349,7 @@
   }
 
   function handleSelectSpecItem(key: string) {
-    navigate({ tab: 'specs', item: key, component: selectedComponent });
+    navigate({ tab: 'specs', item: key, component: selectedComponent }, false, true);
   }
 
   function handleSelectComponent(comp: string) {
@@ -585,6 +620,7 @@
         onSelectItem={handleSelectSpecItem}
         onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
         onCreateIssue={openIssueCreatorForSpec}
+        onDirtyChange={(dirty) => (hasUnsavedSpecEdit = dirty)}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
       />

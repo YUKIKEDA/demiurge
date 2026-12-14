@@ -10,6 +10,7 @@
     type ItemDetailResponse,
     type ItemLink,
   } from '../lib/api';
+  import { confirmDiscardIfDirty, handleBeforeUnloadGuard, isItemEditDirty } from '../lib/editGuard';
   import { renderMarkdown } from '../lib/markdown';
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
@@ -26,11 +27,21 @@
     onSelectItem?: (key: string) => void;
     onCreateNew?: () => void;
     onCreateIssue?: (key: string) => void;
+    onDirtyChange?: (dirty: boolean) => void;
     onNotify: (msg: string) => void;
     onOpenLog: (title: string, log: string) => void;
   }
 
-  let { initialComponent = '', initialKey = '', onSelectItem, onCreateNew, onCreateIssue, onNotify, onOpenLog }: Props = $props();
+  let {
+    initialComponent = '',
+    initialKey = '',
+    onSelectItem,
+    onCreateNew,
+    onCreateIssue,
+    onDirtyChange,
+    onNotify,
+    onOpenLog,
+  }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
 
@@ -104,20 +115,61 @@
 
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
+  let lastLoadedKey = '';
+  let initialized = false;
+
+  // @relation(SPEC-012) Unsaved edit dirty-state tracking and beforeunload guard
+  let isDirty = $derived(
+    isItemEditDirty(editMode, selectedItem, {
+      title: editTitle,
+      body_md: editBody,
+      status: editStatus,
+      component: editComponent,
+    }),
+  );
+
+  function onDirtyBeforeUnload(e: BeforeUnloadEvent) {
+    handleBeforeUnloadGuard(true, e);
+  }
 
   $effect(() => {
-    filterComponent = initialComponent;
-    loadItems();
-    loadJobs();
-    loadTree();
-    if (initialKey) {
-      selectItem(initialKey, false);
+    const dirty = isDirty;
+    onDirtyChange?.(dirty);
+    if (!dirty) {
+      return () => {
+        onDirtyChange?.(false);
+      };
+    }
+    window.addEventListener('beforeunload', onDirtyBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onDirtyBeforeUnload);
+      onDirtyChange?.(false);
+    };
+  });
+
+  $effect(() => {
+    const comp = initialComponent;
+    const key = initialKey;
+    filterComponent = comp;
+    if (!initialized) {
+      initialized = true;
+      loadItems();
+      loadJobs();
+      loadTree();
     } else {
+      loadItems();
+    }
+    if (key && key !== lastLoadedKey) {
+      lastLoadedKey = key;
+      selectItem(key, false, true);
+    } else if (!key && lastLoadedKey) {
+      lastLoadedKey = '';
       selectedItem = null;
       selectedLinks = [];
       selectedEARS = null;
       selectedImpls = [];
       selectedTests = [];
+      editMode = false;
     }
     return () => {
       clearTimeout(editLintTimer);
@@ -171,7 +223,14 @@
     }
   }
 
-  async function selectItem(key: string, pushHistory = true) {
+  async function selectItem(key: string, pushHistory = true, force = false) {
+    if (!force && selectedItem?.key === key && editMode) {
+      return;
+    }
+    if (!force && selectedItem?.key !== key && !confirmDiscardIfDirty(isDirty)) {
+      return;
+    }
+    lastLoadedKey = key;
     if (pushHistory) {
       onSelectItem?.(key);
     }
@@ -234,7 +293,7 @@
         }),
       });
       onNotify(`${updated.key} を更新しました`);
-      await selectItem(updated.key, false);
+      await selectItem(updated.key, false, true);
       loadItems();
       loadTree();
     } catch (e) {
@@ -247,8 +306,10 @@
     try {
       await apiFetch(`/api/items/${encodeURIComponent(selectedItem.key)}`, { method: 'DELETE' });
       onNotify(`${selectedItem.key} を削除しました`);
+      lastLoadedKey = '';
       selectedItem = null;
       selectedEARS = null;
+      editMode = false;
       loadItems();
       loadTree();
     } catch (e) {
@@ -559,6 +620,9 @@
             <Icon name={typeIcon(selectedItem.item_type)} size={17} class="ico-muted" />
             <span class="item-key">{selectedItem.key}</span>
             <span>{selectedItem.title}</span>
+            {#if isDirty}
+              <span class="badge warn" data-testid="unsaved-badge">未保存</span>
+            {/if}
           </h3>
           <div class="row-actions" style="margin-top:0;">
             {#if editMode && selectedItem.item_type === 'spec'}

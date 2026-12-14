@@ -980,4 +980,71 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('13. 仕様編集中の未保存変更破棄ガード（別アイテム選択・タブ切替・beforeunload・保存後遷移）', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.detail-title')).toContainText('SPEC-001');
+
+    // 編集モードに入る（未変更なので未保存バッジは出ない）
+    await page.getByRole('button', { name: '編集' }).click();
+    const titleInput = page.getByLabel('タイトル');
+    await expect(titleInput).toBeVisible();
+    const originalTitle = await titleInput.inputValue();
+    await expect(page.getByTestId('unsaved-badge')).toHaveCount(0);
+
+    // タイトルを変更すると未保存バッジが表示される
+    const editedTitle = `${originalTitle} (未保存テスト)`;
+    await titleInput.fill(editedTitle);
+    await expect(page.getByTestId('unsaved-badge')).toBeVisible();
+
+    // beforeunload イベントが preventDefault() されること
+    const beforeUnloadPrevented = await page.evaluate(() => {
+      const ev = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    });
+    expect(beforeUnloadPrevented).toBe(true);
+
+    // 別アイテム (SPEC-002) をクリックし、確認ダイアログをキャンセルすると編集状態と内容が維持される
+    const dialogMessages: string[] = [];
+    page.once('dialog', async (dialog) => {
+      dialogMessages.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await page.getByRole('button', { name: 'フラット' }).click();
+    await page.locator('.item-row', { hasText: 'SPEC-002' }).first().click();
+    expect(dialogMessages).toEqual(['未保存の変更があります。破棄して移動しますか？']);
+    await expect(page.locator('.detail-title')).toContainText('SPEC-001');
+    await expect(titleInput).toHaveValue(editedTitle);
+
+    // 別タブ（関連マトリクス）をクリックし、キャンセルすると仕様タブと編集内容が維持される
+    page.once('dialog', async (dialog) => {
+      dialogMessages.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
+    expect(dialogMessages.length).toBe(2);
+    await expect(page.locator('.detail-title')).toContainText('SPEC-001');
+    await expect(titleInput).toHaveValue(editedTitle);
+
+    // 元の値に戻すと isDirty が false になり、確認ダイアログなしで別アイテムへ移動できる
+    await titleInput.fill(originalTitle);
+    await expect(page.getByTestId('unsaved-badge')).toHaveCount(0);
+
+    let unexpectedDialog = false;
+    page.on('dialog', async (dialog) => {
+      unexpectedDialog = true;
+      await dialog.dismiss();
+    });
+    await page.locator('.item-row', { hasText: 'SPEC-002' }).first().click();
+    await expect(page.locator('.detail-title')).toContainText('SPEC-002');
+    expect(unexpectedDialog).toBe(false);
+
+    expect(errors).toEqual([]);
+  });
 });
