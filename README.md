@@ -13,7 +13,7 @@
 - **GitHub 連携＆オフラインモック（SPEC-016 / SPEC-021 / SPEC-022）**:
   - アウトバウンド通信限定の ETag Polling・`pending` CI 再検証・手動同期
   - GitHub Issues / Projects v2（カンバンボード）・Milestones リリース計画・品質準備率・Draft Release 生成に対応
-  - トークンなしで全連携フローを検証できる **GitHub モックモード**（`-github-mock` または UI 1 クリック切替）を搭載
+  - トークンなしで全連携フローを検証できる **GitHub モックモード**（`-github-mock` または管理者ログイン後の UI 1 クリック切替）を搭載
 - **3 段階整合性検証（SPEC-006 / SPEC-010）**:
   1. **① 構造検証**: 厳格 EARS 受け入れ条件リンター＋コード内 `@relation(SPEC-xxx)` 実装証跡抽出
   2. **② テスト検証**: ローカル `go test -json` 実測保証および GitHub CI Check Runs / Statuses
@@ -51,7 +51,7 @@ go build -o demi.exe ./cmd/demi
 
 ### オフライン評価（GitHub モックモード）
 
-GitHub トークンを用意せずに Issues・Projects v2 カンバン・Milestones・Draft Release・PR/AI 照合マトリクスを一通り評価したい場合は、`-github-mock`（または環境変数 `DEMI_GITHUB_MOCK=true`）を付けて起動するか、**タスク・リリース** タブの「GitHub モックモードで試す」ボタンから 1 クリックで切り替えられます。
+GitHub トークンを用意せずに Issues・Projects v2 カンバン・Milestones・Draft Release・PR/AI 照合マトリクスを一通り評価したい場合は、`-github-mock`（または環境変数 `DEMI_GITHUB_MOCK=true`）を付けて起動するか、**タスク・リリース** タブの「GitHub モックモードで試す」ボタン（管理者ログイン後）から 1 クリックで切り替えられます。
 
 ```powershell
 .\demi.exe -github-mock
