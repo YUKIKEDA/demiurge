@@ -5,7 +5,9 @@
   // @relation(SPEC-017)
   // @relation(SPEC-018)
   import { onMount } from 'svelte';
-  import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
+  import { apiFetch, type AdminStatus, type AssuranceReport, type HealthInfo } from './lib/api';
+  import { isAiChatShortcut, isCommandPaletteShortcut, type PaletteActionId } from './lib/commandPalette';
+  import { formatDurationMS } from './lib/ears';
   import { confirmDiscardIfDirty } from './lib/editGuard';
   import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
@@ -34,6 +36,7 @@
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
   import GitHubSetupModal from './components/GitHubSetupModal.svelte';
   import AiChatPanel from './components/AiChatPanel.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -80,6 +83,7 @@
   let focusAdminLogin = $state(false);
   let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
+  let showCommandPalette = $state(false);
   let prefillIssueSpecKey = $state('');
   let hasUnsavedSpecEdit = $state(false);
 
@@ -167,7 +171,12 @@
   }
 
   function onGlobalKeyDown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if (isCommandPaletteShortcut(e)) {
+      e.preventDefault();
+      showCommandPalette = !showCommandPalette;
+      return;
+    }
+    if (isAiChatShortcut(e)) {
       e.preventDefault();
       showAiChat = !showAiChat;
     }
@@ -356,6 +365,28 @@
 
   function handleSelectComponent(comp: string) {
     navigate({ tab: 'specs', item: '', component: comp });
+  }
+
+  async function runPaletteAction(action: PaletteActionId) {
+    if (action === 'create-spec') {
+      navigate({ tab: 'intake', item: '', component: '' });
+    } else if (action === 'open-settings') {
+      openSettingsModal('github');
+    } else if (action === 'toggle-ai-chat') {
+      showAiChat = !showAiChat;
+    } else if (action === 'run-live-verify') {
+      notify('ライブテスト検証を実行しています...', 'info');
+      try {
+        const rep = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
+        const s = rep.summary;
+        notify(
+          `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
+        );
+      } catch (e) {
+        notify('テスト再実行エラー: ' + (e as Error).message, 'error');
+      }
+    }
   }
 </script>
 
@@ -599,15 +630,26 @@
     <div class="history-right">
       <button
         type="button"
+        class="btn ghost small cp-trigger-btn"
+        onclick={() => (showCommandPalette = true)}
+        data-testid="command-palette-btn"
+        title="クイック検索・コマンドパレットを開く (Ctrl+K)"
+      >
+        <Icon name="search" size={13} class="ico-muted" />
+        <span>検索</span>
+        <kbd class="kbd-hint">Ctrl+K</kbd>
+      </button>
+      <button
+        type="button"
         class="btn {showAiChat ? 'secondary ai-btn-active' : 'ghost'} small ai-toggle-btn"
         onclick={() => (showAiChat = !showAiChat)}
         aria-pressed={showAiChat}
         data-testid="ai-chat-toggle-btn"
-        title="{GLOSSARY.aiChat.help} (Ctrl+K)"
+        title="{GLOSSARY.aiChat.help} (Ctrl+Shift+L)"
       >
         <Icon name="sparkles" size={13} class="ico-warn" />
         <span>{GLOSSARY.aiChat.label}</span>
-        <kbd class="kbd-hint">Ctrl+K</kbd>
+        <kbd class="kbd-hint">Ctrl+Shift+L</kbd>
       </button>
     </div>
   </div>
@@ -701,6 +743,15 @@
     onNotify={notify}
     onRefreshHealth={loadHealth}
     onSyncNow={syncGithub}
+  />
+{/if}
+
+{#if showCommandPalette}
+  <CommandPalette
+    onClose={() => (showCommandPalette = false)}
+    onSelectItem={openSpecFromAssurance}
+    onSelectTab={(tab) => navigate({ tab, item: '', component: '' })}
+    onRunAction={runPaletteAction}
   />
 {/if}
 

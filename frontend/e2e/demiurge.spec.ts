@@ -1214,4 +1214,53 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('16. Ctrl+K グローバル検索・コマンドパレットと Ctrl+Shift+L AI チャットショートカット分離', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/API: ok/)).toBeVisible();
+
+    // 1. Ctrl+K でコマンドパレットが開き、日本語キーワードで FTS5 検索 → Enter で該当仕様へ遷移できること
+    await page.keyboard.press('Control+k');
+    const palette = page.getByTestId('command-palette');
+    await expect(palette).toBeVisible();
+    const input = page.getByTestId('command-palette-input');
+    await expect(input).toBeFocused();
+
+    await input.fill('記号込み検索');
+    const specOpt = palette.getByTestId('cp-option-item-SPEC-001');
+    await expect(specOpt).toBeVisible();
+    await page.keyboard.press('Enter');
+
+    await expect(palette).toHaveCount(0);
+    await expect(page.locator('.detail-title')).toContainText('SPEC-001');
+
+    // 2. キーボード操作 (ArrowDown / ArrowUp / Tab / Escape) で1項目ずつ選択し閉じられること
+    await page.keyboard.press('Control+k');
+    await expect(palette).toBeVisible();
+    const firstOpt = palette.locator('[role="option"]').nth(0);
+    const secondOpt = palette.locator('[role="option"]').nth(1);
+    await expect(firstOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(secondOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowUp');
+    await expect(secondOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // 3. Ctrl+Shift+L で AI チャットパネルを開閉できること
+    await expect(page.locator('aside.ai-dock')).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+L');
+    await expect(page.locator('aside.ai-dock')).toBeVisible();
+    await page.keyboard.press('Control+Shift+L');
+    await expect(page.locator('aside.ai-dock')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });

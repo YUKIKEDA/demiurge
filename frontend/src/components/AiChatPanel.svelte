@@ -235,7 +235,7 @@
       disabled={sending}
     ></textarea>
     <div class="composer-foot">
-      <span class="muted hint-xs">Ctrl+K で開閉</span>
+      <span class="muted hint-xs">Ctrl+Shift+L で開閉</span>
       <button type="submit" class="btn small" disabled={sending || !input.trim()}>
         <Icon name="send" size={13} />
         送信
