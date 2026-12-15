@@ -5,6 +5,9 @@
   import {
     apiFetch,
     type GitHubMilestone,
+    type ReleaseDeferredItem,
+    type ReleaseStrategy,
+    type StrategyCoverageDiagnostics,
     type GitHubProjectV2,
     type GitHubWorkspaceIssue,
     type GitHubWorkspaceOverview,
@@ -88,6 +91,18 @@
   let msDesc = $state('');
   let msDueOn = $state('');
   let savingMilestone = $state(false);
+  let releaseStrategies = $state<Record<number, ReleaseStrategy>>({});
+  let coverageDiagnostics = $state<StrategyCoverageDiagnostics | null>(null);
+  let showStrategyModal = $state(false);
+  let savingStrategy = $state(false);
+  let strategyForm = $state({
+    milestone_number: 0,
+    milestone_title: '',
+    strategy_key: '',
+    planning_mode: 'time_boxed' as 'time_boxed' | 'scope_boxed',
+    planning_rationale: '',
+    deferred_items: [] as ReleaseDeferredItem[],
+  });
 
   // Draft Release modal
   let showReleaseModal = $state(false);
@@ -121,6 +136,12 @@
         apiFetch<Item[]>('/api/items').catch(() => [] as Item[]),
       ]);
       overview = ov;
+      if (ov.configured) {
+        void loadReleaseStrategies(ov.active_repo?.owner, ov.active_repo?.repo);
+      } else {
+        releaseStrategies = {};
+        coverageDiagnostics = null;
+      }
       demiItems = items.filter((it) => it.item_type === 'spec' || it.item_type === 'story' || it.item_type === 'req');
       if (!selectedRepoKey && ov.active_repo) {
         selectedRepoKey = `${ov.active_repo.owner}/${ov.active_repo.repo}`;
@@ -565,6 +586,65 @@
       await loadAll();
     } catch (e) {
       onNotify('Project からの除外に失敗しました: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function loadReleaseStrategies(owner?: string, repo?: string) {
+    try {
+      const qs = owner && repo ? `?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}` : '';
+      const [list, diag] = await Promise.all([
+        apiFetch<ReleaseStrategy[]>(`/api/release-strategies${qs}`),
+        apiFetch<StrategyCoverageDiagnostics>(`/api/strategy/coverage-diagnostics${qs}`),
+      ]);
+      const map: Record<number, ReleaseStrategy> = {};
+      for (const item of list || []) {
+        map[item.milestone_number] = item;
+      }
+      releaseStrategies = map;
+      coverageDiagnostics = diag;
+    } catch {
+      // Non-fatal: keep overview usable
+    }
+  }
+
+  function openReleaseStrategyModal(r: { milestone_number: number; title: string; planning_mode: string }) {
+    const existing = releaseStrategies[r.milestone_number];
+    strategyForm = {
+      milestone_number: r.milestone_number,
+      milestone_title: r.title,
+      strategy_key: existing?.strategy_key || '',
+      planning_mode: (existing?.planning_mode || r.planning_mode || 'time_boxed') as 'time_boxed' | 'scope_boxed',
+      planning_rationale: existing?.planning_rationale || '',
+      deferred_items: (existing?.deferred_items || []).map((d) => ({ ...d })),
+    };
+    showStrategyModal = true;
+  }
+
+  async function saveReleaseStrategy() {
+    savingStrategy = true;
+    try {
+      const owner = overview?.active_repo?.owner || '';
+      const repo = overview?.active_repo?.repo || '';
+      const qs = owner && repo ? `?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}` : '';
+      await apiFetch(`/api/release-strategies/${strategyForm.milestone_number}${qs}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          repo_owner: owner,
+          repo_name: repo,
+          milestone_title: strategyForm.milestone_title,
+          strategy_key: strategyForm.strategy_key,
+          planning_mode: strategyForm.planning_mode,
+          planning_rationale: strategyForm.planning_rationale,
+          deferred_items: strategyForm.deferred_items,
+        }),
+      });
+      showStrategyModal = false;
+      onNotify(`マイルストーン #${strategyForm.milestone_number} のリリース戦略・スコープ外記録を保存しました`, 'success');
+      await loadReleaseStrategies(owner, repo);
+    } catch (e) {
+      onNotify('リリース戦略保存失敗: ' + (e as Error).message, 'error');
+    } finally {
+      savingStrategy = false;
     }
   }
 
@@ -1382,12 +1462,25 @@
           <span class="muted section-sub">期日あり＝計画線先行 / 期日なし＝機能先行 の両運用に対応</span>
         </div>
 
+        {#if coverageDiagnostics && (coverageDiagnostics.summary.unlinked_milestones_count > 0 || coverageDiagnostics.summary.unstarted_strategies > 0)}
+          <div class="strategy-diag-banner" data-testid="release-strategy-gap-banner">
+            <Icon name="alert-triangle" size={14} class="ico-warn" />
+            <span>
+              戦略ギャップ診断:
+              戦略未紐づけマイルストーン <strong>{coverageDiagnostics.summary.unlinked_milestones_count}件</strong>
+              ／ 仕様・マイルストーン未着手 <strong>{coverageDiagnostics.summary.unstarted_strategies}件</strong>
+              （スコープ外記録 {coverageDiagnostics.summary.deferred_items_count}件）
+            </span>
+          </div>
+        {/if}
+
         {#if overview.readiness.length === 0}
           <div class="card empty-state">マイルストーンがまだありません。「新規マイルストーン」から作成してください。</div>
         {:else}
           <div class="ms-grid">
             {#each overview.readiness as r (r.milestone_number)}
               {@const rawMs = overview.milestones.find((m) => m.number === r.milestone_number)}
+              {@const relStrat = releaseStrategies[r.milestone_number]}
               <article class="card ms-card" data-testid="milestone-card">
                 <div class="ms-card-head">
                   <div class="ms-title-row">
@@ -1410,6 +1503,34 @@
                 {#if r.description}
                   <p class="ms-desc">{r.description}</p>
                 {/if}
+                <div class="ms-strategy-box">
+                  <div class="ms-strategy-head">
+                    {#if relStrat?.strategy_key}
+                      <span class="badge info">戦略: {relStrat.strategy_key}</span>
+                    {:else}
+                      <span class="badge warn">戦略未紐づけ</span>
+                    {/if}
+                    <span class="badge neutral">
+                      スコープ外記録: {relStrat?.deferred_items?.length || 0}件
+                    </span>
+                  </div>
+                  {#if relStrat?.planning_rationale}
+                    <p class="ms-rationale">判断根拠: {relStrat.planning_rationale}</p>
+                  {/if}
+                  {#if relStrat?.deferred_items && relStrat.deferred_items.length > 0}
+                    <ul class="deferred-mini-list">
+                      {#each relStrat.deferred_items as d, idx (idx)}
+                        <li>
+                          <span class="badge {d.category === 'wont' ? 'neutral' : 'warn'}">
+                            {d.category === 'wont' ? "Won't" : 'Deferred'}
+                          </span>
+                          <strong>{d.title}</strong>
+                          <span class="muted">— {d.reason}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
 
                 <div class="readiness-bars">
                   <div class="bar-block">
@@ -1460,6 +1581,16 @@
                   >
                     <Icon name="sparkles" size={12} />
                     リリースノート生成・Draft作成
+                  </button>
+                  <button
+                    type="button"
+                    class="btn secondary small"
+                    disabled={!canManage}
+                    title={canManage ? '戦略紐づけ・計画方式の根拠・スコープ外判断を記録します' : '編集には管理者ログインが必要です'}
+                    onclick={() => openReleaseStrategyModal(r)}
+                  >
+                    <Icon name="target" size={12} />
+                    戦略・スコープ外
                   </button>
                   {#if rawMs}
                     <button
@@ -1928,6 +2059,95 @@
       <button type="button" class="btn primary" onclick={saveRelease} disabled={savingRelease}>
         {savingRelease ? '作成中...' : relDraft ? 'Draft Release を作成' : 'Release を公開作成'}
       </button>
+    </div>
+  </div>
+{/if}
+
+
+{#if showStrategyModal}
+  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="リリース戦略とスコープ外判断">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3>
+          <Icon name="target" size={16} />
+          #{strategyForm.milestone_number} {strategyForm.milestone_title} — 戦略・スコープ外記録
+        </h3>
+        <button type="button" class="btn ghost small" onclick={() => (showStrategyModal = false)}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row two">
+          <label>
+            紐づく戦略テーマ / ストーリー
+            <select class="dark-select" bind:value={strategyForm.strategy_key}>
+              <option value="">（未紐づけ）</option>
+              {#each coverageDiagnostics?.strategy_sources || [] as srcNode (srcNode.key)}
+                <option value={srcNode.key}>{srcNode.key}: {srcNode.title}</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            計画方式
+            <select class="dark-select" bind:value={strategyForm.planning_mode}>
+              <option value="time_boxed">計画線先行（期日固定・スコープ調整）</option>
+              <option value="scope_boxed">機能先行（機能固定・期日調整）</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          計画線先行 / 機能先行の採用理由
+          <textarea
+            rows="2"
+            placeholder="例: 展示デモ期日に合わせて必須機能のみに絞るため計画線先行を採用"
+            bind:value={strategyForm.planning_rationale}
+          ></textarea>
+        </label>
+        <div class="sub-box">
+          <div class="sub-box-head">
+            <span>スコープ外判断ログ (Deferred / Won't)</span>
+            <button
+              type="button"
+              class="btn ghost small"
+              onclick={() =>
+                (strategyForm.deferred_items = [
+                  ...strategyForm.deferred_items,
+                  { title: '', category: 'deferred', reason: '', spec_key: '' },
+                ])}
+            >
+              + 追加
+            </button>
+          </div>
+          {#if strategyForm.deferred_items.length === 0}
+            <p class="muted" style="font-size:12px;margin:0;">スコープ外項目はまだ登録されていません。</p>
+          {:else}
+            {#each strategyForm.deferred_items as item, idx (idx)}
+              <div class="deferred-edit-row">
+                <select class="dark-select" bind:value={item.category}>
+                  <option value="deferred">Deferred (延期)</option>
+                  <option value="wont">Won't (非対象)</option>
+                </select>
+                <input type="text" placeholder="対象機能・項目名 *" bind:value={item.title} />
+                <input type="text" placeholder="見送り理由 *" bind:value={item.reason} />
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() =>
+                    (strategyForm.deferred_items = strategyForm.deferred_items.filter((_, i) => i !== idx))}
+                >
+                  <Icon name="trash" size={12} />
+                </button>
+              </div>
+            {/each}
+          {/if}
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" onclick={() => (showStrategyModal = false)}>キャンセル</button>
+        <button type="button" class="btn primary" disabled={savingStrategy} onclick={saveReleaseStrategy}>
+          {savingStrategy ? '保存中...' : '保存'}
+        </button>
+      </div>
     </div>
   </div>
 {/if}
@@ -2948,5 +3168,81 @@
   }
   .small-hint {
     font-size: 11.5px;
+  }
+
+  .strategy-diag-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 12.5px;
+  }
+  .ms-strategy-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+    font-size: 12px;
+  }
+  .ms-strategy-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ms-rationale {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .deferred-mini-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .deferred-mini-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .deferred-edit-row {
+    display: grid;
+    grid-template-columns: 140px 1fr 1.4fr auto;
+    gap: 6px;
+    align-items: center;
+  }
+  .dark-select {
+    background: #141923;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .sub-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sub-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
   }
 </style>

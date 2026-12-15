@@ -180,3 +180,22 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- リリース戦略メタデータ（計画線先行/機能先行の判断根拠・スコープ外記録: Issue #47）
+CREATE TABLE IF NOT EXISTS release_strategies (
+    id                  TEXT PRIMARY KEY,
+    repo_owner          TEXT NOT NULL,
+    repo_name           TEXT NOT NULL,
+    milestone_number    INTEGER NOT NULL,
+    milestone_title     TEXT NOT NULL DEFAULT '',
+    strategy_key        TEXT NOT NULL DEFAULT '',
+    planning_mode       TEXT NOT NULL DEFAULT 'time_boxed' CHECK (planning_mode IN ('time_boxed', 'scope_boxed')),
+    planning_rationale  TEXT NOT NULL DEFAULT '',
+    deferred_items_json TEXT NOT NULL DEFAULT '[]',
+    updated_by          TEXT NOT NULL DEFAULT 'web',
+    created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(repo_owner, repo_name, milestone_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_release_strategies_repo ON release_strategies(repo_owner, repo_name, milestone_number);
