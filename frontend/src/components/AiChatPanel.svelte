@@ -3,6 +3,7 @@
   import { apiFetch, type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
   import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import { renderMarkdown } from '../lib/markdown';
   import Icon from './Icon.svelte';
 
@@ -12,7 +13,7 @@
     health: HealthInfo | null;
     onClose: () => void;
     onOpenCopilotSettings: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let { activeTab, selectedKey, health, onClose, onOpenCopilotSettings, onNotify }: Props = $props();
@@ -90,7 +91,7 @@
       ];
     } catch (e) {
       const errMsg = (e as Error).message;
-      onNotify('AI チャットエラー: ' + errMsg);
+      onNotify('AI チャットエラー: ' + errMsg, 'error');
       messages = [
         ...messages,
         {
@@ -235,7 +236,7 @@
       disabled={sending}
     ></textarea>
     <div class="composer-foot">
-      <span class="muted hint-xs">Ctrl+K で開閉</span>
+      <span class="muted hint-xs">Ctrl+Shift+L で開閉</span>
       <button type="submit" class="btn small" disabled={sending || !input.trim()}>
         <Icon name="send" size={13} />
         送信

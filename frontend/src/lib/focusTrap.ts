@@ -59,12 +59,22 @@ export function computeNextTrapTarget(
   return null;
 }
 
+const activeTrapStack: HTMLElement[] = [];
+
+/**
+ * Returns true when `node` is the topmost active focus trap in the stack.
+ */
+export function isTopmostTrap(stack: readonly HTMLElement[], node: HTMLElement): boolean {
+  return stack.length > 0 && stack[stack.length - 1] === node;
+}
+
 /**
  * Svelte action that traps keyboard focus inside a modal/drawer, handles Escape,
  * sets initial focus on mount, and restores focus to the trigger element on destroy.
  */
 export function focusTrap(node: HTMLElement, options: FocusTrapOptions = {}) {
   let opts = options;
+  activeTrapStack.push(node);
   const previouslyFocused =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -96,6 +106,7 @@ export function focusTrap(node: HTMLElement, options: FocusTrapOptions = {}) {
       : window.setTimeout(() => focusInitial(), 0);
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (!isTopmostTrap(activeTrapStack, node)) return;
     if (e.key === 'Escape' && opts.onEscape) {
       e.preventDefault();
       e.stopPropagation();
@@ -128,6 +139,10 @@ export function focusTrap(node: HTMLElement, options: FocusTrapOptions = {}) {
         cancelAnimationFrame(rafId);
       } else {
         clearTimeout(rafId);
+      }
+      const stackIdx = activeTrapStack.lastIndexOf(node);
+      if (stackIdx >= 0) {
+        activeTrapStack.splice(stackIdx, 1);
       }
       window.removeEventListener('keydown', handleKeyDown, true);
       if (opts.restoreFocus !== false && previouslyFocused && previouslyFocused.isConnected) {
