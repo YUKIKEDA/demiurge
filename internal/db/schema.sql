@@ -180,3 +180,46 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 定期 AI 市場・競合モニタリング & プロダクト価値診断 (Issue #50)
+CREATE TABLE IF NOT EXISTS market_watchlists (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    kind           TEXT NOT NULL CHECK (kind IN ('competitor_repo', 'product', 'keyword')),
+    target         TEXT NOT NULL,
+    interval_hours INTEGER NOT NULL DEFAULT 168,
+    enabled        INTEGER NOT NULL DEFAULT 0,
+    last_run_at    DATETIME,
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS market_signals (
+    id           TEXT PRIMARY KEY,
+    watchlist_id TEXT REFERENCES market_watchlists(id) ON DELETE SET NULL,
+    source_kind  TEXT NOT NULL CHECK (source_kind IN ('market_signal', 'customer_voice')),
+    title        TEXT NOT NULL,
+    summary      TEXT NOT NULL DEFAULT '',
+    source_url   TEXT NOT NULL DEFAULT '',
+    dedupe_hash  TEXT NOT NULL UNIQUE,
+    captured_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_signals_kind_time ON market_signals(source_kind, captured_at DESC);
+
+CREATE TABLE IF NOT EXISTS value_diagnosis_reports (
+    id                       TEXT PRIMARY KEY,
+    trigger_mode             TEXT NOT NULL CHECK (trigger_mode IN ('manual', 'scheduled')),
+    summary                  TEXT NOT NULL,
+    strengths_json           TEXT NOT NULL DEFAULT '[]',
+    gaps_json                TEXT NOT NULL DEFAULT '[]',
+    obsolescence_risks_json  TEXT NOT NULL DEFAULT '[]',
+    non_goal_boundaries_json TEXT NOT NULL DEFAULT '[]',
+    signal_count             INTEGER NOT NULL DEFAULT 0,
+    voice_count              INTEGER NOT NULL DEFAULT 0,
+    created_by               TEXT NOT NULL DEFAULT '',
+    created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_value_diagnosis_created ON value_diagnosis_reports(created_at DESC);

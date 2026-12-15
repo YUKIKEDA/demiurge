@@ -266,6 +266,71 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 		b, _ := json.Marshal(resp)
 		return string(b), nil
 
+	case strings.Contains(systemPrompt, "PHASE:MARKET_SIGNAL"):
+		wlTarget := ""
+		wlName := "競合ウォッチ"
+		for _, line := range strings.Split(userPrompt, "\n") {
+			if strings.HasPrefix(line, "TARGET:") {
+				wlTarget = strings.TrimSpace(strings.TrimPrefix(line, "TARGET:"))
+			} else if strings.HasPrefix(line, "WATCHLIST_NAME:") {
+				wlName = strings.TrimSpace(strings.TrimPrefix(line, "WATCHLIST_NAME:"))
+			}
+		}
+		srcURL := "https://github.com/YUKIKEDA/demiurge"
+		if strings.HasPrefix(wlTarget, "http://") || strings.HasPrefix(wlTarget, "https://") {
+			srcURL = wlTarget
+		} else if strings.Contains(wlTarget, "/") && !strings.Contains(wlTarget, " ") {
+			srcURL = "https://github.com/" + wlTarget
+		}
+		resp := MarketSignalExtractionOutput{
+			Signals: []ExtractedMarketSignal{
+				{
+					Title:     fmt.Sprintf("%s: EARS自動検証・CLI証跡エクスポートの動向", wlName),
+					Summary:   fmt.Sprintf("監視対象「%s」に関連して、AI支援仕様レビューと構造化証跡エクスポートの需要が高まっています。", wlTarget),
+					SourceURL: srcURL,
+				},
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
+	case strings.Contains(systemPrompt, "PHASE:VALUE_DIAGNOSIS"):
+		resp := ValueDiagnosisOutput{
+			Summary: "一次情報（現場の声）と市場シグナル・現行仕様を突き合わせた結果、コアの機械検証は強固である一方、証跡の外部共有と異常系カバレッジに改善余地があります。",
+			Strengths: []string{
+				"単一バイナリでの厳格 EARS 検証と @relation 実測テスト証跡の自動紐づけ",
+				"Outbound-Only ETag Polling による閉域環境対応",
+			},
+			Gaps: []DiagnosisGap{
+				{
+					ID:                "GAP-1",
+					Title:             "監査向け証跡レポートのワンクリック出力",
+					Description:       "現場の声・市場動向の双方で、検証結果を外部共有可能な形式で出力するニーズが高い。",
+					Severity:          "high",
+					EvidenceRefs:      []string{"customer_voice", "market_signal"},
+					RecommendedAction: "上流ドラフト生成パイプラインへ送り、STORY・REQ・厳格 EARS SPEC として起票する",
+					SuggestedPrompt:   "検証結果と受け入れ条件の証跡を監査向けにエクスポートできる機能を追加したい",
+				},
+				{
+					ID:                "GAP-2",
+					Title:             "オフライン検証時の設定エラー検知強化",
+					Description:       "閉域環境での設定ミスを早期検知する診断ガイドが不足している。",
+					Severity:          "medium",
+					EvidenceRefs:      []string{"CURRENT_PRODUCT_STATE"},
+					RecommendedAction: "設定検証用の SPEC ドラフトを作成し、テスト保証を紐づける",
+					SuggestedPrompt:   "オフライン検証時に設定不備を事前検知して具体的な修正箇所を提示したい",
+				},
+			},
+			ObsolescenceRisks: []string{
+				"他ツールの AI 仕様レビュー自動化に対抗するため、厳格 EARS と実測テスト証跡の差別化維持が必要",
+			},
+			NonGoalBoundaries: []string{
+				"汎用カンバン・チケット管理ツール化（Jira クローン）は non_goals により対象外を維持",
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
 	case strings.Contains(systemPrompt, "PHASE:DRAFT"):
 		comp := inferComponent(userPrompt)
 		topic := extractRawInputLine(userPrompt)

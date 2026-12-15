@@ -546,3 +546,68 @@ export interface ReleaseNotesPreview {
   open_count: number;
   spec_count: number;
 }
+
+export interface MarketWatchlist {
+  id: string;
+  name: string;
+  kind: 'competitor_repo' | 'product' | 'keyword' | string;
+  target: string;
+  interval_hours: number;
+  enabled: boolean;
+  last_run_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketSignal {
+  id: string;
+  watchlist_id?: string;
+  source_kind: 'market_signal' | 'customer_voice' | string;
+  title: string;
+  summary: string;
+  source_url: string;
+  dedupe_hash: string;
+  captured_at: string;
+  created_at: string;
+}
+
+export interface WatchlistRunResult {
+  watchlist_id: string;
+  watchlist_name: string;
+  extracted_count: number;
+  inserted_count: number;
+  skipped_duplicates: number;
+  signals: MarketSignal[];
+}
+
+export interface DiagnosisGap {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'high' | 'medium' | 'low' | string;
+  evidence_refs: string[];
+  recommended_action: string;
+  suggested_prompt: string;
+}
+
+export interface ValueDiagnosisReportRow {
+  id: string;
+  trigger_mode: 'manual' | 'scheduled' | string;
+  summary: string;
+  strengths_json: string;
+  gaps_json: string;
+  obsolescence_risks_json: string;
+  non_goal_boundaries_json: string;
+  signal_count: number;
+  voice_count: number;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ParsedDiagnosisReport {
+  report: ValueDiagnosisReportRow;
+  strengths: string[];
+  gaps: DiagnosisGap[];
+  obsolescence_risks: string[];
+  non_goal_boundaries: string[];
+}

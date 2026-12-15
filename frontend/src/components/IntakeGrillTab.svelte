@@ -21,8 +21,10 @@
   interface Props {
     onNotify: NotifyFn;
     onApproved: (primaryKey?: string) => void;
+    prefillPrompt?: string;
+    onConsumedPrefill?: () => void;
   }
-  let { onNotify, onApproved }: Props = $props();
+  let { onNotify, onApproved, prefillPrompt = '', onConsumedPrefill }: Props = $props();
 
   type CreationMode = 'ai' | 'manual';
   type WizardStep = 1 | 2 | 3;
@@ -98,6 +100,15 @@
   let savingManual = $state(false);
   let manualLintTimer: number | undefined;
   let manualLintSeq = 0;
+
+  $effect(() => {
+    if (prefillPrompt && prefillPrompt.trim()) {
+      creationMode = 'ai';
+      viewStep = 1;
+      rawInput = prefillPrompt.trim();
+      onConsumedPrefill?.();
+    }
+  });
 
   onMount(() => {
     return () => clearTimeout(manualLintTimer);

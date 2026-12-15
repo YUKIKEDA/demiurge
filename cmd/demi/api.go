@@ -14,6 +14,7 @@ import (
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/discovery"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
 	"demiurge/internal/runner"
@@ -25,6 +26,8 @@ type Server struct {
 	AI           ai.Client
 	Grill        *ai.GrillEngine
 	Poller       *github.Poller
+	Discovery    *discovery.Scheduler
+	discoveryMu  sync.Mutex
 	Verifier     *verify.Pipeline
 	Assurance    *verify.AssuranceEngine
 	Runner       *runner.HybridRunner
@@ -130,6 +133,17 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
+
+	// Periodic AI Market Monitoring & Product Value Diagnosis (Issue #50)
+	mux.HandleFunc("GET /api/discovery/watchlists", s.handleListMarketWatchlists)
+	mux.HandleFunc("POST /api/discovery/watchlists", s.handleCreateMarketWatchlist)
+	mux.HandleFunc("PUT /api/discovery/watchlists/{id}", s.handleUpdateMarketWatchlist)
+	mux.HandleFunc("DELETE /api/discovery/watchlists/{id}", s.handleDeleteMarketWatchlist)
+	mux.HandleFunc("POST /api/discovery/watchlists/{id}/run", s.handleRunMarketWatchlist)
+	mux.HandleFunc("GET /api/discovery/signals", s.handleListMarketSignals)
+	mux.HandleFunc("POST /api/discovery/voices", s.handleCreateCustomerVoice)
+	mux.HandleFunc("GET /api/discovery/diagnosis/reports", s.handleListValueDiagnosisReports)
+	mux.HandleFunc("POST /api/discovery/diagnosis/run", s.handleRunValueDiagnosis)
 	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)

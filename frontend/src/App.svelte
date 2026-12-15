@@ -85,6 +85,7 @@
   let showAiChat = $state(false);
   let showCommandPalette = $state(false);
   let prefillIssueSpecKey = $state('');
+  let prefillIntakePrompt = $state('');
   let hasUnsavedSpecEdit = $state(false);
 
   function openIssueCreatorForSpec(key: string) {
@@ -696,9 +697,18 @@
       <IntakeGrillTab
         onNotify={notify}
         onApproved={(primaryKey) => navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
+        prefillPrompt={prefillIntakePrompt}
+        onConsumedPrefill={() => (prefillIntakePrompt = '')}
       />
     {:else}
-      <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
+      <StatsTreemapTab
+        onNotify={notify}
+        onSelectComponent={handleSelectComponent}
+        onCreateFromGap={(prompt) => {
+          prefillIntakePrompt = prompt;
+          navigate({ tab: 'intake', item: '', component: '' });
+        }}
+      />
     {/if}
   </div>
 </main>

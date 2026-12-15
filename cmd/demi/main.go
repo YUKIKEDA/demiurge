@@ -216,6 +216,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	mux := http.NewServeMux()
 	srvApp.RegisterRoutes(mux)
+	go srvApp.ensureDiscoveryScheduler().Start(ctx)
 
 	subFS, _ := fs.Sub(webFS, "web/dist")
 	mux.Handle("/", http.FileServer(http.FS(subFS)))
