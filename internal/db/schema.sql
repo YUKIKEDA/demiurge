@@ -180,3 +180,24 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 上流価値診断・現場の声からの半自動提案承認キュー
+CREATE TABLE IF NOT EXISTS proposal_queue (
+    id                      TEXT PRIMARY KEY,
+    source_type             TEXT NOT NULL CHECK (source_type IN ('voice', 'diagnosis', 'manual')),
+    source_ref              TEXT NOT NULL DEFAULT '',
+    source_text             TEXT NOT NULL,
+    status                  TEXT NOT NULL CHECK (status IN ('proposed', 'approved', 'deferred')),
+    proposal_json           TEXT NOT NULL DEFAULT '{}',
+    non_goal_conflicts_json TEXT NOT NULL DEFAULT '[]',
+    override_reason         TEXT NOT NULL DEFAULT '',
+    defer_reason            TEXT NOT NULL DEFAULT '',
+    approved_keys_json      TEXT NOT NULL DEFAULT '[]',
+    created_by              TEXT NOT NULL DEFAULT '',
+    reviewed_by             TEXT NOT NULL DEFAULT '',
+    reviewed_at             DATETIME,
+    created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposal_queue_status ON proposal_queue(status, created_at DESC);

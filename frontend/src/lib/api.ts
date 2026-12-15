@@ -546,3 +546,90 @@ export interface ReleaseNotesPreview {
   open_count: number;
   spec_count: number;
 }
+
+export interface EARSLintIssueSummary {
+  code: string;
+  severity: 'error' | 'warning' | string;
+  message: string;
+}
+
+export interface EARSSpecValidation {
+  spec_key: string;
+  valid: boolean;
+  error_count: number;
+  warning_count: number;
+  summary: string;
+  issues: EARSLintIssueSummary[];
+}
+
+export interface NonGoalConflict {
+  non_goal: string;
+  reason: string;
+  severity: 'warning' | 'conflict' | string;
+}
+
+export interface StrategyReviewProposal {
+  action: 'keep' | 'update' | 'new' | string;
+  theme_key: string;
+  title: string;
+  rationale: string;
+  suggested_priority: number;
+  non_goal_conflicts: NonGoalConflict[];
+}
+
+export interface UpstreamDraftItem {
+  temp_id: string;
+  item_type: 'story' | 'req' | 'spec' | 'adr' | string;
+  title: string;
+  component: string;
+  priority: number;
+  body_md: string;
+  source_insight_ref?: string;
+  ears_lint?: EARSSpecValidation;
+}
+
+export interface GitHubIssueProposal {
+  title: string;
+  body: string;
+  labels: string[];
+  linked_temp_id: string;
+}
+
+export interface UpstreamCascadeOutput {
+  summary: string;
+  strategy_proposal: StrategyReviewProposal;
+  items: UpstreamDraftItem[];
+  links: DraftLink[];
+  github_issues: GitHubIssueProposal[];
+}
+
+export interface ProposalQueueItem {
+  id: string;
+  source_type: 'voice' | 'diagnosis' | 'manual' | string;
+  source_ref: string;
+  source_text: string;
+  status: 'proposed' | 'approved' | 'deferred' | string;
+  proposal_json: string;
+  non_goal_conflicts_json: string;
+  override_reason: string;
+  defer_reason: string;
+  approved_keys_json: string;
+  created_by: string;
+  reviewed_by: string;
+  reviewed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpstreamProposalResponse {
+  queue_item: ProposalQueueItem;
+  cascade: UpstreamCascadeOutput;
+  non_goal_conflicts: NonGoalConflict[];
+}
+
+export interface UpstreamApproveResult {
+  queue_item: ProposalQueueItem;
+  created_items: Item[];
+  temp_to_key: Record<string, string>;
+  gitops_exported: boolean;
+}
