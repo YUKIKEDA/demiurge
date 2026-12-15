@@ -12,6 +12,7 @@
     type ReleaseNotesPreview,
   } from '../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../lib/features';
+  import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -1535,7 +1536,7 @@
 <!-- Create / Edit Issue Modal -->
 {#if showIssueModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (showIssueModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label={editingIssue ? 'Issue 編集' : '新規 Issue 作成'}>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label={editingIssue ? 'Issue 編集' : '新規 Issue 作成'} use:focusTrap={{ onEscape: () => (showIssueModal = false) }}>
     <div class="modal-head">
       <h3>{editingIssue ? `Issue #${editingIssue.number} を編集` : '新規 GitHub Issue を作成'}</h3>
       <button type="button" class="btn ghost small" aria-label="閉じる" onclick={() => (showIssueModal = false)}>
@@ -1803,7 +1804,7 @@
 <!-- Close Issue Modal -->
 {#if closingIssue}
   <div class="modal-backdrop" role="presentation" onclick={() => (closingIssue = null)}></div>
-  <div class="modal-box modal-sm" role="dialog" aria-modal="true" aria-label="Issue をクローズ">
+  <div class="modal-box modal-sm" role="dialog" aria-modal="true" aria-label="Issue をクローズ" use:focusTrap={{ onEscape: () => (closingIssue = null) }}>
     <div class="modal-head">
       <h3>Issue #{closingIssue.number} をクローズ</h3>
       <button type="button" class="btn ghost small" aria-label="閉じる" onclick={() => (closingIssue = null)}>
@@ -1841,7 +1842,7 @@
 <!-- Create / Edit Milestone Modal -->
 {#if showMilestoneModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (showMilestoneModal = false)}></div>
-  <div class="modal-box modal-sm" role="dialog" aria-modal="true" aria-label={editingMilestone ? 'マイルストーン編集' : '新規マイルストーン作成'}>
+  <div class="modal-box modal-sm" role="dialog" aria-modal="true" aria-label={editingMilestone ? 'マイルストーン編集' : '新規マイルストーン作成'} use:focusTrap={{ onEscape: () => (showMilestoneModal = false) }}>
     <div class="modal-head">
       <h3>{editingMilestone ? `マイルストーン「${editingMilestone.title}」を編集` : '新規マイルストーンを作成'}</h3>
       <button type="button" class="btn ghost small" aria-label="閉じる" onclick={() => (showMilestoneModal = false)}>
@@ -1875,7 +1876,7 @@
 <!-- Draft Release Modal -->
 {#if showReleaseModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (showReleaseModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitHub Draft Release 作成">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitHub Draft Release 作成" use:focusTrap={{ onEscape: () => (showReleaseModal = false) }}>
     <div class="modal-head">
       <h3>GitHub Release 作成</h3>
       <button type="button" class="btn ghost small" aria-label="閉じる" onclick={() => (showReleaseModal = false)}>

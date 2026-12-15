@@ -11,6 +11,7 @@
   import { confirmDiscardIfDirty } from './lib/editGuard';
   import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
+  import { focusTrap } from './lib/focusTrap';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
@@ -716,7 +717,7 @@
 
 {#if logModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (logModal = null)}></div>
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label={logModal.title} use:focusTrap={{ onEscape: () => (logModal = null) }}>
     <div class="modal-header">
       <h3 class="mt-0 mb-0">{logModal.title}</h3>
       <button class="btn ghost small" onclick={() => (logModal = null)}>
