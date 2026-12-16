@@ -42,6 +42,18 @@ type Item struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
+type ItemRevision struct {
+	ID         int64     `json:"id"`
+	ItemID     string    `json:"item_id"`
+	Version    int       `json:"version"`
+	Title      string    `json:"title"`
+	BodyMD     string    `json:"body_md"`
+	Status     string    `json:"status"`
+	ChangedBy  string    `json:"changed_by"`
+	ChangeNote string    `json:"change_note"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type ItemLink struct {
 	ID        int64     `json:"id"`
 	SourceID  string    `json:"source_id"`
@@ -350,6 +362,128 @@ func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, statu
 		return Item{}, err
 	}
 	return cur, nil
+}
+
+// ListItemRevisions は指定アイテムのリビジョン履歴を新しい順 (version DESC) で返す。
+func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRevision, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ?
+		ORDER BY version DESC`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	revs := make([]ItemRevision, 0)
+	for rows.Next() {
+		var rev ItemRevision
+		if scanErr := rows.Scan(
+			&rev.ID, &rev.ItemID, &rev.Version, &rev.Title, &rev.BodyMD,
+			&rev.Status, &rev.ChangedBy, &rev.ChangeNote, &rev.CreatedAt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		revs = append(revs, rev)
+	}
+	return revs, rows.Err()
+}
+
+// GetItemRevision は指定アイテムの特定バージョンを取得する。
+func (s *Store) GetItemRevision(ctx context.Context, itemID string, version int) (ItemRevision, error) {
+	var rev ItemRevision
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ? AND version = ?`, itemID, version).Scan(
+		&rev.ID, &rev.ItemID, &rev.Version, &rev.Title, &rev.BodyMD,
+		&rev.Status, &rev.ChangedBy, &rev.ChangeNote, &rev.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ItemRevision{}, ErrNotFound
+	}
+	return rev, err
+}
+
+// RollbackItemToRevision は指定バージョンの内容でアイテムを復元し、新しいバージョン番号として履歴に追記する。
+func (s *Store) RollbackItemToRevision(ctx context.Context, key string, targetVersion int, changedBy, changeNote string) (Item, int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Item{}, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var cur Item
+	err = scanItem(tx.QueryRowContext(ctx, `
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM items WHERE key = ?`, key), &cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, 0, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	var target ItemRevision
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ? AND version = ?`, cur.ID, targetVersion).Scan(
+		&target.ID, &target.ItemID, &target.Version, &target.Title, &target.BodyMD,
+		&target.Status, &target.ChangedBy, &target.ChangeNote, &target.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, 0, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	if changedBy == "" {
+		changedBy = "system"
+	}
+	note := strings.TrimSpace(changeNote)
+	if note == "" {
+		note = fmt.Sprintf("v%d へロールバック", targetVersion)
+	}
+
+	now := time.Now().UTC()
+	cur.Title = target.Title
+	cur.BodyMD = target.BodyMD
+	cur.Status = target.Status
+	cur.UpdatedAt = now
+	if cur.Status == "approved" && cur.ApprovedAt == nil {
+		cur.ApprovedAt = &now
+		cur.ApprovedBy = &changedBy
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		UPDATE items SET title=?, body_md=?, status=?, approved_by=?, approved_at=?, updated_at=?
+		WHERE id = ?`,
+		cur.Title, cur.BodyMD, cur.Status, cur.ApprovedBy, cur.ApprovedAt, cur.UpdatedAt, cur.ID,
+	)
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	var maxVer int
+	if scanErr := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM item_revisions WHERE item_id = ?`, cur.ID).Scan(&maxVer); scanErr != nil {
+		return Item{}, 0, scanErr
+	}
+	newVer := maxVer + 1
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO item_revisions (item_id, version, title, body_md, status, changed_by, change_note, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		cur.ID, newVer, cur.Title, cur.BodyMD, cur.Status, changedBy, note, now,
+	)
+	if err != nil {
+		return Item{}, 0, err
+	}
+	if commitErr := tx.Commit(); commitErr != nil {
+		return Item{}, 0, commitErr
+	}
+	return cur, newVer, nil
 }
 
 func (s *Store) DeleteItem(ctx context.Context, key string) error {

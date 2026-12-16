@@ -97,6 +97,24 @@ export interface Item {
   updated_at: string;
 }
 
+export interface ItemRevision {
+  id: number;
+  item_id: string;
+  version: number;
+  title: string;
+  body_md: string;
+  status: string;
+  changed_by: string;
+  change_note: string;
+  created_at: string;
+}
+
+export interface RollbackItemResponse {
+  item: Item;
+  restored_from_version: number;
+  new_version: number;
+}
+
 export interface ItemLink {
   id: number;
   source_id: string;

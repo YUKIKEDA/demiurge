@@ -116,6 +116,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/items/{key}", s.handleUpdateItem)
 	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
+	mux.HandleFunc("GET /api/items/{key}/revisions", s.handleListItemRevisions)
+	mux.HandleFunc("POST /api/items/{key}/revisions/{version}/rollback", s.handleRollbackItemRevision)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
 	mux.HandleFunc("DELETE /api/links/{id}", s.handleDeleteLink)
 
@@ -391,6 +393,59 @@ func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleListItemRevisions(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	it, err := s.Store.GetItemByKey(r.Context(), key)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	revs, err := s.Store.ListItemRevisions(r.Context(), it.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, revs)
+}
+
+func (s *Server) handleRollbackItemRevision(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || version <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("version must be a positive integer"))
+		return
+	}
+
+	var req struct {
+		ChangeNote string `json:"change_note"`
+	}
+	if r.Body != nil {
+		if decErr := json.NewDecoder(r.Body).Decode(&req); decErr != nil && !errors.Is(decErr, io.EOF) {
+			writeErr(w, http.StatusBadRequest, decErr)
+			return
+		}
+	}
+
+	updated, newVer, err := s.Store.RollbackItemToRevision(r.Context(), key, version, currentUser(r), req.ChangeNote)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"item":                  updated,
+		"restored_from_version": version,
+		"new_version":           newVer,
+	})
 }
 
 // @relation(SPEC-019)

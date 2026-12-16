@@ -397,3 +397,79 @@ func TestDeleteLink(t *testing.T) {
 		t.Fatalf("expected ErrNotFound for unknown link, got %v", err)
 	}
 }
+
+func TestItemRevisionsListGetAndRollback(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	created, err := st.CreateItem(ctx, Item{
+		ItemType:  "spec",
+		Title:     "初期タイトル",
+		BodyMD:    "v1 本文",
+		Status:    "draft",
+		Component: "specs",
+		CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+
+	_, err = st.UpdateItem(ctx, created.Key, "改訂タイトル", "v2 本文", "approved", "", 0, "bob", "レビュー反映")
+	if err != nil {
+		t.Fatalf("update item v2: %v", err)
+	}
+
+	revs, err := st.ListItemRevisions(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("list revisions: %v", err)
+	}
+	if len(revs) != 2 {
+		t.Fatalf("expected 2 revisions, got %d", len(revs))
+	}
+	if revs[0].Version != 2 || revs[1].Version != 1 {
+		t.Fatalf("expected descending versions [2, 1], got [%d, %d]", revs[0].Version, revs[1].Version)
+	}
+	if revs[0].ChangedBy != "bob" || revs[0].ChangeNote != "レビュー反映" {
+		t.Fatalf("unexpected v2 metadata: %+v", revs[0])
+	}
+
+	rev1, err := st.GetItemRevision(ctx, created.ID, 1)
+	if err != nil {
+		t.Fatalf("get revision 1: %v", err)
+	}
+	if rev1.Title != "初期タイトル" || rev1.BodyMD != "v1 本文" || rev1.Status != "draft" {
+		t.Fatalf("unexpected v1 content: %+v", rev1)
+	}
+	if _, missingErr := st.GetItemRevision(ctx, created.ID, 99); !errors.Is(missingErr, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing version, got %v", missingErr)
+	}
+
+	restored, newVer, err := st.RollbackItemToRevision(ctx, created.Key, 1, "carol", "")
+	if err != nil {
+		t.Fatalf("rollback to v1: %v", err)
+	}
+	if newVer != 3 {
+		t.Fatalf("expected new version 3, got %d", newVer)
+	}
+	if restored.Title != "初期タイトル" || restored.BodyMD != "v1 本文" || restored.Status != "draft" {
+		t.Fatalf("unexpected restored item: %+v", restored)
+	}
+
+	revsAfter, err := st.ListItemRevisions(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("list revisions after rollback: %v", err)
+	}
+	if len(revsAfter) != 3 || revsAfter[0].Version != 3 {
+		t.Fatalf("expected 3 revisions with v3 first, got %+v", revsAfter)
+	}
+	if revsAfter[0].ChangedBy != "carol" || revsAfter[0].ChangeNote != "v1 へロールバック" {
+		t.Fatalf("unexpected rollback revision metadata: %+v", revsAfter[0])
+	}
+
+	if _, _, missingKeyErr := st.RollbackItemToRevision(ctx, "SPEC-999", 1, "carol", ""); !errors.Is(missingKeyErr, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing item key, got %v", missingKeyErr)
+	}
+	if _, _, missingVerErr := st.RollbackItemToRevision(ctx, created.Key, 99, "carol", ""); !errors.Is(missingVerErr, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing target version, got %v", missingVerErr)
+	}
+}
