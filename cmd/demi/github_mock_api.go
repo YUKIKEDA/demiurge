@@ -7,6 +7,7 @@ import (
 
 	"demiurge/internal/db"
 	"demiurge/internal/github"
+	"demiurge/internal/logging"
 )
 
 // @relation(SPEC-021)
@@ -40,7 +41,12 @@ func (s *Server) setGitHubMockMode(enabled, reset bool) {
 	}
 }
 
+// @relation(SPEC-019)
 func (s *Server) handleToggleGitHubMock(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "github.mock.toggle", "github_mock")
+	if !ok {
+		return
+	}
 	var req struct {
 		Enabled *bool `json:"enabled"`
 		Reset   bool  `json:"reset"`
@@ -65,6 +71,7 @@ func (s *Server) handleToggleGitHubMock(w http.ResponseWriter, r *http.Request) 
 		repoCount = 1
 	}
 
+	logging.Audit(r.Context(), actor, "github.mock.toggle", "github_mock", "success", "enabled", nextEnabled, "reset", req.Reset, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"github_mock_mode":  nextEnabled,
 		"github_configured": nextEnabled || (s.GHToken != "" && repoCount > 0),

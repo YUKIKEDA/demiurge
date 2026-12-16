@@ -25,6 +25,26 @@ type ProviderConfig struct {
 }
 
 // @relation(SPEC-018)
+// SanitizeForPersistence strips secrets and transient display fields before persisting ProviderConfig to SQLite.
+func SanitizeForPersistence(in ProviderConfig) ProviderConfig {
+	provider := strings.ToLower(strings.TrimSpace(in.Provider))
+	switch provider {
+	case "", "mock":
+		provider = "mock"
+	case "copilot_sdk", "copilot-sdk":
+		provider = "copilot-sdk"
+	}
+	return ProviderConfig{
+		Provider: provider,
+		Model:    strings.TrimSpace(in.Model),
+		CLIPath:  strings.TrimSpace(in.CLIPath),
+		CLIUrl:   strings.TrimSpace(in.CLIUrl),
+		CLICmd:   strings.TrimSpace(in.CLICmd),
+		APIUrl:   strings.TrimSpace(in.APIUrl),
+	}
+}
+
+// @relation(SPEC-018)
 // DescribeClient inspects a live Client and returns a sanitized ProviderConfig for UI display.
 func DescribeClient(c Client) ProviderConfig {
 	switch cl := c.(type) {
@@ -96,7 +116,7 @@ func BuildClientFromConfig(in ProviderConfig, existingToken string) (Client, Pro
 	}
 
 	switch provider {
-	case "copilot-sdk":
+	case "copilot-sdk", "copilot_sdk":
 		cl := &CopilotSDKClient{
 			Model:   model,
 			CLIPath: strings.TrimSpace(in.CLIPath),
