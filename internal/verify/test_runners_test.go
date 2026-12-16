@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"demiurge/internal/db"
 )
@@ -238,5 +240,29 @@ func TestAssuranceEngine_MultiLanguageRunnerAggregation(t *testing.T) {
 	}
 	if rep.Summary.LiveTestsTotal != 2 || rep.Summary.LiveTestsPassed != 2 || rep.Summary.LiveTestsFailed != 0 {
 		t.Fatalf("expected 2/2 live tests passed across both runners, got summary=%+v", rep.Summary)
+	}
+}
+
+func TestIsTestFileAndTruncateOutput(t *testing.T) {
+	if isTestFile("internal/verify/test_runners.go") {
+		t.Fatalf("expected internal/verify/test_runners.go not to be classified as a test file")
+	}
+	if !isTestFile("internal/verify/test_runners_test.go") {
+		t.Fatalf("expected internal/verify/test_runners_test.go to be classified as a test file")
+	}
+	if !isTestFile("pkg/test_auth.py") {
+		t.Fatalf("expected pkg/test_auth.py to be classified as a test file")
+	}
+	if isTestFile("src/test_helper.ts") {
+		t.Fatalf("expected src/test_helper.ts not to be classified as a test file")
+	}
+
+	jp := strings.Repeat("日本語テスト", 400)
+	truncated := truncateOutput(jp, 1500)
+	if !utf8.ValidString(truncated) {
+		t.Fatalf("truncated output is not valid UTF-8")
+	}
+	if utf8.RuneCountInString(truncated) != 1500 {
+		t.Fatalf("expected 1500 runes, got %d", utf8.RuneCountInString(truncated))
 	}
 }

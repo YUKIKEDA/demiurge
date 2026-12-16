@@ -117,9 +117,7 @@ func ParseVitestJSON(data []byte, repoRoot, runnerDir string) map[string]LiveTes
 				fullName = testName
 			}
 			out := strings.TrimSpace(strings.Join(a.FailureMessages, "\n"))
-			if len(out) > 1500 {
-				out = out[:1500]
-			}
+			out = truncateOutput(out, 1500)
 			key := "vitest::" + relFile + "::" + fullName
 			results[key] = LiveTestResult{
 				Runner:     "vitest",
@@ -198,9 +196,7 @@ func ParsePlaywrightJSON(data []byte, repoRoot, runnerDir string) map[string]Liv
 				out := ""
 				if last.Error != nil {
 					out = strings.TrimSpace(last.Error.Message)
-					if len(out) > 1500 {
-						out = out[:1500]
-					}
+					out = truncateOutput(out, 1500)
 				}
 				fullName := sp.Title
 				if nextPrefix != "" {
@@ -321,9 +317,7 @@ func ParseJUnitXML(data []byte, repoRoot, runnerDir string) map[string]LiveTestR
 				pkg = ts.Name
 			}
 			out := strings.TrimSpace(strings.Join(outParts, "\n"))
-			if len(out) > 1500 {
-				out = out[:1500]
-			}
+			out = truncateOutput(out, 1500)
 			key := "junit::" + pkg + "::" + tc.Name
 			results[key] = LiveTestResult{
 				Runner:     "junit",
@@ -345,6 +339,14 @@ func ParseJUnitXML(data []byte, repoRoot, runnerDir string) map[string]LiveTestR
 		collect(ts)
 	}
 	return results
+}
+
+func truncateOutput(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes])
 }
 
 func mapExternalTestStatus(raw string) string {

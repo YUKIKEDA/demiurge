@@ -42,6 +42,18 @@ type Item struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
+type ItemRevision struct {
+	ID         int64     `json:"id"`
+	ItemID     string    `json:"item_id"`
+	Version    int       `json:"version"`
+	Title      string    `json:"title"`
+	BodyMD     string    `json:"body_md"`
+	Status     string    `json:"status"`
+	ChangedBy  string    `json:"changed_by"`
+	ChangeNote string    `json:"change_note"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type ItemLink struct {
 	ID        int64     `json:"id"`
 	SourceID  string    `json:"source_id"`
@@ -165,9 +177,9 @@ func Open(path string) (*Store, error) {
 	}
 	conn.SetMaxOpenConns(1)
 
-	if _, err := conn.Exec(schemaSQL); err != nil {
+	if err := applyMigrations(context.Background(), conn, defaultMigrations); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("init schema: %w", err)
+		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 	return &Store{DB: conn}, nil
 }
@@ -352,6 +364,128 @@ func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, statu
 	return cur, nil
 }
 
+// ListItemRevisions は指定アイテムのリビジョン履歴を新しい順 (version DESC) で返す。
+func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRevision, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ?
+		ORDER BY version DESC`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	revs := make([]ItemRevision, 0)
+	for rows.Next() {
+		var rev ItemRevision
+		if scanErr := rows.Scan(
+			&rev.ID, &rev.ItemID, &rev.Version, &rev.Title, &rev.BodyMD,
+			&rev.Status, &rev.ChangedBy, &rev.ChangeNote, &rev.CreatedAt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		revs = append(revs, rev)
+	}
+	return revs, rows.Err()
+}
+
+// GetItemRevision は指定アイテムの特定バージョンを取得する。
+func (s *Store) GetItemRevision(ctx context.Context, itemID string, version int) (ItemRevision, error) {
+	var rev ItemRevision
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ? AND version = ?`, itemID, version).Scan(
+		&rev.ID, &rev.ItemID, &rev.Version, &rev.Title, &rev.BodyMD,
+		&rev.Status, &rev.ChangedBy, &rev.ChangeNote, &rev.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ItemRevision{}, ErrNotFound
+	}
+	return rev, err
+}
+
+// RollbackItemToRevision は指定バージョンの内容でアイテムを復元し、新しいバージョン番号として履歴に追記する。
+func (s *Store) RollbackItemToRevision(ctx context.Context, key string, targetVersion int, changedBy, changeNote string) (Item, int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Item{}, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var cur Item
+	err = scanItem(tx.QueryRowContext(ctx, `
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at
+		FROM items WHERE key = ?`, key), &cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, 0, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	var target ItemRevision
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
+		FROM item_revisions
+		WHERE item_id = ? AND version = ?`, cur.ID, targetVersion).Scan(
+		&target.ID, &target.ItemID, &target.Version, &target.Title, &target.BodyMD,
+		&target.Status, &target.ChangedBy, &target.ChangeNote, &target.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, 0, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	if changedBy == "" {
+		changedBy = "system"
+	}
+	note := strings.TrimSpace(changeNote)
+	if note == "" {
+		note = fmt.Sprintf("v%d へロールバック", targetVersion)
+	}
+
+	now := time.Now().UTC()
+	cur.Title = target.Title
+	cur.BodyMD = target.BodyMD
+	cur.Status = target.Status
+	cur.UpdatedAt = now
+	if cur.Status == "approved" && cur.ApprovedAt == nil {
+		cur.ApprovedAt = &now
+		cur.ApprovedBy = &changedBy
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		UPDATE items SET title=?, body_md=?, status=?, approved_by=?, approved_at=?, updated_at=?
+		WHERE id = ?`,
+		cur.Title, cur.BodyMD, cur.Status, cur.ApprovedBy, cur.ApprovedAt, cur.UpdatedAt, cur.ID,
+	)
+	if err != nil {
+		return Item{}, 0, err
+	}
+
+	var maxVer int
+	if scanErr := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM item_revisions WHERE item_id = ?`, cur.ID).Scan(&maxVer); scanErr != nil {
+		return Item{}, 0, scanErr
+	}
+	newVer := maxVer + 1
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO item_revisions (item_id, version, title, body_md, status, changed_by, change_note, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		cur.ID, newVer, cur.Title, cur.BodyMD, cur.Status, changedBy, note, now,
+	)
+	if err != nil {
+		return Item{}, 0, err
+	}
+	if commitErr := tx.Commit(); commitErr != nil {
+		return Item{}, 0, commitErr
+	}
+	return cur, newVer, nil
+}
+
 func (s *Store) DeleteItem(ctx context.Context, key string) error {
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key)
 	if err != nil {
@@ -497,6 +631,23 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 		links = append(links, l)
 	}
 	return links, rows.Err()
+}
+
+// @relation(SPEC-002)
+// DeleteLink は指定IDのアイテム間トレースリンクを削除する（未存在時は ErrNotFound）
+func (s *Store) DeleteLink(ctx context.Context, linkID int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM item_links WHERE id = ?`, linkID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // sanitizeFTSQuery はユーザー入力を安全なFTS5 trigramクエリに変換する
@@ -983,4 +1134,45 @@ func scanItem(r rowScanner, it *Item) error {
 		&it.Priority, &it.CreatedBy, &it.ApprovedBy, &it.ApprovedAt, &it.SourceRef,
 		&it.MetadataJSON, &it.CreatedAt, &it.UpdatedAt,
 	)
+}
+
+// @relation(SPEC-019)
+// GetImplJob retrieves a single implementation runner job by ID.
+func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
+	var j ImplJob
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT j.id, j.item_id, i.key, j.mode, j.status, j.branch_name, j.pr_url, j.issue_url, j.log_text, j.started_by, j.created_at, j.updated_at
+		FROM impl_jobs j
+		JOIN items i ON i.id = j.item_id
+		WHERE j.id = ?`, id,
+	).Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ImplJob{}, ErrNotFound
+	}
+	return j, err
+}
+
+// @relation(SPEC-018)
+// GetAppSetting retrieves a JSON-encoded persistent setting by key, returning ErrNotFound if absent.
+func (s *Store) GetAppSetting(ctx context.Context, key string) (string, error) {
+	var valueJSON string
+	err := s.DB.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return valueJSON, err
+}
+
+// @relation(SPEC-018)
+// SetAppSetting upserts a JSON-encoded persistent setting by key.
+func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO app_settings (key, value_json, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET
+			value_json = excluded.value_json,
+			updated_at = CURRENT_TIMESTAMP`,
+		key, valueJSON,
+	)
+	return err
 }

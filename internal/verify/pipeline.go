@@ -48,10 +48,18 @@ type VerificationDetails struct {
 
 // Pipeline は3段階整合性検証パイプライン
 type Pipeline struct {
-	Store    *db.Store
-	GH       github.API
-	AI       ai.Client
-	MaxRetry int
+	Store      *db.Store
+	GH         github.API
+	AI         ai.Client
+	AIProvider func() (ai.Client, func())
+	MaxRetry   int
+}
+
+func (p *Pipeline) acquireAI() (ai.Client, func()) {
+	if p.AIProvider != nil {
+		return p.AIProvider()
+	}
+	return p.AI, func() {}
 }
 
 func NewPipeline(store *db.Store, gh github.API, aiClient ai.Client) *Pipeline {
@@ -188,13 +196,13 @@ func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]
 		summary := ""
 
 		// Stage 2: CI失敗時は即NG（意味的検証のAI呼び出しをスキップしてコスト削減）
-		switch {
-		case behavioral.Status == "failure":
+		if behavioral.Status == "failure" {
 			verdict = "inconsistent"
 			summary = "CI失敗のため不整合判定: " + behavioral.Summary
-		case p.AI != nil:
+		} else if aiClient, releaseAI := p.acquireAI(); aiClient != nil {
 			// Stage 3: 意味的検証 (Copilot SDK による根拠付きAC照合＆仕様未記載変更の逆方向チェック)
-			sem, err := p.runSemanticCheck(ctx, item, pr, diffText)
+			sem, err := p.runSemanticCheck(ctx, aiClient, item, pr, diffText)
+			releaseAI()
 			if err != nil {
 				verdict = "warning"
 				summary = fmt.Sprintf("意味的検証エラー: %v", err)
@@ -203,7 +211,8 @@ func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]
 				verdict = sem.Verdict
 				summary = sem.Summary
 			}
-		default:
+		} else {
+			releaseAI()
 			summary = structRes.Summary
 		}
 
@@ -239,7 +248,7 @@ func (p *Pipeline) VerifyPR(ctx context.Context, repoID int64, prNumber int) ([]
 	return saved, nil
 }
 
-func (p *Pipeline) runSemanticCheck(ctx context.Context, item db.Item, pr db.PullRequest, diffText string) (ai.SemanticVerifyOutput, error) {
+func (p *Pipeline) runSemanticCheck(ctx context.Context, aiClient ai.Client, item db.Item, pr db.PullRequest, diffText string) (ai.SemanticVerifyOutput, error) {
 	// 親req・関連adrもコンテキストに含める
 	links, _ := p.Store.ListLinksForItem(ctx, item.ID)
 	var relatedCtx strings.Builder
@@ -262,7 +271,7 @@ Output ONLY JSON:
 		"SPEC [%s] %s\n%s\n\nRELATED CONTEXT:%s\n\nPR #%d: %s\n%s\n\nDIFF:\n%s",
 		item.Key, item.Title, item.BodyMD, relatedCtx.String(), pr.PRNumber, pr.Title, pr.Body, diffText,
 	)
-	return ai.CompleteJSON[ai.SemanticVerifyOutput](ctx, p.AI, sysPrompt, userPrompt, p.MaxRetry)
+	return ai.CompleteJSON[ai.SemanticVerifyOutput](ctx, aiClient, sysPrompt, userPrompt, p.MaxRetry)
 }
 
 func extractUniqueKeys(re *regexp.Regexp, text string) []string {
@@ -293,7 +302,7 @@ func isTestFile(filename string) bool {
 		strings.HasSuffix(lower, "_test.cpp") ||
 		strings.HasSuffix(lower, "_test.py") ||
 		strings.HasSuffix(lower, "_test.rs") ||
-		strings.HasPrefix(filepath.Base(lower), "test_") ||
+		(strings.HasPrefix(filepath.Base(lower), "test_") && strings.HasSuffix(lower, ".py")) ||
 		strings.Contains(lower, "/tests/") ||
 		strings.Contains(lower, "/test/") ||
 		strings.HasPrefix(lower, "tests/") ||

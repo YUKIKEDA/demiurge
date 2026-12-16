@@ -98,6 +98,24 @@ export interface Item {
   updated_at: string;
 }
 
+export interface ItemRevision {
+  id: number;
+  item_id: string;
+  version: number;
+  title: string;
+  body_md: string;
+  status: string;
+  changed_by: string;
+  change_note: string;
+  created_at: string;
+}
+
+export interface RollbackItemResponse {
+  item: Item;
+  restored_from_version: number;
+  new_version: number;
+}
+
 export interface ItemLink {
   id: number;
   source_id: string;
@@ -120,6 +138,47 @@ export interface ConsistencyCheck {
   summary: string;
   details_json: string;
   checked_at: string;
+}
+
+export interface SpecSyncFile {
+  key: string;
+  item_type: string;
+  title: string;
+  rel_path: string;
+  status: 'added' | 'modified' | 'unchanged' | 'disk_only';
+  disk_content: string;
+  db_content: string;
+}
+
+export interface SpecSyncSummary {
+  added: number;
+  modified: number;
+  unchanged: number;
+  disk_only: number;
+}
+
+export interface SpecsExportPlan {
+  specs_dir: string;
+  summary: SpecSyncSummary;
+  files: SpecSyncFile[];
+}
+
+export interface SpecsExportResult {
+  specs_dir: string;
+  written_count: number;
+  written_files: string[];
+  skipped_count: number;
+}
+
+export interface SpecsPRResult {
+  mode: 'git' | 'mock';
+  written_files: string[];
+  branch: string;
+  base_branch: string;
+  commit_sha: string;
+  pr_number: number;
+  pr_url: string;
+  pr_title: string;
 }
 
 export interface ItemDetailResponse {
