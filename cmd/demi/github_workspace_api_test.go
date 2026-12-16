@@ -134,7 +134,7 @@ func TestGitHubWorkspaceAPIOverviewReadinessAndReleaseDraft(t *testing.T) {
 		projErr: github.ErrProjectScopeMissing,
 	}
 
-	srv := &Server{Store: st, GHToken: "ghp_test", GHWorkspace: stub}
+	srv := &Server{Store: st, GHToken: "ghp_test", GHWorkspace: stub, Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080")}
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
 
@@ -163,6 +163,7 @@ func TestGitHubWorkspaceAPIOverviewReadinessAndReleaseDraft(t *testing.T) {
 	}
 
 	relReq := httptest.NewRequest(http.MethodPost, "/api/github/releases", bytes.NewBufferString(`{"tag_name":"v1.0.0","body":"# v1.0.0"}`))
+	relReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	relRec := httptest.NewRecorder()
 	mux.ServeHTTP(relRec, relReq)
 	if relRec.Code != http.StatusCreated || !stub.lastDraft {
@@ -180,7 +181,7 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-021", ItemType: "spec", Title: "Issue連携", Status: "approved", Component: "ops"})
 	_, _ = st.CreateItem(ctx, db.Item{Key: "SPEC-015", ItemType: "spec", Title: "同期検証", Status: "approved", Component: "verify"})
 
-	srv := &Server{Store: st}
+	srv := &Server{Store: st, Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080")}
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
 
@@ -195,7 +196,9 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 
 	// 2. Toggle mock mode ON via POST /api/github/mock
 	onRec := httptest.NewRecorder()
-	mux.ServeHTTP(onRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true}`)))
+	onReq := httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true}`))
+	onReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(onRec, onReq)
 	if onRec.Code != http.StatusOK {
 		t.Fatalf("enable mock status=%d body=%s", onRec.Code, onRec.Body.String())
 	}
@@ -219,12 +222,16 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 	// 5. Create an issue in mock mode, then reset and verify count returns to seed
 	seedCount := len(ovOn.Issues)
 	createRec := httptest.NewRecorder()
-	mux.ServeHTTP(createRec, httptest.NewRequest(http.MethodPost, "/api/github/issues", bytes.NewBufferString(`{"title":"[SPEC-021] モック新規タスク","body":"テスト"}`)))
+	createReq := httptest.NewRequest(http.MethodPost, "/api/github/issues", bytes.NewBufferString(`{"title":"[SPEC-021] モック新規タスク","body":"テスト"}`))
+	createReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(createRec, createReq)
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("create mock issue status=%d body=%s", createRec.Code, createRec.Body.String())
 	}
 	resetRec := httptest.NewRecorder()
-	mux.ServeHTTP(resetRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true,"reset":true}`)))
+	resetReq := httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":true,"reset":true}`))
+	resetReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(resetRec, resetReq)
 	if resetRec.Code != http.StatusOK {
 		t.Fatalf("reset mock status=%d", resetRec.Code)
 	}
@@ -246,7 +253,9 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 
 	// 7. Turn mock mode OFF and verify clean return
 	offRec := httptest.NewRecorder()
-	mux.ServeHTTP(offRec, httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":false}`)))
+	offReq := httptest.NewRequest(http.MethodPost, "/api/github/mock", bytes.NewBufferString(`{"enabled":false}`))
+	offReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(offRec, offReq)
 	if offRec.Code != http.StatusOK {
 		t.Fatalf("disable mock status=%d", offRec.Code)
 	}

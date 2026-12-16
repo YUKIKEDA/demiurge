@@ -38,12 +38,69 @@ type Server struct {
 	SpecsLoaded  bool
 	RepoRoot     string
 	aiMu         sync.RWMutex
+	aiConfigMu   sync.Mutex
+	aiMgr        *ai.ClientManager
+	aiMgrSeed    ai.Client
+	aiMgrSwapped bool
 	aiSessions   *ai.SessionStore
 	aiToken      string
+	BaseCtx      context.Context
 	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
 
+func (s *Server) baseContext() context.Context {
+	if s.BaseCtx != nil {
+		return s.BaseCtx
+	}
+	return context.Background()
+}
+
+const teamAIConfigSettingKey = "team_ai_config"
+
+// @relation(SPEC-018)
+func (s *Server) ensureAIManager() *ai.ClientManager {
+	s.aiMu.RLock()
+	if s.aiMgr != nil && (s.aiMgrSwapped || s.AI == s.aiMgrSeed) {
+		mgr := s.aiMgr
+		s.aiMu.RUnlock()
+		return mgr
+	}
+	s.aiMu.RUnlock()
+
+	s.aiMu.Lock()
+	defer s.aiMu.Unlock()
+	if s.aiMgr == nil {
+		s.aiMgr = ai.NewClientManager(s.AI)
+		s.aiMgrSeed = s.AI
+	} else if !s.aiMgrSwapped && s.AI != s.aiMgrSeed {
+		s.aiMgr.Swap(s.AI)
+		s.aiMgrSeed = s.AI
+	}
+	return s.aiMgr
+}
+
+// @relation(SPEC-018)
+func (s *Server) wireAIConsumers() {
+	s.ensureAIManager()
+	if s.Grill != nil && s.Grill.ClientProvider == nil {
+		s.Grill.ClientProvider = func() (ai.Client, func()) {
+			return s.ensureAIManager().Acquire()
+		}
+	}
+	if s.Verifier != nil && s.Verifier.AIProvider == nil {
+		s.Verifier.AIProvider = func() (ai.Client, func()) {
+			return s.ensureAIManager().Acquire()
+		}
+	}
+	if s.Runner != nil && s.Runner.AgentProvider == nil {
+		s.Runner.AgentProvider = func() (ai.AgentExecutor, func()) {
+			return s.ensureAIManager().AcquireAgent()
+		}
+	}
+}
+
 func (s *Server) RegisterRoutes(mux *http.ServeMux) {
+	s.wireAIConsumers()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 
 	// Product Charter, Strict EARS & Live Assurance Evidence Chain
@@ -62,6 +119,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/items/{key}/revisions", s.handleListItemRevisions)
 	mux.HandleFunc("POST /api/items/{key}/revisions/{version}/rollback", s.handleRollbackItemRevision)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
+	mux.HandleFunc("DELETE /api/links/{id}", s.handleDeleteLink)
 
 	// AI Grill 3-Phase API
 	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
@@ -100,6 +158,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
+	mux.HandleFunc("GET /api/runner/jobs/{id}", s.handleGetImplJob)
+	mux.HandleFunc("POST /api/runner/jobs/{id}/cancel", s.handleCancelImplJob)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
 
@@ -388,8 +448,13 @@ func (s *Server) handleRollbackItemRevision(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// @relation(SPEC-019)
 func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
+	actor, ok := s.requireAdmin(w, r, "item.delete", key)
+	if !ok {
+		return
+	}
 	if err := s.Store.DeleteItem(r.Context(), key); errors.Is(err, db.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -397,6 +462,7 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "item.delete", key, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": key})
 }
 
@@ -452,6 +518,24 @@ func (s *Server) handleCreateLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "linked"})
+}
+
+// @relation(SPEC-002)
+func (s *Server) handleDeleteLink(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimSpace(r.PathValue("id"))
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid link id"))
+		return
+	}
+	if err := s.Store.DeleteLink(r.Context(), id); errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	} else if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 
 func (s *Server) handleListGrillSessions(w http.ResponseWriter, r *http.Request) {
@@ -660,14 +744,14 @@ func (s *Server) handlePreviewPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"spec": spec, "prompt": prompt})
 }
 
-func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
-	var req runner.RunRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+// @relation(SPEC-019)
+func (s *Server) handleGetImplJob(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	job, err := s.Store.GetImplJob(r.Context(), id)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	req.StartedBy = currentUser(r)
-	job, err := s.Runner.Start(r.Context(), req)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -675,10 +759,66 @@ func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, job)
 }
 
+// @relation(SPEC-019)
+func (s *Server) handleCancelImplJob(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	actor, ok := s.requireAdmin(w, r, "runner.cancel", id)
+	if !ok {
+		return
+	}
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
+		return
+	}
+	canceled := s.Runner.CancelJob(id)
+	logging.Audit(r.Context(), actor, "runner.cancel", id, "success", "canceled", canceled, "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":       id,
+		"canceled": canceled,
+	})
+}
+
+// @relation(SPEC-019)
+func (s *Server) handleStartRunner(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "runner.start", "runner")
+	if !ok {
+		return
+	}
+	if s.Runner == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
+		return
+	}
+	var req runner.RunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	req.StartedBy = actor
+	job, err := s.Runner.StartAsync(s.baseContext(), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, runner.ErrInvalidRunnerMode):
+			writeErr(w, http.StatusBadRequest, err)
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusNotFound, err)
+		default:
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	logging.Audit(r.Context(), actor, "runner.start", req.SpecKey, "success", "mode", req.Mode, "job_id", job.ID, "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+// @relation(SPEC-019)
 // handleDemoSeed はAPIテスト用シードエンドポイント（UIメインナビからは除外）
 func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "demo.seed", "demo_seed")
+	if !ok {
+		return
+	}
 	ctx := r.Context()
-	user := currentUser(r)
+	user := actor
 
 	req1, err := s.Store.CreateItem(ctx, db.Item{
 		ItemType: "req", Title: "設定ファイル読み込みの耐障害性向上", Component: "config", Priority: 1, Status: "approved", CreatedBy: user,
@@ -731,14 +871,13 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	logging.Audit(ctx, actor, "demo.seed", "demo_seed", "success", "spec_key", spec1.Key, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "specs": []string{spec1.Key}})
 }
 
 // @relation(SPEC-018)
 func (s *Server) handleGetAIConfig(w http.ResponseWriter, _ *http.Request) {
-	s.aiMu.RLock()
-	desc := ai.DescribeClient(s.AI)
-	s.aiMu.RUnlock()
+	desc := ai.DescribeClient(s.ensureAIManager().Current())
 	writeJSON(w, http.StatusOK, desc)
 }
 
@@ -753,39 +892,59 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.aiMu.Lock()
+
+	s.aiConfigMu.Lock()
+	defer s.aiConfigMu.Unlock()
+
+	s.aiMu.RLock()
 	existingTok := s.aiToken
 	if existingTok == "" {
 		existingTok = s.GHToken
 	}
+	s.aiMu.RUnlock()
+
 	cl, desc, err := ai.BuildClientFromConfig(in, existingTok)
 	if err != nil {
-		s.aiMu.Unlock()
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if prev, ok := s.AI.(*ai.CopilotSDKClient); ok && prev != nil {
-		_ = prev.Close()
+
+	if s.Store != nil {
+		sanitized := ai.SanitizeForPersistence(desc)
+		raw, mErr := json.Marshal(sanitized)
+		if mErr != nil {
+			if closer, ok := cl.(io.Closer); ok && closer != nil {
+				_ = closer.Close()
+			}
+			writeErr(w, http.StatusInternalServerError, mErr)
+			return
+		}
+		if pErr := s.Store.SetAppSetting(r.Context(), teamAIConfigSettingKey, string(raw)); pErr != nil {
+			if closer, ok := cl.(io.Closer); ok && closer != nil {
+				_ = closer.Close()
+			}
+			writeErr(w, http.StatusInternalServerError, pErr)
+			return
+		}
 	}
-	s.AI = cl
+
+	mgr := s.ensureAIManager()
+	s.aiMu.Lock()
+	s.aiMgrSwapped = true
 	if strings.TrimSpace(in.Token) != "" {
 		s.aiToken = strings.TrimSpace(in.Token)
 	}
-	if s.Grill != nil {
-		s.Grill.Client = cl
-	}
-	if s.Verifier != nil {
-		s.Verifier.AI = cl
-	}
-
 	s.aiMu.Unlock()
+
+	mgr.Swap(cl)
 	logging.Audit(r.Context(), actor, "ai.team_config.update", desc.ActiveName, "success", "provider", desc.Provider, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, desc)
 }
 
 // @relation(SPEC-018)
 func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
-	cl, scope, _, _ := s.resolveAIForRequest(r)
+	cl, release, scope, _, _ := s.resolveAIForRequest(r)
+	defer release()
 	if cl == nil {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("AI client not initialized"))
 		return
@@ -834,7 +993,8 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cl, scope, login, _ := s.resolveAIForRequest(r)
+	cl, release, scope, login, _ := s.resolveAIForRequest(r)
+	defer release()
 
 	var ctxParts []string
 	contextLabel := "ワークスペース全体"

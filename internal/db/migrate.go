@@ -1,0 +1,213 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// ErrSchemaVersionTooNew is returned when the SQLite database has a higher
+// PRAGMA user_version than this binary supports.
+var ErrSchemaVersionTooNew = errors.New("database schema version is newer than supported")
+
+// Migration represents a single sequential SQLite schema migration step.
+type Migration struct {
+	Version int
+	Name    string
+	SQL     string
+	Fn      func(ctx context.Context, tx *sql.Tx) error
+}
+
+// AppliedMigration records a migration version persisted in schema_migrations.
+type AppliedMigration struct {
+	Version   int       `json:"version"`
+	Name      string    `json:"name"`
+	AppliedAt time.Time `json:"applied_at"`
+}
+
+const createSchemaMigrationsTableSQL = `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`
+
+// defaultMigrations defines the ordered sequence of SQLite schema migrations.
+// Future schema changes MUST be appended with strictly sequential Version numbers.
+// @relation(SPEC-001)
+// @relation(SPEC-002)
+var defaultMigrations = []Migration{
+	{
+		Version: 1,
+		Name:    "initial_schema",
+		SQL:     schemaSQL,
+	},
+}
+
+// LatestSchemaVersion returns the highest schema version supported by this binary.
+func LatestSchemaVersion() int {
+	if len(defaultMigrations) == 0 {
+		return 0
+	}
+	return defaultMigrations[len(defaultMigrations)-1].Version
+}
+
+// SchemaVersion returns the current SQLite PRAGMA user_version of the database.
+func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
+	return readUserVersion(ctx, s.DB)
+}
+
+// AppliedMigrations returns all migration records ordered by version ascending.
+func (s *Store) AppliedMigrations(ctx context.Context) ([]AppliedMigration, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("query schema_migrations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	res := make([]AppliedMigration, 0)
+	for rows.Next() {
+		var m AppliedMigration
+		if err := rows.Scan(&m.Version, &m.Name, &m.AppliedAt); err != nil {
+			return nil, fmt.Errorf("scan schema_migrations: %w", err)
+		}
+		res = append(res, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate schema_migrations: %w", err)
+	}
+	return res, nil
+}
+
+func readUserVersion(ctx context.Context, conn *sql.DB) (int, error) {
+	var version int
+	if err := conn.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return 0, fmt.Errorf("read PRAGMA user_version: %w", err)
+	}
+	return version, nil
+}
+
+func hasLegacyCoreTable(ctx context.Context, conn *sql.DB) (bool, error) {
+	var name string
+	err := conn.QueryRowContext(
+		ctx,
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'items'`,
+	).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check legacy schema: %w", err)
+	}
+	return name == "items", nil
+}
+
+func validateMigrations(migrations []Migration) error {
+	for i, m := range migrations {
+		expected := i + 1
+		if m.Version != expected {
+			return fmt.Errorf("invalid migration sequence at index %d: got version %d, want %d", i, m.Version, expected)
+		}
+		if m.Name == "" {
+			return fmt.Errorf("migration v%d must have a non-empty name", m.Version)
+		}
+		if m.SQL == "" && m.Fn == nil {
+			return fmt.Errorf("migration v%d (%s) must define SQL or Fn", m.Version, m.Name)
+		}
+	}
+	return nil
+}
+
+// applyMigrations upgrades the SQLite schema sequentially using PRAGMA user_version.
+// Both brand-new DBs and legacy unmanaged v0 DBs (where core tables already exist
+// with user_version = 0) are safely transitioned to v1 baseline before applying
+// subsequent migrations, each wrapped in its own transaction.
+func applyMigrations(ctx context.Context, conn *sql.DB, migrations []Migration) error {
+	if err := validateMigrations(migrations); err != nil {
+		return err
+	}
+	if len(migrations) == 0 {
+		return nil
+	}
+
+	currentVersion, err := readUserVersion(ctx, conn)
+	if err != nil {
+		return err
+	}
+	latestVersion := migrations[len(migrations)-1].Version
+	if currentVersion > latestVersion {
+		return fmt.Errorf("%w: db=%d, supported=%d", ErrSchemaVersionTooNew, currentVersion, latestVersion)
+	}
+	if currentVersion == latestVersion {
+		return nil
+	}
+
+	isLegacyV0 := false
+	if currentVersion == 0 {
+		isLegacyV0, err = hasLegacyCoreTable(ctx, conn)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, m := range migrations {
+		if m.Version <= currentVersion {
+			continue
+		}
+		if err := runSingleMigration(ctx, conn, m, isLegacyV0); err != nil {
+			return err
+		}
+		isLegacyV0 = false
+	}
+	return nil
+}
+
+func runSingleMigration(ctx context.Context, conn *sql.DB, m Migration, isLegacyV0 bool) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin migration v%d (%s): %w", m.Version, m.Name, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if m.SQL != "" {
+		if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
+			return fmt.Errorf("exec migration v%d (%s): %w", m.Version, m.Name, err)
+		}
+	}
+	if m.Fn != nil {
+		if err := m.Fn(ctx, tx); err != nil {
+			return fmt.Errorf("run migration fn v%d (%s): %w", m.Version, m.Name, err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, createSchemaMigrationsTableSQL); err != nil {
+		return fmt.Errorf("ensure schema_migrations table at v%d: %w", m.Version, err)
+	}
+
+	recordName := m.Name
+	if m.Version == 1 && isLegacyV0 {
+		recordName = m.Name + " (adopted legacy v0)"
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT OR REPLACE INTO schema_migrations(version, name) VALUES (?, ?)`,
+		m.Version,
+		recordName,
+	); err != nil {
+		return fmt.Errorf("record migration v%d (%s): %w", m.Version, m.Name, err)
+	}
+
+	// PRAGMA user_version accepts only an integer literal (not a bind parameter)
+	// and participates in the surrounding SQLite transaction.
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.Version)); err != nil {
+		return fmt.Errorf("set PRAGMA user_version = %d: %w", m.Version, err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migration v%d (%s): %w", m.Version, m.Name, err)
+	}
+	return nil
+}

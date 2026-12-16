@@ -1,0 +1,376 @@
+<script lang="ts">
+  // @relation(SPEC-022)
+  // @relation(SPEC-017)
+  import type { GitHubMilestone, GitHubWorkspaceOverview } from '../../lib/api';
+  import Icon from '../Icon.svelte';
+  import EmptyState from '../ui/EmptyState.svelte';
+  import StatusBadge from '../ui/StatusBadge.svelte';
+
+  interface Props {
+    overview: GitHubWorkspaceOverview;
+    canManage?: boolean;
+    onOpenSpec?: (key: string) => void;
+    onOpenReleaseModal: (milestoneNum?: number, suggestedTitle?: string) => void;
+    onEditMilestone: (m: GitHubMilestone) => void;
+    onToggleMilestoneState: (m: GitHubMilestone) => void;
+    onDeleteMilestone: (m: GitHubMilestone) => void;
+  }
+
+  let {
+    overview,
+    canManage = false,
+    onOpenSpec,
+    onOpenReleaseModal,
+    onEditMilestone,
+    onToggleMilestoneState,
+    onDeleteMilestone,
+  }: Props = $props();
+</script>
+
+<div class="scroll-region releases-layout">
+  <section class="section-block">
+    <div class="section-head">
+      <h3>
+        <Icon name="target" size={16} class="ico-muted" />
+        リリース計画（Milestones）と品質準備率
+      </h3>
+      <span class="muted section-sub">期日あり＝計画線先行 / 期日なし＝機能先行 の両運用に対応</span>
+    </div>
+
+    {#if overview.readiness.length === 0}
+      <EmptyState message="マイルストーンがまだありません。「新規マイルストーン」から作成してください。" />
+    {:else}
+      <div class="ms-grid">
+        {#each overview.readiness as r (r.milestone_number)}
+          {@const rawMs = overview.milestones.find((m) => m.number === r.milestone_number)}
+          <article class="card ms-card" data-testid="milestone-card">
+            <div class="ms-card-head">
+              <div class="ms-title-row">
+                <StatusBadge tone={r.state === 'open' ? 'ok' : 'neutral'}>
+                  {r.state === 'open' ? '進行中' : 'クローズ済'}
+                </StatusBadge>
+                <StatusBadge tone={r.planning_mode === 'time_boxed' ? 'info' : 'warn'}>
+                  {r.planning_mode === 'time_boxed' ? '計画線先行' : '機能先行'}
+                </StatusBadge>
+                <a class="ms-title" href={r.html_url} target="_blank" rel="noreferrer">{r.title}</a>
+              </div>
+              <div class="ms-due">
+                {#if r.due_on}
+                  <Icon name="clock" size={12} />
+                  期日: <code>{r.due_on}</code>
+                {:else}
+                  <span class="muted">期日未設定</span>
+                {/if}
+              </div>
+            </div>
+
+            {#if r.description}
+              <p class="ms-desc">{r.description}</p>
+            {/if}
+
+            <div class="readiness-bars">
+              <div class="bar-block">
+                <div class="bar-head">
+                  <span>Issue 消化率</span>
+                  <strong>{r.issue_completion_pct}% ({r.closed_issues}/{r.total_issues})</strong>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill bar-fill-issue" style="width: {r.issue_completion_pct}%"></div>
+                </div>
+              </div>
+              <div class="bar-block">
+                <div class="bar-head">
+                  <span>仕様検証 PASS 率</span>
+                  <strong>{r.spec_pass_pct}% ({r.linked_specs_passed}/{r.linked_specs_total})</strong>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill bar-fill-spec" style="width: {r.spec_pass_pct}%"></div>
+                </div>
+              </div>
+            </div>
+
+            {#if r.linked_stories.length > 0 || r.linked_specs.length > 0}
+              <div class="ms-specs-strip">
+                {#each r.linked_stories as st (st.key)}
+                  <button type="button" class="spec-chip" onclick={() => onOpenSpec?.(st.key)}>
+                    <code>{st.key}</code>
+                  </button>
+                {/each}
+                {#each r.linked_specs as sp (sp.key)}
+                  <button type="button" class="spec-chip" onclick={() => onOpenSpec?.(sp.key)}>
+                    <code>{sp.key}</code>
+                    {#if sp.verdict === 'consistent'}
+                      <Icon name="check-circle" size={11} class="ico-ok" />
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+
+            <div class="ms-actions">
+              <button
+                type="button"
+                class="btn primary small"
+                disabled={!canManage}
+                title={canManage
+                  ? 'リリースノートを生成して Draft Release を作成します'
+                  : 'Draft Release の作成には管理者ログインが必要です'}
+                onclick={() => onOpenReleaseModal(r.milestone_number, r.title)}
+              >
+                <Icon name="sparkles" size={12} />
+                リリースノート生成・Draft作成
+              </button>
+              {#if rawMs}
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
+                  onclick={() => onEditMilestone(rawMs)}
+                >
+                  <Icon name="pencil" size={12} />
+                  編集
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
+                  onclick={() => onToggleMilestoneState(rawMs)}
+                >
+                  {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost small danger-text"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
+                  onclick={() => onDeleteMilestone(rawMs)}
+                >
+                  <Icon name="trash" size={12} />
+                  削除
+                </button>
+              {/if}
+            </div>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </section>
+
+  <section class="section-block">
+    <div class="section-head">
+      <h3>
+        <Icon name="sparkles" size={16} class="ico-muted" />
+        GitHub Releases
+      </h3>
+    </div>
+    {#if overview.releases.length === 0}
+      <EmptyState message="GitHub Releases はまだ作成されていません。" />
+    {:else}
+      <div class="release-list">
+        {#each overview.releases as rel (rel.id)}
+          <div class="card release-row">
+            <div class="rel-info">
+              <code class="rel-tag">{rel.tag_name}</code>
+              <StatusBadge tone={rel.draft ? 'warn' : rel.prerelease ? 'info' : 'ok'}>
+                {rel.draft ? 'Draft' : rel.prerelease ? 'Pre-release' : 'Published'}
+              </StatusBadge>
+              <span class="rel-name">{rel.name || rel.tag_name}</span>
+            </div>
+            <a class="btn ghost small" href={rel.html_url} target="_blank" rel="noreferrer">
+              <Icon name="external-link" size={12} />
+              GitHub で開く
+            </a>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .scroll-region {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .releases-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 16px;
+  }
+  .section-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .section-head h3 {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+  }
+  .section-sub {
+    font-size: 12px;
+  }
+  .ms-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 12px;
+  }
+  .ms-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    margin-bottom: 0;
+  }
+  .ms-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ms-title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ms-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .ms-title:hover {
+    color: var(--info);
+  }
+  .ms-due {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .ms-desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .readiness-bars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .bar-block {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .bar-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .bar-head strong {
+    color: var(--text);
+    font-family: var(--mono);
+  }
+  .bar-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+  .bar-fill-issue {
+    background: var(--info);
+  }
+  .bar-fill-spec {
+    background: var(--ok);
+  }
+  .ms-specs-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .spec-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(240, 180, 41, 0.1);
+    border: 1px solid rgba(240, 180, 41, 0.3);
+    color: var(--accent);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .spec-chip code {
+    font-family: var(--mono);
+    font-weight: 600;
+  }
+  .ms-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .danger-text {
+    color: var(--ng);
+  }
+  .release-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .release-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 0;
+    flex-wrap: wrap;
+  }
+  .rel-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .rel-tag {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 12.5px;
+    color: var(--accent);
+  }
+  .rel-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+</style>
