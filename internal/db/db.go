@@ -165,9 +165,9 @@ func Open(path string) (*Store, error) {
 	}
 	conn.SetMaxOpenConns(1)
 
-	if _, err := conn.Exec(schemaSQL); err != nil {
+	if err := applyMigrations(context.Background(), conn, defaultMigrations); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("init schema: %w", err)
+		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 	return &Store{DB: conn}, nil
 }
