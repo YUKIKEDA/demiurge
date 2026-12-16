@@ -753,6 +753,131 @@ func (s *Store) TraceDown(ctx context.Context, rootKey string) ([]Item, error) {
 	return results, rows.Err()
 }
 
+// TracedImpactItem represents a downstream item discovered during impact analysis.
+type TracedImpactItem struct {
+	Item        Item   `json:"item"`
+	Depth       int    `json:"depth"`
+	ViaLinkType string `json:"via_link_type,omitempty"`
+}
+
+// @relation(SPEC-002)
+// TraceImpactItems traverses downstream links (derives_from, decided_by, depends_on, implements)
+// starting from rootKey with cycle detection and deduplication.
+func (s *Store) TraceImpactItems(ctx context.Context, rootKey string) ([]TracedImpactItem, error) {
+	const q = `
+		WITH RECURSIVE trace(id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at, depth, via_link_type, path) AS (
+			SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at, 0, '', ',' || id || ','
+			FROM items WHERE key = ?
+			UNION ALL
+			SELECT c.id, c.key, c.item_type, c.title, c.body_md, c.status, c.component, c.priority, c.created_by, c.approved_by, c.approved_at, c.source_ref, c.metadata_json, c.created_at, c.updated_at, t.depth + 1, l.link_type, t.path || c.id || ','
+			FROM items c
+			JOIN item_links l ON l.source_id = c.id
+			JOIN trace t ON l.target_id = t.id
+			WHERE l.link_type IN ('derives_from', 'decided_by')
+			  AND t.depth < 20
+			  AND instr(t.path, ',' || c.id || ',') = 0
+		)
+		SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at, depth, via_link_type
+		FROM trace
+		ORDER BY depth ASC, key ASC`
+
+	rows, err := s.DB.QueryContext(ctx, q, rootKey)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	results := make([]TracedImpactItem, 0)
+	seen := make(map[string]struct{})
+	for rows.Next() {
+		var it Item
+		var depth int
+		var via string
+		if scanErr := rows.Scan(
+			&it.ID, &it.Key, &it.ItemType, &it.Title, &it.BodyMD, &it.Status, &it.Component, &it.Priority,
+			&it.CreatedBy, &it.ApprovedBy, &it.ApprovedAt, &it.SourceRef, &it.MetadataJSON, &it.CreatedAt, &it.UpdatedAt,
+			&depth, &via,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		if _, ok := seen[it.ID]; ok {
+			continue
+		}
+		seen[it.ID] = struct{}{}
+		results = append(results, TracedImpactItem{
+			Item:        it,
+			Depth:       depth,
+			ViaLinkType: via,
+		})
+	}
+	return results, rows.Err()
+}
+
+// LinkedPullRequest pairs a PullRequest with the item keys referencing it.
+type LinkedPullRequest struct {
+	PR         PullRequest
+	LinkedKeys []string
+}
+
+// ListPullRequestsForItems returns all Pull Requests linked to any of the specified item IDs.
+func (s *Store) ListPullRequestsForItems(ctx context.Context, itemIDs []string) ([]LinkedPullRequest, error) {
+	if len(itemIDs) == 0 {
+		return []LinkedPullRequest{}, nil
+	}
+	placeholders := make([]string, len(itemIDs))
+	args := make([]any, len(itemIDs))
+	for i, id := range itemIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	q := `
+		SELECT pr.id, pr.repo_id, r.owner, r.repo, pr.pr_number, pr.title, pr.body, pr.html_url, pr.state, pr.head_sha, pr.ci_status, pr.updated_at_gh, i.key
+		FROM item_pr_links l
+		JOIN github_pull_requests pr ON pr.id = l.pr_id
+		JOIN github_repos r ON r.id = pr.repo_id
+		JOIN items i ON i.id = l.item_id
+		WHERE l.item_id IN (` + strings.Join(placeholders, ",") + `)
+		ORDER BY CASE WHEN pr.state = 'open' THEN 0 ELSE 1 END, pr.updated_at_gh DESC, pr.pr_number DESC`
+
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	byPRID := make(map[int64]int)
+	out := make([]LinkedPullRequest, 0)
+	for rows.Next() {
+		var pr PullRequest
+		var itemKey string
+		if scanErr := rows.Scan(
+			&pr.ID, &pr.RepoID, &pr.Owner, &pr.Repo, &pr.PRNumber, &pr.Title, &pr.Body,
+			&pr.HTMLURL, &pr.State, &pr.HeadSHA, &pr.CIStatus, &pr.UpdatedAtGH, &itemKey,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		if idx, ok := byPRID[pr.ID]; ok {
+			found := false
+			for _, k := range out[idx].LinkedKeys {
+				if k == itemKey {
+					found = true
+					break
+				}
+			}
+			if !found {
+				out[idx].LinkedKeys = append(out[idx].LinkedKeys, itemKey)
+			}
+			continue
+		}
+		byPRID[pr.ID] = len(out)
+		out = append(out, LinkedPullRequest{
+			PR:         pr,
+			LinkedKeys: []string{itemKey},
+		})
+	}
+	return out, rows.Err()
+}
+
 // Grill セッション関連
 func (s *Store) CreateGrillSession(ctx context.Context, gs GrillSession) (GrillSession, error) {
 	if gs.ID == "" {

@@ -8,6 +8,7 @@
     type ImplJob,
     type Item,
     type ItemDetailResponse,
+    type ItemImpactResponse,
     type ItemLink,
     type ItemRevision,
     type RollbackItemResponse,
@@ -18,6 +19,7 @@
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import ImpactAnalysisPanel from './ImpactAnalysisPanel.svelte';
   import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
   import SpecsExportModal from './SpecsExportModal.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
@@ -124,6 +126,9 @@
   let editChangeNote = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let showImpact = $state(false);
+  let impactData = $state<ItemImpactResponse | null>(null);
+  let impactLoading = $state(false);
   let showRevisions = $state(false);
   let revisions = $state<ItemRevision[]>([]);
   let revisionsLoading = $state(false);
@@ -232,6 +237,8 @@
       selectedEARS = null;
       selectedImpls = [];
       selectedTests = [];
+      showImpact = false;
+      impactData = null;
       showRevisions = false;
       revisions = [];
       editMode = false;
@@ -317,6 +324,11 @@
       editComponent = res.item.component;
       editChangeNote = '';
       liveLintPreview = res.ears || null;
+      if (showImpact) {
+        loadImpact(res.item.key);
+      } else {
+        impactData = null;
+      }
       if (showRevisions) {
         loadRevisions(res.item.key);
       } else {
@@ -484,6 +496,25 @@
       await loadJobs();
     } catch (e) {
       onNotify('ジョブキャンセルエラー: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function loadImpact(key: string) {
+    impactLoading = true;
+    try {
+      impactData = await apiFetch<ItemImpactResponse>(`/api/items/${encodeURIComponent(key)}/impact`);
+    } catch (e) {
+      onNotify('影響範囲取得エラー: ' + (e as Error).message, 'error');
+    } finally {
+      impactLoading = false;
+    }
+  }
+
+  async function toggleImpact() {
+    if (!selectedItem) return;
+    showImpact = !showImpact;
+    if (showImpact) {
+      await loadImpact(selectedItem.key);
     }
   }
 
@@ -825,6 +856,16 @@
             <button
               type="button"
               class="btn secondary small"
+              onclick={toggleImpact}
+              data-testid="toggle-impact-btn"
+              aria-expanded={showImpact}
+            >
+              <Icon name="network" size={13} />
+              影響範囲
+            </button>
+            <button
+              type="button"
+              class="btn secondary small"
               onclick={toggleRevisions}
               data-testid="toggle-revisions-btn"
               aria-expanded={showRevisions}
@@ -876,6 +917,16 @@
             hasUnsavedChanges={isDirty}
             onClose={() => (showRevisions = false)}
             onRollback={rollbackRevision}
+          />
+        {/if}
+
+        {#if showImpact}
+          <ImpactAnalysisPanel
+            impact={impactData}
+            loading={impactLoading}
+            onClose={() => (showImpact = false)}
+            onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
+            onSelectKey={selectItem}
           />
         {/if}
 

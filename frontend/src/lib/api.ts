@@ -140,6 +140,55 @@ export interface ConsistencyCheck {
   checked_at: string;
 }
 
+export interface TracedImpactItem {
+  item: Item;
+  depth: number;
+  via_link_type?: string;
+}
+
+export interface ImpactPR {
+  id: number;
+  owner?: string;
+  repo?: string;
+  pr_number: number;
+  title: string;
+  html_url: string;
+  state: string;
+  ci_status: string;
+  linked_keys: string[];
+}
+
+export interface ImpactIssue {
+  number: number;
+  title: string;
+  state: string;
+  html_url: string;
+  labels: string[];
+  linked_keys: string[];
+}
+
+export interface ImpactSummary {
+  affected_items: number;
+  affected_specs: number;
+  impl_files: number;
+  test_functions: number;
+  open_prs: number;
+  total_prs: number;
+  open_issues: number;
+  total_issues: number;
+}
+
+export interface ItemImpactResponse {
+  root: Item;
+  downstream_items: TracedImpactItem[];
+  implementations: CodeEvidence[];
+  tests: CodeEvidence[];
+  pull_requests: ImpactPR[];
+  issues: ImpactIssue[];
+  github_configured: boolean;
+  summary: ImpactSummary;
+}
+
 export interface SpecSyncFile {
   key: string;
   item_type: string;
