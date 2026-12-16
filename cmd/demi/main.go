@@ -128,6 +128,20 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	// Product Charter + 厳格EARS + ローカルコード証跡の初回静的検証を実行
 	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	if len(cfg.Verify.Runners) > 0 {
+		runners := make([]verify.TestRunnerSpec, 0, len(cfg.Verify.Runners))
+		for _, rc := range cfg.Verify.Runners {
+			runners = append(runners, verify.TestRunnerSpec{
+				Name:       rc.Name,
+				Kind:       rc.Kind,
+				Dir:        rc.Dir,
+				Command:    rc.Command,
+				ReportFile: rc.ReportFile,
+				TimeoutSec: rc.TimeoutSec,
+			})
+		}
+		assurance.SetTestRunners(runners)
+	}
 	if scanErr := assurance.ScanStatic(); scanErr != nil {
 		log.Printf("[assurance] initial static scan warning: %v", scanErr)
 	} else {
