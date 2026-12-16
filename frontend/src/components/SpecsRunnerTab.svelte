@@ -19,6 +19,7 @@
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
   import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
+  import SpecsExportModal from './SpecsExportModal.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
@@ -75,6 +76,7 @@
   let taskItems = $derived(items.filter((it) => it.item_type === 'task'));
   let jobs = $state<ImplJob[]>([]);
   let jobsExpanded = $state(false);
+  let exportModalOpen = $state(false);
   let searchQuery = $state('');
   let filterType = $state('');
   let filterStatus = $state('');
@@ -503,10 +505,22 @@
       {GLOSSARY.navSpecs.label}
       <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
     </h2>
-    <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
-      <Icon name="plus" size={14} />
-      新規作成
-    </button>
+    <div class="specs-header-actions">
+      <button
+        type="button"
+        class="btn secondary"
+        onclick={() => (exportModalOpen = true)}
+        data-testid="specs-export-btn"
+        title="SQLite の仕様と specs/*.md の差分を確認して書き出し・PR 作成を行います"
+      >
+        <Icon name="git-branch" size={14} />
+        GitOps 同期
+      </button>
+      <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
+        <Icon name="plus" size={14} />
+        新規作成
+      </button>
+    </div>
   </div>
 
   <div class="card filter-bar">
@@ -1082,7 +1096,22 @@
   </div>
 </div>
 
+<SpecsExportModal
+  open={exportModalOpen}
+  onClose={() => (exportModalOpen = false)}
+  {onNotify}
+  onSynced={() => {
+    loadItems();
+    loadTree();
+  }}
+/>
+
 <style>
+  .specs-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
   .specs-shell {
     display: flex;
     flex-direction: column;

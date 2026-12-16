@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -100,10 +99,16 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 	maxSeq := make(map[string]int)
 	for _, doc := range docs {
 		fm := doc.fm
-		if _, err := store.GetItemByKey(ctx, fm.Key); err == nil {
-			_, err = store.UpdateItem(ctx, fm.Key, fm.Title, doc.body, fm.Status, fm.Component, fm.Priority, "bootstrap", "sync from "+filepath.Base(doc.file))
-			if err != nil {
-				return imported, err
+		if existing, getErr := store.GetItemByKey(ctx, fm.Key); getErr == nil {
+			changed := existing.Title != fm.Title ||
+				strings.TrimSpace(strings.ReplaceAll(existing.BodyMD, "\r\n", "\n")) != strings.TrimSpace(doc.body) ||
+				(fm.Status != "" && existing.Status != fm.Status) ||
+				(fm.Component != "" && existing.Component != fm.Component) ||
+				(fm.Priority > 0 && existing.Priority != fm.Priority)
+			if changed {
+				if _, updErr := store.UpdateItem(ctx, fm.Key, fm.Title, doc.body, fm.Status, fm.Component, fm.Priority, "bootstrap", "sync from "+filepath.Base(doc.file)); updErr != nil {
+					return imported, updErr
+				}
 			}
 		} else {
 			_, err = store.CreateItem(ctx, db.Item{
@@ -165,41 +170,16 @@ func ExportToDir(ctx context.Context, store *db.Store, specsDir string) (int, er
 	exported := 0
 	for _, it := range items {
 		subDir := filepath.Join(specsDir, it.ItemType)
-		if err := os.MkdirAll(subDir, 0o755); err != nil {
-			return exported, err
+		if mkErr := os.MkdirAll(subDir, 0o755); mkErr != nil {
+			return exported, mkErr
 		}
-		fm := SpecFrontmatter{
-			Key:       it.Key,
-			ItemType:  it.ItemType,
-			Title:     it.Title,
-			Component: it.Component,
-			Priority:  it.Priority,
-			Status:    it.Status,
+		raw, renderErr := RenderItemMarkdown(ctx, store, it)
+		if renderErr != nil {
+			return exported, renderErr
 		}
-		links, _ := store.ListLinksForItem(ctx, it.ID)
-		for _, l := range links {
-			if l.SourceID == it.ID {
-				fm.Links = append(fm.Links, struct {
-					Target string `yaml:"target"`
-					Type   string `yaml:"type"`
-				}{Target: l.TargetKey, Type: l.LinkType})
-			}
-		}
-		var buf bytes.Buffer
-		buf.WriteString("---\n")
-		enc := yaml.NewEncoder(&buf)
-		enc.SetIndent(2)
-		if err := enc.Encode(fm); err != nil {
-			return exported, err
-		}
-		_ = enc.Close()
-		buf.WriteString("---\n\n")
-		buf.WriteString(strings.TrimSpace(it.BodyMD))
-		buf.WriteString("\n")
-
 		outFile := filepath.Join(subDir, it.Key+".md")
-		if err := os.WriteFile(outFile, buf.Bytes(), 0o644); err != nil {
-			return exported, err
+		if writeErr := os.WriteFile(outFile, raw, 0o644); writeErr != nil {
+			return exported, writeErr
 		}
 		exported++
 	}
