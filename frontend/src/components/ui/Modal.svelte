@@ -1,6 +1,8 @@
 <script lang="ts">
+  // @relation(SPEC-017)
   // @relation(SPEC-020)
   import type { Snippet } from 'svelte';
+  import { focusTrap } from '../../lib/focusTrap';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -31,15 +33,7 @@
     footer,
   }: Props = $props();
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !disableEscape) {
-      e.preventDefault();
-      onClose();
-    }
-  }
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 <div class="ui-modal-backdrop" role="presentation" onclick={onClose}></div>
 <div
@@ -48,6 +42,7 @@
   aria-modal="true"
   aria-labelledby={titleId || undefined}
   aria-label={!titleId ? ariaLabel || title : undefined}
+  use:focusTrap={{ onEscape: disableEscape ? undefined : onClose }}
 >
   <div class="ui-modal-head">
     {#if header}

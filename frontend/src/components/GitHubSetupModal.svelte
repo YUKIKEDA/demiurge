@@ -13,7 +13,9 @@
     type GitHubRepo,
     type HealthInfo,
   } from '../lib/api';
+  import { onMount } from 'svelte';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
   import AdminAuthSection from './settings/AdminAuthSection.svelte';
   import AiCopilotSection from './settings/AiCopilotSection.svelte';
@@ -27,7 +29,7 @@
     onClose: () => void;
     onRefreshHealth: () => Promise<void>;
     onSyncNow?: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -95,7 +97,7 @@
     }
   });
 
-  $effect(() => {
+  onMount(() => {
     loadAll();
   });
 
@@ -116,7 +118,7 @@
     try {
       repos = await apiFetch<GitHubRepo[]>('/api/github/repos');
     } catch (e) {
-      onNotify('監視リポジトリ取得失敗: ' + (e as Error).message);
+      onNotify('監視リポジトリ取得失敗: ' + (e as Error).message, 'error');
     } finally {
       loadingRepos = false;
     }
@@ -165,7 +167,7 @@
 
   async function loginAdmin(token: string): Promise<boolean> {
     if (!token.trim()) {
-      onNotify('管理者トークンを入力してください');
+      onNotify('管理者トークンを入力してください', 'info');
       return false;
     }
     adminBusy = true;
@@ -175,10 +177,10 @@
         body: JSON.stringify({ token: token.trim() }),
       });
       await onRefreshHealth();
-      onNotify('管理者として認証しました');
+      onNotify('管理者として認証しました', 'success');
       return true;
     } catch (err) {
-      onNotify('管理者認証失敗: ' + (err as Error).message);
+      onNotify('管理者認証失敗: ' + (err as Error).message, 'error');
       return false;
     } finally {
       adminBusy = false;
@@ -190,9 +192,9 @@
     try {
       adminStatus = await apiFetch<AdminStatus>('/api/admin/logout', { method: 'POST' });
       await onRefreshHealth();
-      onNotify('管理者セッションを終了しました');
+      onNotify('管理者セッションを終了しました', 'success');
     } catch (err) {
-      onNotify('管理者ログアウト失敗: ' + (err as Error).message);
+      onNotify('管理者ログアウト失敗: ' + (err as Error).message, 'error');
     } finally {
       adminBusy = false;
     }
@@ -202,7 +204,7 @@
     rechecking = true;
     try {
       await Promise.all([onRefreshHealth(), loadAll()]);
-      onNotify('連携状態を再確認しました');
+      onNotify('連携状態を再確認しました', 'info');
     } finally {
       rechecking = false;
     }

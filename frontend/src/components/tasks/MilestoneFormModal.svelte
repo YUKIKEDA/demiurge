@@ -2,6 +2,7 @@
   // @relation(SPEC-022)
   import { untrack } from 'svelte';
   import { apiFetch, type GitHubMilestone } from '../../lib/api';
+  import type { NotifyFn } from '../../lib/toast';
   import Modal from '../ui/Modal.svelte';
 
   interface Props {
@@ -9,7 +10,7 @@
     target: { owner: string; repo: string };
     onClose: () => void;
     onSaved: () => Promise<void>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let { editingMilestone, target, onClose, onSaved, onNotify }: Props = $props();
@@ -21,7 +22,7 @@
 
   async function saveMilestone() {
     if (!msTitle.trim()) {
-      onNotify('マイルストーン名を入力してください');
+      onNotify('マイルストーン名を入力してください', 'info');
       return;
     }
     savingMilestone = true;
@@ -38,7 +39,7 @@
             clear_due_on: msDueOn.trim() === '',
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を更新しました`, 'success');
       } else {
         await apiFetch('/api/github/milestones', {
           method: 'POST',
@@ -50,12 +51,12 @@
             due_on: msDueOn.trim() || undefined,
           }),
         });
-        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`);
+        onNotify(`マイルストーン「${msTitle.trim()}」を作成しました`, 'success');
       }
       onClose();
       await onSaved();
     } catch (e) {
-      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingMilestone = false;
     }

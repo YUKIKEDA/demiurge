@@ -1,6 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-021)
   import { apiFetch, type GitHubWorkspaceIssue } from '../../lib/api';
+  import type { NotifyFn } from '../../lib/toast';
   import Modal from '../ui/Modal.svelte';
 
   interface Props {
@@ -8,7 +9,7 @@
     target: { owner: string; repo: string };
     onClose: () => void;
     onClosed: () => Promise<void>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let { issue, target, onClose, onClosed, onNotify }: Props = $props();
@@ -27,11 +28,11 @@
           state_reason: closeReason,
         }),
       });
-      onNotify(`Issue #${issue.number} をクローズしました`);
+      onNotify(`Issue #${issue.number} をクローズしました`, 'success');
       onClose();
       await onClosed();
     } catch (e) {
-      onNotify('Issue クローズに失敗しました: ' + (e as Error).message);
+      onNotify('Issue クローズに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       closingBusy = false;
     }

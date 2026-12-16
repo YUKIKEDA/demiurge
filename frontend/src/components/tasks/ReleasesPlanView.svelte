@@ -8,6 +8,7 @@
 
   interface Props {
     overview: GitHubWorkspaceOverview;
+    canManage?: boolean;
     onOpenSpec?: (key: string) => void;
     onOpenReleaseModal: (milestoneNum?: number, suggestedTitle?: string) => void;
     onEditMilestone: (m: GitHubMilestone) => void;
@@ -17,6 +18,7 @@
 
   let {
     overview,
+    canManage = false,
     onOpenSpec,
     onOpenReleaseModal,
     onEditMilestone,
@@ -109,20 +111,42 @@
               <button
                 type="button"
                 class="btn primary small"
+                disabled={!canManage}
+                title={canManage
+                  ? 'リリースノートを生成して Draft Release を作成します'
+                  : 'Draft Release の作成には管理者ログインが必要です'}
                 onclick={() => onOpenReleaseModal(r.milestone_number, r.title)}
               >
                 <Icon name="sparkles" size={12} />
                 リリースノート生成・Draft作成
               </button>
               {#if rawMs}
-                <button type="button" class="btn ghost small" onclick={() => onEditMilestone(rawMs)}>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
+                  onclick={() => onEditMilestone(rawMs)}
+                >
                   <Icon name="pencil" size={12} />
                   編集
                 </button>
-                <button type="button" class="btn ghost small" onclick={() => onToggleMilestoneState(rawMs)}>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
+                  onclick={() => onToggleMilestoneState(rawMs)}
+                >
                   {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
                 </button>
-                <button type="button" class="btn ghost small danger-text" onclick={() => onDeleteMilestone(rawMs)}>
+                <button
+                  type="button"
+                  class="btn ghost small danger-text"
+                  disabled={!canManage}
+                  title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
+                  onclick={() => onDeleteMilestone(rawMs)}
+                >
                   <Icon name="trash" size={12} />
                   削除
                 </button>

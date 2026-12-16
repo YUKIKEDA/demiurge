@@ -10,6 +10,7 @@
   interface Props {
     overview: GitHubWorkspaceOverview;
     primaryProject: GitHubProjectV2 | null;
+    canManage?: boolean;
     boardIssuesCount: number;
     projectOptionsFor: (iss: GitHubWorkspaceIssue) => Array<{ id: string; name: string }>;
     onOpenSpec?: (key: string) => void;
@@ -25,6 +26,7 @@
   let {
     overview,
     primaryProject,
+    canManage = false,
     boardIssuesCount,
     projectOptionsFor,
     onOpenSpec,
@@ -216,6 +218,7 @@
                     class="proj-status-select"
                     aria-label={`#${iss.number} のプロジェクトステータス`}
                     value={iss.project_item.status_id || ''}
+                    disabled={!canManage}
                     onchange={(e) => onUpdateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                   >
                     <option value="">ステータス未設定</option>
@@ -226,7 +229,10 @@
                   <button
                     type="button"
                     class="btn ghost small"
-                    title={`プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）`}
+                    disabled={!canManage}
+                    title={canManage
+                      ? `プロジェクト「${iss.project_item.project_title || primaryProject.title}」から除外（Issue 自体は残ります）`
+                      : '変更には管理者ログインが必要です'}
                     onclick={() => onRemoveIssueFromProject(iss)}
                   >
                     <Icon name="x" size={12} />
@@ -237,7 +243,10 @@
                   type="button"
                   class="btn ghost small add-proj-btn"
                   data-testid="add-to-project-btn"
-                  title={`プロジェクト「${primaryProject.title}」に追加`}
+                  disabled={!canManage}
+                  title={canManage
+                    ? `プロジェクト「${primaryProject.title}」に追加`
+                    : '変更には管理者ログインが必要です'}
                   onclick={() => onAddIssueToProject(iss)}
                 >
                   <Icon name="plus" size={12} />
@@ -246,17 +255,35 @@
               {/if}
             {/if}
 
-            <button type="button" class="btn ghost small" onclick={() => onEditIssue(iss)}>
+            <button
+              type="button"
+              class="btn ghost small"
+              disabled={!canManage}
+              title={canManage ? 'Issue を編集します' : '編集には管理者ログインが必要です'}
+              onclick={() => onEditIssue(iss)}
+            >
               <Icon name="pencil" size={12} />
               編集
             </button>
             {#if iss.state === 'open'}
-              <button type="button" class="btn ghost small" onclick={() => onCloseIssue(iss)}>
+              <button
+                type="button"
+                class="btn ghost small"
+                disabled={!canManage}
+                title={canManage ? 'Issue をクローズします' : 'クローズには管理者ログインが必要です'}
+                onclick={() => onCloseIssue(iss)}
+              >
                 <Icon name="check-circle" size={12} />
                 クローズ
               </button>
             {:else}
-              <button type="button" class="btn ghost small" onclick={() => onReopenIssue(iss)}>
+              <button
+                type="button"
+                class="btn ghost small"
+                disabled={!canManage}
+                title={canManage ? 'Issue を再オープンします' : '再オープンには管理者ログインが必要です'}
+                onclick={() => onReopenIssue(iss)}
+              >
                 <Icon name="rotate-ccw" size={12} />
                 再オープン
               </button>

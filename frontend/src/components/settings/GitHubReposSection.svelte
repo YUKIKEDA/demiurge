@@ -2,6 +2,7 @@
   // @relation(SPEC-016)
   // @relation(SPEC-020)
   import { apiFetch, type AdminStatus, type GitHubRepo } from '../../lib/api';
+  import type { NotifyFn } from '../../lib/toast';
   import Icon from '../Icon.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
 
@@ -15,7 +16,7 @@
     configured: boolean;
     onReloadRepos: () => Promise<void>;
     onRefreshHealth: () => Promise<void>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -45,7 +46,7 @@
     const o = owner.trim();
     const r = repo.trim();
     if (!o || !r) {
-      onNotify('owner と repo を両方入力してください');
+      onNotify('owner と repo を両方入力してください', 'info');
       return;
     }
     savingRepo = true;
@@ -63,9 +64,9 @@
       repo = '';
       localPath = '';
       await Promise.all([onReloadRepos(), onRefreshHealth()]);
-      onNotify(`監視リポジトリ ${o}/${r} を登録しました`);
+      onNotify(`監視リポジトリ ${o}/${r} を登録しました`, 'success');
     } catch (err) {
-      onNotify('リポジトリ登録失敗: ' + (err as Error).message);
+      onNotify('リポジトリ登録失敗: ' + (err as Error).message, 'error');
     } finally {
       savingRepo = false;
     }
@@ -76,9 +77,9 @@
     try {
       await apiFetch(`/api/github/repos/${gr.id}`, { method: 'DELETE' });
       await Promise.all([onReloadRepos(), onRefreshHealth()]);
-      onNotify(`監視リポジトリ ${gr.owner}/${gr.repo} を解除しました`);
+      onNotify(`監視リポジトリ ${gr.owner}/${gr.repo} を解除しました`, 'success');
     } catch (err) {
-      onNotify('リポジトリ削除失敗: ' + (err as Error).message);
+      onNotify('リポジトリ削除失敗: ' + (err as Error).message, 'error');
     } finally {
       deletingRepoId = null;
     }
@@ -93,14 +94,14 @@
       });
       await Promise.all([onRefreshHealth(), onReloadRepos()]);
       if (reset) {
-        onNotify('GitHub モックデータを初期状態に戻しました');
+        onNotify('GitHub モックデータを初期状態に戻しました', 'success');
       } else if (enabled) {
-        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
       } else {
-        onNotify('GitHub モックモードを終了しました');
+        onNotify('GitHub モックモードを終了しました', 'success');
       }
     } catch (err) {
-      onNotify('モックモード切替失敗: ' + (err as Error).message);
+      onNotify('モックモード切替失敗: ' + (err as Error).message, 'error');
     } finally {
       mockBusy = false;
     }
@@ -155,7 +156,8 @@
           type="button"
           class="btn secondary small"
           data-testid="modal-reset-github-mock-btn"
-          disabled={mockBusy}
+          disabled={mockBusy || !adminStatus.can_manage}
+          title={adminStatus.can_manage ? 'モックデータを初期化します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => toggleGitHubMock(true, true)}
         >
           <Icon name="refresh" size={12} />
@@ -165,7 +167,8 @@
           type="button"
           class="btn ghost small"
           data-testid="modal-disable-github-mock-btn"
-          disabled={mockBusy}
+          disabled={mockBusy || !adminStatus.can_manage}
+          title={adminStatus.can_manage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => toggleGitHubMock(false)}
         >
           終了
@@ -175,7 +178,8 @@
           type="button"
           class="btn secondary small"
           data-testid="modal-enable-github-mock-btn"
-          disabled={mockBusy}
+          disabled={mockBusy || !adminStatus.can_manage}
+          title={adminStatus.can_manage ? 'モックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
           onclick={() => toggleGitHubMock(true)}
         >
           <Icon name="flask" size={12} />

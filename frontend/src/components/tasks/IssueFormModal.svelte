@@ -9,6 +9,7 @@
     type Item,
   } from '../../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../../lib/features';
+  import type { NotifyFn } from '../../lib/toast';
   import Icon from '../Icon.svelte';
   import ChipPicker from '../ui/ChipPicker.svelte';
   import Modal from '../ui/Modal.svelte';
@@ -22,7 +23,7 @@
     target: { owner: string; repo: string };
     onClose: () => void;
     onSaved: () => Promise<void>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -183,7 +184,7 @@
 
   async function saveIssue() {
     if (!issueTitle.trim()) {
-      onNotify('Issue のタイトルを入力してください');
+      onNotify('Issue のタイトルを入力してください', 'info');
       return;
     }
     savingIssue = true;
@@ -206,7 +207,7 @@
             clear_milestone: msNum === null,
           }),
         });
-        onNotify(`Issue #${editingIssue.number} を更新しました`);
+        onNotify(`Issue #${editingIssue.number} を更新しました`, 'success');
       } else {
         const res = await apiFetch<{ issue: GitHubWorkspaceIssue; project_warning?: string }>('/api/github/issues', {
           method: 'POST',
@@ -222,15 +223,15 @@
           }),
         });
         if (res.project_warning) {
-          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`);
+          onNotify(`Issue #${res.issue.number} を作成しました（Project追加警告: ${res.project_warning}）`, 'success');
         } else {
-          onNotify(`Issue #${res.issue.number} を作成しました`);
+          onNotify(`Issue #${res.issue.number} を作成しました`, 'success');
         }
       }
       onClose();
       await onSaved();
     } catch (e) {
-      onNotify('Issue 保存に失敗しました: ' + (e as Error).message);
+      onNotify('Issue 保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingIssue = false;
     }

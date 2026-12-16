@@ -11,6 +11,7 @@
     type Item,
   } from '../lib/api';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
   import CloseIssueModal from './tasks/CloseIssueModal.svelte';
@@ -23,13 +24,15 @@
   import EmptyState from './ui/EmptyState.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     onOpenGitHubSetup?: () => void;
     githubMockMode?: boolean;
     onHealthChanged?: () => Promise<void> | void;
     prefillSpecKey?: string;
     onConsumedPrefill?: () => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
   let {
@@ -40,6 +43,8 @@
     onHealthChanged,
     prefillSpecKey = '',
     onConsumedPrefill,
+    canManage = false,
+    onRequestAdminLogin,
   }: Props = $props();
 
   let subView = $state<'tasks' | 'board' | 'releases'>('tasks');
@@ -98,7 +103,7 @@
         if (subView === 'board') subView = 'tasks';
       }
     } catch (e) {
-      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message);
+      onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -114,14 +119,14 @@
       selectedRepoKey = '';
       await Promise.all([loadAll(), Promise.resolve(onHealthChanged?.())]);
       if (reset) {
-        onNotify('GitHub モックデータを初期状態に戻しました');
+        onNotify('GitHub モックデータを初期状態に戻しました', 'success');
       } else if (enabled) {
-        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+        onNotify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
       } else {
-        onNotify('GitHub モックモードを終了しました');
+        onNotify('GitHub モックモードを終了しました', 'success');
       }
     } catch (e) {
-      onNotify('モックモード切替に失敗しました: ' + (e as Error).message);
+      onNotify('モックモード切替に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       togglingMock = false;
     }
@@ -134,7 +139,9 @@
 
   $effect(() => {
     if (prefillSpecKey && overview?.configured) {
-      openCreateIssueModal(prefillSpecKey);
+      if (canManage) {
+        openCreateIssueModal(prefillSpecKey);
+      }
       onConsumedPrefill?.();
     }
   });
@@ -215,10 +222,10 @@
           state_reason: 'reopened',
         }),
       });
-      onNotify(`Issue #${iss.number} を再オープンしました`);
+      onNotify(`Issue #${iss.number} を再オープンしました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('再オープンに失敗しました: ' + (e as Error).message);
+      onNotify('再オープンに失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -234,10 +241,10 @@
           option_id: optionId,
         }),
       });
-      onNotify(`#${iss.number} の Project ステータスを更新しました`);
+      onNotify(`#${iss.number} の Project ステータスを更新しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message);
+      onNotify('Project ステータス更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -251,10 +258,10 @@
           content_node_id: iss.node_id,
         }),
       });
-      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`);
+      onNotify(`#${iss.number} をプロジェクト「${primaryProject.title}」へ追加しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project への追加に失敗しました: ' + (e as Error).message);
+      onNotify('Project への追加に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -269,10 +276,10 @@
         }),
       });
       const projName = iss.project_item.project_title || primaryProject?.title || 'Project';
-      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`);
+      onNotify(`#${iss.number} をプロジェクト「${projName}」から除外しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('Project からの除外に失敗しました: ' + (e as Error).message);
+      onNotify('Project からの除外に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -291,10 +298,10 @@
           state: nextState,
         }),
       });
-      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`);
+      onNotify(`マイルストーン「${m.title}」を ${nextState === 'closed' ? 'クローズ' : '再オープン'}しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン状態更新に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -307,10 +314,10 @@
         `/api/github/milestones/${m.number}?owner=${encodeURIComponent(target.owner)}&repo=${encodeURIComponent(target.repo)}`,
         { method: 'DELETE' },
       );
-      onNotify(`マイルストーン「${m.title}」を削除しました`);
+      onNotify(`マイルストーン「${m.title}」を削除しました`, 'success');
       await loadAll();
     } catch (e) {
-      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message);
+      onNotify('マイルストーン削除に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -422,16 +429,37 @@
         </div>
 
         {#if subView === 'tasks' || subView === 'board'}
-          <button type="button" class="btn primary small" data-testid="new-issue-btn" onclick={() => openCreateIssueModal()}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-issue-btn"
+            disabled={!canManage}
+            title={canManage ? '新しい GitHub Issue を作成します' : 'Issue の作成には管理者ログインが必要です'}
+            onclick={() => openCreateIssueModal()}
+          >
             <Icon name="plus" size={14} />
             新規 Issue
           </button>
         {:else}
-          <button type="button" class="btn secondary small" data-testid="new-release-btn" onclick={() => openReleaseModal()}>
+          <button
+            type="button"
+            class="btn secondary small"
+            data-testid="new-release-btn"
+            disabled={!canManage}
+            title={canManage ? 'Draft Release を作成します' : 'Release の作成には管理者ログインが必要です'}
+            onclick={() => openReleaseModal()}
+          >
             <Icon name="sparkles" size={14} />
             Draft Release 作成
           </button>
-          <button type="button" class="btn primary small" data-testid="new-milestone-btn" onclick={openCreateMilestoneModal}>
+          <button
+            type="button"
+            class="btn primary small"
+            data-testid="new-milestone-btn"
+            disabled={!canManage}
+            title={canManage ? '新しいマイルストーンを作成します' : 'マイルストーンの作成には管理者ログインが必要です'}
+            onclick={openCreateMilestoneModal}
+          >
             <Icon name="plus" size={14} />
             新規マイルストーン
           </button>
@@ -458,7 +486,8 @@
           type="button"
           class="btn ghost small"
           data-testid="reset-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックデータを初期状態へ戻します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(true, true)}
         >
           <Icon name="refresh" size={13} />
@@ -468,12 +497,31 @@
           type="button"
           class="btn secondary small"
           data-testid="disable-github-mock-btn"
-          disabled={togglingMock}
+          disabled={togglingMock || !canManage}
+          title={canManage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
           onclick={() => setGitHubMock(false)}
         >
           モック終了
         </button>
       </div>
+    </div>
+  {/if}
+
+  {#if overview?.configured && !canManage}
+    <div class="scope-notice admin-readonly-banner" role="status" data-testid="tasks-admin-readonly-banner">
+      <Icon name="shield-check" size={14} class="ico-warn" />
+      <span>閲覧専用モード（Issue・Project・マイルストーン・Release の変更やモック切替には管理者ログインが必要です）</span>
+      {#if onRequestAdminLogin}
+        <button
+          type="button"
+          class="btn secondary small"
+          data-testid="tasks-admin-login-btn"
+          onclick={onRequestAdminLogin}
+        >
+          <Icon name="shield-check" size={12} />
+          管理者ログイン
+        </button>
+      {/if}
     </div>
   {/if}
 
@@ -498,12 +546,24 @@
             type="button"
             class="btn primary"
             data-testid="enable-github-mock-btn"
-            disabled={togglingMock}
+            disabled={togglingMock || !canManage}
+            title={canManage ? 'オフラインのモックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
             onclick={() => setGitHubMock(true)}
           >
             <Icon name="flask" size={14} />
             {togglingMock ? '切替中...' : 'モックモードで動作確認する'}
           </button>
+          {#if !canManage && onRequestAdminLogin}
+            <button
+              type="button"
+              class="btn secondary"
+              data-testid="tasks-unconf-admin-login-btn"
+              onclick={onRequestAdminLogin}
+            >
+              <Icon name="shield-check" size={14} />
+              管理者ログイン
+            </button>
+          {/if}
           {#if onOpenGitHubSetup}
             <button type="button" class="btn secondary" data-testid="tasks-open-gh-setup-btn" onclick={onOpenGitHubSetup}>
               <Icon name="sliders" size={14} />
@@ -517,6 +577,7 @@
     <IssuesListView
       {overview}
       {primaryProject}
+      {canManage}
       boardIssuesCount={boardIssues.length}
       {projectOptionsFor}
       {onOpenSpec}
@@ -531,6 +592,7 @@
   {:else if subView === 'board' && primaryProject}
     <ProjectBoardView
       {primaryProject}
+      {canManage}
       {boardIssues}
       {unregisteredIssues}
       {boardColumns}
@@ -545,6 +607,7 @@
   {:else}
     <ReleasesPlanView
       {overview}
+      {canManage}
       {onOpenSpec}
       onOpenReleaseModal={openReleaseModal}
       onEditMilestone={openEditMilestoneModal}
@@ -744,6 +807,20 @@
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
+  }
+  .scope-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: rgba(210, 153, 34, 0.08);
+    border: 1px solid rgba(210, 153, 34, 0.28);
+    font-size: 12px;
+    color: var(--text);
+    flex-shrink: 0;
+    flex-wrap: wrap;
   }
   .unconfigured-card {
     display: flex;

@@ -15,6 +15,7 @@
 
   interface Props {
     primaryProject: GitHubProjectV2;
+    canManage?: boolean;
     boardIssues: GitHubWorkspaceIssue[];
     unregisteredIssues: GitHubWorkspaceIssue[];
     boardColumns: BoardColumn[];
@@ -29,6 +30,7 @@
 
   let {
     primaryProject,
+    canManage = false,
     boardIssues,
     unregisteredIssues,
     boardColumns,
@@ -126,6 +128,7 @@
                     class="proj-status-select"
                     aria-label={`#${iss.number} のプロジェクトステータス`}
                     value={iss.project_item?.status_id || ''}
+                    disabled={!canManage}
                     onchange={(e) => onUpdateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
                   >
                     <option value="">ステータス未設定</option>
@@ -134,13 +137,22 @@
                     {/each}
                   </select>
                   <div class="kanban-card-btns">
-                    <button type="button" class="btn ghost small" title="Issue を編集" onclick={() => onEditIssue(iss)}>
+                    <button
+                      type="button"
+                      class="btn ghost small"
+                      disabled={!canManage}
+                      title={canManage ? 'Issue を編集' : '編集には管理者ログインが必要です'}
+                      onclick={() => onEditIssue(iss)}
+                    >
                       <Icon name="pencil" size={11} />
                     </button>
                     <button
                       type="button"
                       class="btn ghost small"
-                      title={`「${primaryProject.title}」から除外（Issue 自体は残ります）`}
+                      disabled={!canManage}
+                      title={canManage
+                        ? `「${primaryProject.title}」から除外（Issue 自体は残ります）`
+                        : '変更には管理者ログインが必要です'}
                       onclick={() => onRemoveIssueFromProject(iss)}
                     >
                       <Icon name="x" size={11} />
@@ -184,6 +196,8 @@
               type="button"
               class="btn secondary small"
               data-testid="tray-add-to-project-{iss.number}"
+              disabled={!canManage}
+              title={canManage ? 'プロジェクトボードへ追加します' : '追加には管理者ログインが必要です'}
               onclick={() => onAddIssueToProject(iss)}
             >
               <Icon name="plus" size={12} />

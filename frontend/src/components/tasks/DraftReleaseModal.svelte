@@ -2,6 +2,7 @@
   // @relation(SPEC-022)
   import { untrack } from 'svelte';
   import { apiFetch, type GitHubMilestone, type ReleaseNotesPreview } from '../../lib/api';
+  import type { NotifyFn } from '../../lib/toast';
   import Icon from '../Icon.svelte';
   import Modal from '../ui/Modal.svelte';
 
@@ -12,7 +13,7 @@
     target: { owner: string; repo: string };
     onClose: () => void;
     onSaved: () => Promise<void>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -58,9 +59,9 @@
       if (!relName.trim() && preview.suggested_name) {
         relName = preview.suggested_name;
       }
-      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`);
+      onNotify(`検証済仕様 ${preview.spec_count}件・完了Issue ${preview.closed_count}件からノートを生成しました`, 'success');
     } catch (e) {
-      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message);
+      onNotify('リリースノート生成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       generatingNotes = false;
     }
@@ -68,7 +69,7 @@
 
   async function saveRelease() {
     if (!relTag.trim()) {
-      onNotify('タグ名（例: v1.0.0）を入力してください');
+      onNotify('タグ名（例: v1.0.0）を入力してください', 'info');
       return;
     }
     savingRelease = true;
@@ -85,11 +86,11 @@
           prerelease: relPrerelease,
         }),
       });
-      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`);
+      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`, 'success');
       onClose();
       await onSaved();
     } catch (e) {
-      onNotify('Release 作成に失敗しました: ' + (e as Error).message);
+      onNotify('Release 作成に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       savingRelease = false;
     }

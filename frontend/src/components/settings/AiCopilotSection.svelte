@@ -9,6 +9,7 @@
     type AdminStatus,
     type AvailableModel,
   } from '../../lib/api';
+  import type { NotifyFn } from '../../lib/toast';
   import Icon from '../Icon.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
 
@@ -30,7 +31,7 @@
     onReloadAIState: () => Promise<void>;
     onRefreshHealth: () => Promise<void>;
     onLoginAdmin: (token: string) => Promise<boolean>;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let {
@@ -73,7 +74,7 @@
 
   async function connectPersonalSession(mode: 'pat' | 'local-cli') {
     if (mode === 'pat' && !personalToken.trim()) {
-      onNotify('個人用 Fine-grained PAT を入力してください');
+      onNotify('個人用 Fine-grained PAT を入力してください', 'info');
       return;
     }
     connectingPersonal = true;
@@ -94,11 +95,12 @@
         mode === 'local-cli'
           ? 'ローカル Copilot CLI ログインで個人セッションを接続しました'
           : '個人 Copilot セッションを接続しました（このブラウザのみ有効）',
+        'success',
       );
     } catch (err) {
       const msg = (err as Error).message;
       connectError = msg;
-      onNotify('個人セッション接続失敗: ' + msg);
+      onNotify('個人セッション接続失敗: ' + msg, 'error');
     } finally {
       connectingPersonal = false;
     }
@@ -114,9 +116,9 @@
       });
       onSessionUpdated(updated);
       await onRefreshHealth();
-      onNotify(`個人セッションのモデルを ${modelId} に変更しました`);
+      onNotify(`個人セッションのモデルを ${modelId} に変更しました`, 'success');
     } catch (err) {
-      onNotify('モデル変更失敗: ' + (err as Error).message);
+      onNotify('モデル変更失敗: ' + (err as Error).message, 'error');
     } finally {
       switchingModel = false;
     }
@@ -130,9 +132,9 @@
       onSessionUpdated(updated);
       onModelsCleared();
       await onRefreshHealth();
-      onNotify('個人 Copilot セッションを解除しました');
+      onNotify('個人 Copilot セッションを解除しました', 'success');
     } catch (err) {
-      onNotify('解除失敗: ' + (err as Error).message);
+      onNotify('解除失敗: ' + (err as Error).message, 'error');
     } finally {
       disconnectingPersonal = false;
     }
@@ -158,9 +160,9 @@
       onConfigUpdated(updated);
       aiTokenInput = '';
       await Promise.all([onReloadAIState(), onRefreshHealth()]);
-      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`);
+      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`, 'success');
     } catch (err) {
-      onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message);
+      onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message, 'error');
     } finally {
       savingAI = false;
     }

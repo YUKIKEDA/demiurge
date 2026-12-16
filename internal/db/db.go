@@ -499,6 +499,23 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 	return links, rows.Err()
 }
 
+// @relation(SPEC-002)
+// DeleteLink は指定IDのアイテム間トレースリンクを削除する（未存在時は ErrNotFound）
+func (s *Store) DeleteLink(ctx context.Context, linkID int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM item_links WHERE id = ?`, linkID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // sanitizeFTSQuery はユーザー入力を安全なFTS5 trigramクエリに変換する
 func sanitizeFTSQuery(raw string) (ftsQuery string, useLike bool) {
 	trimmed := strings.TrimSpace(raw)
@@ -983,4 +1000,45 @@ func scanItem(r rowScanner, it *Item) error {
 		&it.Priority, &it.CreatedBy, &it.ApprovedBy, &it.ApprovedAt, &it.SourceRef,
 		&it.MetadataJSON, &it.CreatedAt, &it.UpdatedAt,
 	)
+}
+
+// @relation(SPEC-019)
+// GetImplJob retrieves a single implementation runner job by ID.
+func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
+	var j ImplJob
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT j.id, j.item_id, i.key, j.mode, j.status, j.branch_name, j.pr_url, j.issue_url, j.log_text, j.started_by, j.created_at, j.updated_at
+		FROM impl_jobs j
+		JOIN items i ON i.id = j.item_id
+		WHERE j.id = ?`, id,
+	).Scan(&j.ID, &j.ItemID, &j.ItemKey, &j.Mode, &j.Status, &j.BranchName, &j.PRURL, &j.IssueURL, &j.LogText, &j.StartedBy, &j.CreatedAt, &j.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ImplJob{}, ErrNotFound
+	}
+	return j, err
+}
+
+// @relation(SPEC-018)
+// GetAppSetting retrieves a JSON-encoded persistent setting by key, returning ErrNotFound if absent.
+func (s *Store) GetAppSetting(ctx context.Context, key string) (string, error) {
+	var valueJSON string
+	err := s.DB.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return valueJSON, err
+}
+
+// @relation(SPEC-018)
+// SetAppSetting upserts a JSON-encoded persistent setting by key.
+func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO app_settings (key, value_json, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET
+			value_json = excluded.value_json,
+			updated_at = CURRENT_TIMESTAMP`,
+		key, valueJSON,
+	)
+	return err
 }
