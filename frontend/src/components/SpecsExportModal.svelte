@@ -7,12 +7,14 @@
     type SpecsPRResult,
   } from '../lib/api';
   import { computeLineDiff, summarizeDiff } from '../lib/diff';
+  import { focusTrap } from '../lib/focusTrap';
+  import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
 
   interface Props {
     open: boolean;
     onClose: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onSynced?: () => void;
   }
 
@@ -124,7 +126,7 @@
 
   async function runExport() {
     if (selectedExportKeys.length === 0) {
-      onNotify('書き出す仕様ファイルを選択してください');
+      onNotify('書き出す仕様ファイルを選択してください', 'info');
       return;
     }
     exporting = true;
@@ -134,13 +136,13 @@
         method: 'POST',
         body: JSON.stringify({ keys: selectedExportKeys }),
       });
-      onNotify(`${res.written_count} 件の仕様を ${res.specs_dir} へ書き出しました`);
+      onNotify(`${res.written_count} 件の仕様を ${res.specs_dir} へ書き出しました`, 'success');
       await loadPreview();
       onSynced?.();
     } catch (e) {
       const msg = (e as Error).message;
       errorMsg = msg;
-      onNotify('仕様書き出しエラー: ' + msg);
+      onNotify('仕様書き出しエラー: ' + msg, 'error');
     } finally {
       exporting = false;
     }
@@ -148,7 +150,7 @@
 
   async function runCreatePR() {
     if (selectedExportKeys.length === 0) {
-      onNotify('PR に含める仕様ファイルを選択してください');
+      onNotify('PR に含める仕様ファイルを選択してください', 'info');
       return;
     }
     creatingPR = true;
@@ -165,26 +167,19 @@
         }),
       });
       createdPR = res;
-      onNotify(`仕様同期 PR #${res.pr_number} を作成しました (${res.branch})`);
+      onNotify(`仕様同期 PR #${res.pr_number} を作成しました (${res.branch})`, 'success');
       await loadPreview();
       onSynced?.();
     } catch (e) {
       const msg = (e as Error).message;
       errorMsg = msg;
-      onNotify('仕様 PR 作成エラー: ' + msg);
+      onNotify('仕様 PR 作成エラー: ' + msg, 'error');
     } finally {
       creatingPR = false;
     }
   }
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (open && e.key === 'Escape') {
-      onClose();
-    }
-  }
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 {#if open}
   <div class="sync-modal-backdrop" role="presentation" onclick={onClose}>
@@ -195,6 +190,7 @@
       aria-label="specs/*.md 双方向同期と書き出し"
       data-testid="specs-export-modal"
       tabindex="-1"
+      use:focusTrap={{ onEscape: onClose }}
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => e.stopPropagation()}
     >

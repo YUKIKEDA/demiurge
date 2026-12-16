@@ -129,4 +129,18 @@ func TestSpecsExportPreviewAndAdminProtectedAPI(t *testing.T) {
 	if prRes.Mode != "mock" || prRes.Branch != "docs/test-pr" || prRes.PRNumber == 0 {
 		t.Fatalf("unexpected mock PR result: %+v", prRes)
 	}
+
+	// 6. Reject leading '-' in branch_name or base_branch to prevent git option injection
+	for _, payload := range []string{
+		`{"branch_name":"-upload-pack"}`,
+		`{"branch_name":"docs/ok","base_branch":"--exec"}`,
+	} {
+		badReq := httptest.NewRequest(http.MethodPost, "/api/specs/export/pr", bytes.NewBufferString(payload))
+		badReq.Header.Set("X-Demi-Admin-Token", "secret-admin-token")
+		badRec := httptest.NewRecorder()
+		mux.ServeHTTP(badRec, badReq)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for payload %s, got %d (%s)", payload, badRec.Code, badRec.Body.String())
+		}
+	}
 }

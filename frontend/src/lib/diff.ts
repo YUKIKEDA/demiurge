@@ -28,6 +28,7 @@ export function computeLineDiff(oldText: string, newText: string): DiffLine[] {
   const m = a.length;
   const n = b.length;
 
+  // Build LCS table (suffix DP so forward reconstruction prefers stable ordering).
   const dp: number[][] = Array.from({ length: m + 1 }, () =>
     Array.from<number>({ length: n + 1 }).fill(0),
   );

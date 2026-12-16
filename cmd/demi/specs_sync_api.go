@@ -112,7 +112,7 @@ func (s *Server) handleCreateSpecsPR(w http.ResponseWriter, r *http.Request) {
 	if branchName == "" {
 		branchName = fmt.Sprintf("docs/specs-sync-%s", time.Now().UTC().Format("20060102-150405"))
 	}
-	if strings.ContainsAny(branchName, " \t\r\n") || strings.Contains(branchName, "..") {
+	if strings.HasPrefix(branchName, "-") || strings.ContainsAny(branchName, " \t\r\n") || strings.Contains(branchName, "..") {
 		writeErr(w, http.StatusBadRequest, errors.New("branch_name に無効な文字が含まれています"))
 		return
 	}
@@ -160,6 +160,11 @@ func (s *Server) handleCreateSpecsPR(w http.ResponseWriter, r *http.Request) {
 		if baseBranch == "" {
 			baseBranch = "main"
 		}
+	}
+
+	if strings.HasPrefix(baseBranch, "-") || strings.ContainsAny(baseBranch, " \t\r\n") || strings.Contains(baseBranch, "..") {
+		writeErr(w, http.StatusBadRequest, errors.New("base_branch に無効な文字が含まれています"))
+		return
 	}
 
 	expRes, err := verify.ExportSpecs(r.Context(), s.Store, specsDir, req.Keys)

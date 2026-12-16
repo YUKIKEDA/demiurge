@@ -2,11 +2,13 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"demiurge/internal/ai"
@@ -14,14 +16,32 @@ import (
 	"demiurge/internal/github"
 )
 
+// ErrInvalidRunnerMode is returned when RunRequest.Mode is neither "local" nor "github".
+var ErrInvalidRunnerMode = errors.New("invalid runner mode (must be 'local' or 'github')")
+
+const defaultJobTimeout = 30 * time.Minute
+
 // HybridRunner はローカルGit worktree実行型とGitHub Issue委譲型を統合提供する
 type HybridRunner struct {
 	Store               *db.Store
 	GH                  github.API
 	Agent               ai.AgentExecutor
-	LocalAgentCmd       string // 例: COPILOT_AGENT_CMD
-	LocalTestCmd        string // 例: "go test ./..."
-	CopilotAgentAccount string // GitHub委譲時のアサイン先 (デフォルト: copilot-swe-agent)
+	AgentProvider       func() (ai.AgentExecutor, func())
+	LocalAgentCmd       string        // 例: COPILOT_AGENT_CMD
+	LocalTestCmd        string        // 例: "go test ./..."
+	CopilotAgentAccount string        // GitHub委譲時のアサイン先 (デフォルト: copilot-swe-agent)
+	JobTimeout          time.Duration // 非同期ジョブの最大実行時間（未設定時は30分）
+
+	mu      sync.Mutex
+	cancels map[string]context.CancelFunc
+	wg      sync.WaitGroup
+}
+
+func (r *HybridRunner) acquireAgent() (ai.AgentExecutor, func()) {
+	if r.AgentProvider != nil {
+		return r.AgentProvider()
+	}
+	return r.Agent, func() {}
 }
 
 func NewHybridRunner(store *db.Store, gh github.API) *HybridRunner {
@@ -35,7 +55,34 @@ func NewHybridRunner(store *db.Store, gh github.API) *HybridRunner {
 		LocalAgentCmd:       os.Getenv("COPILOT_AGENT_CMD"),
 		LocalTestCmd:        os.Getenv("DEMI_TEST_CMD"),
 		CopilotAgentAccount: assignee,
+		JobTimeout:          defaultJobTimeout,
+		cancels:             make(map[string]context.CancelFunc),
 	}
+}
+
+func (r *HybridRunner) jobTimeout() time.Duration {
+	if r.JobTimeout > 0 {
+		return r.JobTimeout
+	}
+	return defaultJobTimeout
+}
+
+func (r *HybridRunner) persistJob(ctx context.Context, job db.ImplJob) {
+	if r.Store == nil {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = r.Store.UpdateImplJob(saveCtx, job)
+}
+
+func (r *HybridRunner) markSpecInProgress(ctx context.Context, specKey, actor, note string) {
+	if r.Store == nil {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, _ = r.Store.UpdateItem(saveCtx, specKey, "", "", "in_progress", "", 0, actor, note)
 }
 
 // BuildPrompt は承認済み spec + 親 req + 関連 adr から実装用プロンプトを組み立てる
@@ -97,10 +144,9 @@ type RunRequest struct {
 	StartedBy string `json:"started_by,omitempty"`
 }
 
-// Start は選択された方式（local / github）で実装ジョブを実行する
-func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, error) {
+func (r *HybridRunner) prepareJob(ctx context.Context, req RunRequest, initialStatus string) (db.ImplJob, db.Item, string, *db.GitHubRepo, error) {
 	if req.Mode != "local" && req.Mode != "github" {
-		return db.ImplJob{}, fmt.Errorf("invalid runner mode: %s (must be 'local' or 'github')", req.Mode)
+		return db.ImplJob{}, db.Item{}, "", nil, fmt.Errorf("%w: %s", ErrInvalidRunnerMode, req.Mode)
 	}
 	if req.StartedBy == "" {
 		req.StartedBy = "system"
@@ -108,7 +154,7 @@ func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, e
 
 	spec, prompt, err := r.BuildPrompt(ctx, req.SpecKey)
 	if err != nil {
-		return db.ImplJob{}, err
+		return db.ImplJob{}, db.Item{}, "", nil, err
 	}
 
 	var targetRepo *db.GitHubRepo
@@ -127,17 +173,87 @@ func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, e
 		ItemID:    spec.ID,
 		ItemKey:   spec.Key,
 		Mode:      req.Mode,
-		Status:    "running",
+		Status:    initialStatus,
 		StartedBy: req.StartedBy,
 	})
 	if err != nil {
+		return db.ImplJob{}, db.Item{}, "", nil, err
+	}
+	return job, spec, prompt, targetRepo, nil
+}
+
+// Start は選択された方式（local / github）で実装ジョブを同期実行する
+func (r *HybridRunner) Start(ctx context.Context, req RunRequest) (db.ImplJob, error) {
+	job, spec, prompt, targetRepo, err := r.prepareJob(ctx, req, "running")
+	if err != nil {
 		return db.ImplJob{}, err
 	}
-
 	if req.Mode == "github" {
 		return r.runGitHubDelegation(ctx, job, spec, prompt, targetRepo)
 	}
 	return r.runLocalWorktree(ctx, job, spec, prompt, targetRepo)
+}
+
+// @relation(SPEC-019)
+// StartAsync registers the job as "queued" in SQLite and launches execution in a background goroutine
+// bound to the server lifecycle context (baseCtx) rather than an HTTP request context.
+func (r *HybridRunner) StartAsync(baseCtx context.Context, req RunRequest) (db.ImplJob, error) {
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	job, spec, prompt, targetRepo, err := r.prepareJob(baseCtx, req, "queued")
+	if err != nil {
+		return db.ImplJob{}, err
+	}
+
+	jobCtx, cancel := context.WithTimeout(baseCtx, r.jobTimeout())
+	r.mu.Lock()
+	if r.cancels == nil {
+		r.cancels = make(map[string]context.CancelFunc)
+	}
+	r.cancels[job.ID] = cancel
+	r.mu.Unlock()
+
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		defer func() {
+			cancel()
+			r.mu.Lock()
+			delete(r.cancels, job.ID)
+			r.mu.Unlock()
+		}()
+
+		runningJob := job
+		runningJob.Status = "running"
+		r.persistJob(jobCtx, runningJob)
+
+		if req.Mode == "github" {
+			_, _ = r.runGitHubDelegation(jobCtx, runningJob, spec, prompt, targetRepo)
+			return
+		}
+		_, _ = r.runLocalWorktree(jobCtx, runningJob, spec, prompt, targetRepo)
+	}()
+
+	return job, nil
+}
+
+// @relation(SPEC-019)
+// CancelJob requests cancellation of a running or queued asynchronous job by ID.
+func (r *HybridRunner) CancelJob(jobID string) bool {
+	r.mu.Lock()
+	cancel, ok := r.cancels[jobID]
+	r.mu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+		return true
+	}
+	return false
+}
+
+// Wait blocks until all active asynchronous runner goroutines have finished.
+func (r *HybridRunner) Wait() {
+	r.wg.Wait()
 }
 
 func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo) (db.ImplJob, error) {
@@ -150,7 +266,7 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 		logBuf.WriteString(prompt)
 		job.Status = "succeeded"
 		job.LogText = logBuf.String()
-		_ = r.Store.UpdateImplJob(ctx, job)
+		r.persistJob(ctx, job)
 		return job, nil
 	}
 
@@ -163,7 +279,7 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 		fmt.Fprintf(&logBuf, "[error] Issue起票失敗: %v\n", err)
 		job.Status = "failed"
 		job.LogText = logBuf.String()
-		_ = r.Store.UpdateImplJob(ctx, job)
+		r.persistJob(ctx, job)
 		return job, err
 	}
 
@@ -171,13 +287,23 @@ func (r *HybridRunner) runGitHubDelegation(ctx context.Context, job db.ImplJob, 
 	job.Status = "succeeded"
 	job.IssueURL = issue.HTMLURL
 	job.LogText = logBuf.String()
-	_ = r.Store.UpdateImplJob(ctx, job)
-	_, _ = r.Store.UpdateItem(ctx, spec.Key, "", "", "in_progress", "", 0, job.StartedBy, fmt.Sprintf("GitHub Issue #%d へ委譲", issue.Number))
+	r.persistJob(ctx, job)
+	r.markSpecInProgress(ctx, spec.Key, job.StartedBy, fmt.Sprintf("GitHub Issue #%d へ委譲", issue.Number))
 	return job, nil
 }
 
+func shortJobSuffix(jobID string) string {
+	if len(jobID) >= 8 {
+		return jobID[:8]
+	}
+	if jobID != "" {
+		return jobID
+	}
+	return fmt.Sprintf("%d", time.Now().UnixNano()%100000)
+}
+
 func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo) (db.ImplJob, error) {
-	branch := fmt.Sprintf("demi/%s-%s", strings.ToLower(spec.Key), time.Now().Format("20060102-150405"))
+	branch := fmt.Sprintf("demi/%s-%s-%s", strings.ToLower(spec.Key), time.Now().Format("20060102-150405"), shortJobSuffix(job.ID))
 	job.BranchName = branch
 
 	var logBuf strings.Builder
@@ -188,7 +314,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		logBuf.WriteString(prompt)
 		job.Status = "succeeded"
 		job.LogText = logBuf.String()
-		_ = r.Store.UpdateImplJob(ctx, job)
+		r.persistJob(ctx, job)
 		return job, nil
 	}
 
@@ -198,7 +324,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		fmt.Fprintf(&logBuf, "[error] git worktree add 失敗: %v\n%s\n", err, string(out))
 		job.Status = "failed"
 		job.LogText = logBuf.String()
-		_ = r.Store.UpdateImplJob(ctx, job)
+		r.persistJob(ctx, job)
 		return job, err
 	}
 	defer func() {
@@ -209,18 +335,28 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	promptFile := filepath.Join(wtDir, ".demiurge-prompt.md")
 	_ = os.WriteFile(promptFile, []byte(prompt), 0o600)
 
+	agent, releaseAgent := r.acquireAgent()
+	defer releaseAgent()
+
 	switch {
-	case r.Agent != nil:
-		out, err := r.Agent.RunAgentInWorkdir(ctx, wtDir, prompt)
+	case agent != nil:
+		out, err := agent.RunAgentInWorkdir(ctx, wtDir, prompt)
 		fmt.Fprintf(&logBuf, "[copilot-sdk-agent] %s\n", out)
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
-			_ = r.Store.UpdateImplJob(ctx, job)
+			r.persistJob(ctx, job)
 			return job, err
 		}
 	case r.LocalAgentCmd != "":
-		parts := strings.Fields(r.LocalAgentCmd)
+		parts, parseErr := ParseCommandArgs(r.LocalAgentCmd)
+		if parseErr != nil {
+			fmt.Fprintf(&logBuf, "[error] LocalAgentCmd が不正です: %v\n", parseErr)
+			job.Status = "failed"
+			job.LogText = logBuf.String()
+			r.persistJob(ctx, job)
+			return job, fmt.Errorf("invalid LocalAgentCmd: %w", parseErr)
+		}
 		agentCmd := exec.CommandContext(ctx, parts[0], append(parts[1:], promptFile)...)
 		agentCmd.Dir = wtDir
 		out, err := agentCmd.CombinedOutput()
@@ -228,7 +364,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
-			_ = r.Store.UpdateImplJob(ctx, job)
+			r.persistJob(ctx, job)
 			return job, err
 		}
 	default:
@@ -236,7 +372,14 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	}
 
 	if r.LocalTestCmd != "" {
-		parts := strings.Fields(r.LocalTestCmd)
+		parts, parseErr := ParseCommandArgs(r.LocalTestCmd)
+		if parseErr != nil {
+			fmt.Fprintf(&logBuf, "[error] LocalTestCmd が不正です: %v\n", parseErr)
+			job.Status = "failed"
+			job.LogText = logBuf.String()
+			r.persistJob(ctx, job)
+			return job, fmt.Errorf("invalid LocalTestCmd: %w", parseErr)
+		}
 		testCmd := exec.CommandContext(ctx, parts[0], parts[1:]...)
 		testCmd.Dir = wtDir
 		out, err := testCmd.CombinedOutput()
@@ -244,7 +387,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()
-			_ = r.Store.UpdateImplJob(ctx, job)
+			r.persistJob(ctx, job)
 			return job, err
 		}
 	}
@@ -260,7 +403,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 			fmt.Fprintf(&logBuf, "[error] git commit 失敗: %v\n%s\n", err, string(out))
 			job.Status = "failed"
 			job.LogText = logBuf.String()
-			_ = r.Store.UpdateImplJob(ctx, job)
+			r.persistJob(ctx, job)
 			return job, err
 		}
 		if out, err := exec.CommandContext(ctx, "git", "-C", wtDir, "push", "-u", "origin", branch).CombinedOutput(); err != nil {
@@ -281,7 +424,7 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 
 	job.Status = "succeeded"
 	job.LogText = logBuf.String()
-	_ = r.Store.UpdateImplJob(ctx, job)
-	_, _ = r.Store.UpdateItem(ctx, spec.Key, "", "", "in_progress", "", 0, job.StartedBy, "ローカルWorktree実装ジョブ実行")
+	r.persistJob(ctx, job)
+	r.markSpecInProgress(ctx, spec.Key, job.StartedBy, "ローカルWorktree実装ジョブ実行")
 	return job, nil
 }

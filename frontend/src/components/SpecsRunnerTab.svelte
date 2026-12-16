@@ -9,15 +9,21 @@
     type Item,
     type ItemDetailResponse,
     type ItemLink,
+    type ItemRevision,
+    type RollbackItemResponse,
   } from '../lib/api';
+  import { confirmDiscardIfDirty, handleBeforeUnloadGuard, isItemEditDirty } from '../lib/editGuard';
   import { renderMarkdown } from '../lib/markdown';
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
   import SpecsExportModal from './SpecsExportModal.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
+  import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -27,11 +33,25 @@
     onSelectItem?: (key: string) => void;
     onCreateNew?: () => void;
     onCreateIssue?: (key: string) => void;
-    onNotify: (msg: string) => void;
+    onDirtyChange?: (dirty: boolean) => void;
+    onNotify: NotifyFn;
     onOpenLog: (title: string, log: string) => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
-  let { initialComponent = '', initialKey = '', onSelectItem, onCreateNew, onCreateIssue, onNotify, onOpenLog }: Props = $props();
+  let {
+    initialComponent = '',
+    initialKey = '',
+    onSelectItem,
+    onCreateNew,
+    onCreateIssue,
+    onDirtyChange,
+    onNotify,
+    onOpenLog,
+    canManage = false,
+    onRequestAdminLogin,
+  }: Props = $props();
 
   const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
 
@@ -101,28 +121,124 @@
   let editBody = $state('');
   let editStatus = $state('');
   let editComponent = $state('');
+  let editChangeNote = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let showRevisions = $state(false);
+  let revisions = $state<ItemRevision[]>([]);
+  let revisionsLoading = $state(false);
+  let rollingBackRevision = $state(false);
 
+  let deletingLinkId = $state<number | null>(null);
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
+  let lastLoadedKey = '';
+  let initialized = false;
+  let jobsPollTimer: number | undefined;
+  let hadActiveJobs = false;
+
+  function stopJobsPolling() {
+    if (jobsPollTimer !== undefined) {
+      clearInterval(jobsPollTimer);
+      jobsPollTimer = undefined;
+    }
+  }
+
+  function syncJobsPolling(list: ImplJob[]) {
+    const hasActive = list.some((j) => j.status === 'queued' || j.status === 'running');
+    if (hasActive) {
+      hadActiveJobs = true;
+      if (jobsPollTimer === undefined) {
+        jobsPollTimer = window.setInterval(() => {
+          void loadJobs();
+        }, 2000);
+      }
+    } else {
+      stopJobsPolling();
+      if (hadActiveJobs) {
+        hadActiveJobs = false;
+        void loadItems();
+        void loadTree();
+      }
+    }
+  }
+
+  // @relation(SPEC-012) Unsaved edit dirty-state tracking and beforeunload guard
+  let isDirty = $derived(
+    isItemEditDirty(editMode, selectedItem, {
+      title: editTitle,
+      body_md: editBody,
+      status: editStatus,
+      component: editComponent,
+    }),
+  );
+
+  function onDirtyBeforeUnload(e: BeforeUnloadEvent) {
+    handleBeforeUnloadGuard(true, e);
+  }
+
+  function toggleEditMode() {
+    if (editMode) {
+      if (!confirmDiscardIfDirty(isDirty)) {
+        return;
+      }
+      if (selectedItem) {
+        editTitle = selectedItem.title;
+        editBody = selectedItem.body_md;
+        editStatus = selectedItem.status;
+        editComponent = selectedItem.component;
+      }
+      editMode = false;
+      return;
+    }
+    editMode = true;
+    scheduleEditLint();
+  }
 
   $effect(() => {
-    filterComponent = initialComponent;
-    loadItems();
-    loadJobs();
-    loadTree();
-    if (initialKey) {
-      selectItem(initialKey, false);
+    const dirty = isDirty;
+    onDirtyChange?.(dirty);
+    if (!dirty) {
+      return () => {
+        onDirtyChange?.(false);
+      };
+    }
+    window.addEventListener('beforeunload', onDirtyBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onDirtyBeforeUnload);
+      onDirtyChange?.(false);
+    };
+  });
+
+  $effect(() => {
+    const comp = initialComponent;
+    const key = initialKey;
+    filterComponent = comp;
+    if (!initialized) {
+      initialized = true;
+      loadItems();
+      loadJobs();
+      loadTree();
     } else {
+      loadItems();
+    }
+    if (key && key !== lastLoadedKey) {
+      lastLoadedKey = key;
+      selectItem(key, false, true);
+    } else if (!key && lastLoadedKey) {
+      lastLoadedKey = '';
       selectedItem = null;
       selectedLinks = [];
       selectedEARS = null;
       selectedImpls = [];
       selectedTests = [];
+      showRevisions = false;
+      revisions = [];
+      editMode = false;
     }
     return () => {
       clearTimeout(editLintTimer);
+      stopJobsPolling();
     };
   });
 
@@ -161,19 +277,28 @@
         items = await apiFetch<Item[]>(`/api/items?${p.toString()}`);
       }
     } catch (e) {
-      onNotify('一覧取得エラー: ' + (e as Error).message);
+      onNotify('一覧取得エラー: ' + (e as Error).message, 'error');
     }
   }
 
   export async function loadJobs() {
     try {
-      jobs = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      const list = await apiFetch<ImplJob[]>('/api/runner/jobs');
+      jobs = list;
+      syncJobsPolling(list);
     } catch {
       /* noop */
     }
   }
 
-  async function selectItem(key: string, pushHistory = true) {
+  async function selectItem(key: string, pushHistory = true, force = false) {
+    if (!force && selectedItem?.key === key && editMode) {
+      return;
+    }
+    if (!force && selectedItem?.key !== key && !confirmDiscardIfDirty(isDirty)) {
+      return;
+    }
+    lastLoadedKey = key;
     if (pushHistory) {
       onSelectItem?.(key);
     }
@@ -190,9 +315,15 @@
       editBody = res.item.body_md;
       editStatus = res.item.status;
       editComponent = res.item.component;
+      editChangeNote = '';
       liveLintPreview = res.ears || null;
+      if (showRevisions) {
+        loadRevisions(res.item.key);
+      } else {
+        revisions = [];
+      }
     } catch (e) {
-      onNotify('詳細取得エラー: ' + (e as Error).message);
+      onNotify('詳細取得エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -232,15 +363,56 @@
           body_md: editBody,
           status: editStatus,
           component: editComponent,
-          change_note: 'UIから更新',
+          change_note: editChangeNote.trim() || 'UIから更新',
         }),
       });
-      onNotify(`${updated.key} を更新しました`);
-      await selectItem(updated.key, false);
+      onNotify(`${updated.key} を更新しました`, 'success');
+      await selectItem(updated.key, false, true);
       loadItems();
       loadTree();
     } catch (e) {
-      onNotify('更新エラー: ' + (e as Error).message);
+      onNotify('更新エラー: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function loadRevisions(key: string) {
+    revisionsLoading = true;
+    try {
+      revisions = await apiFetch<ItemRevision[]>(`/api/items/${encodeURIComponent(key)}/revisions`);
+    } catch (e) {
+      onNotify('リビジョン履歴取得エラー: ' + (e as Error).message, 'error');
+    } finally {
+      revisionsLoading = false;
+    }
+  }
+
+  async function toggleRevisions() {
+    if (!selectedItem) return;
+    showRevisions = !showRevisions;
+    if (showRevisions) {
+      await loadRevisions(selectedItem.key);
+    }
+  }
+
+  async function rollbackRevision(version: number, changeNote: string) {
+    if (!selectedItem) return;
+    rollingBackRevision = true;
+    try {
+      const res = await apiFetch<RollbackItemResponse>(
+        `/api/items/${encodeURIComponent(selectedItem.key)}/revisions/${version}/rollback`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ change_note: changeNote }),
+        },
+      );
+      onNotify(`${res.item.key} を v${res.restored_from_version} へ復元しました（新リビジョン v${res.new_version}）`, 'success');
+      await selectItem(res.item.key, false, true);
+      loadItems();
+      loadTree();
+    } catch (e) {
+      onNotify('ロールバックエラー: ' + (e as Error).message, 'error');
+    } finally {
+      rollingBackRevision = false;
     }
   }
 
@@ -248,17 +420,42 @@
     if (!selectedItem || !confirm(`${selectedItem.key} を削除しますか？`)) return;
     try {
       await apiFetch(`/api/items/${encodeURIComponent(selectedItem.key)}`, { method: 'DELETE' });
-      onNotify(`${selectedItem.key} を削除しました`);
+      onNotify(`${selectedItem.key} を削除しました`, 'success');
+      lastLoadedKey = '';
       selectedItem = null;
       selectedEARS = null;
+      editMode = false;
       loadItems();
       loadTree();
     } catch (e) {
-      onNotify('削除エラー: ' + (e as Error).message);
+      onNotify('削除エラー: ' + (e as Error).message, 'error');
     }
   }
 
 
+
+  // @relation(SPEC-002)
+  async function deleteLink(link: ItemLink) {
+    if (!selectedItem) return;
+    if (!confirm(`リンク「${link.source_key} → ${link.target_key} (${link.link_type})」を解除しますか？`)) {
+      return;
+    }
+    deletingLinkId = link.id;
+    try {
+      await apiFetch(`/api/links/${link.id}`, { method: 'DELETE' });
+      onNotify(`リンク (${link.source_key} → ${link.target_key}) を解除しました`, 'success');
+      if (editMode) {
+        selectedLinks = selectedLinks.filter((l) => l.id !== link.id);
+      } else {
+        await selectItem(selectedItem.key, false, true);
+      }
+      loadTree();
+    } catch (e) {
+      onNotify('リンク解除エラー: ' + (e as Error).message, 'error');
+    } finally {
+      deletingLinkId = null;
+    }
+  }
 
   async function startRunner(mode: 'local' | 'github') {
     if (!selectedItem) return;
@@ -267,12 +464,26 @@
         method: 'POST',
         body: JSON.stringify({ spec_key: selectedItem.key, mode }),
       });
-      onNotify(`実装ジョブ完了 (${mode}): ${job.status}`);
+      if (job.status === 'queued' || job.status === 'running') {
+        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`, 'info');
+      } else {
+        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`, 'success');
+      }
       jobsExpanded = true;
-      loadJobs();
-      loadItems();
+      await loadJobs();
+      void loadItems();
     } catch (e) {
-      onNotify('実装ジョブエラー: ' + (e as Error).message);
+      onNotify('実装ジョブエラー: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function cancelRunnerJob(jobId: string) {
+    try {
+      await apiFetch(`/api/runner/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+      onNotify('実装ジョブのキャンセルを要求しました', 'info');
+      await loadJobs();
+    } catch (e) {
+      onNotify('ジョブキャンセルエラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -282,7 +493,7 @@
       const r = await apiFetch<{ prompt: string }>(`/api/runner/prompt/${encodeURIComponent(selectedItem.key)}`);
       promptPreview = r.prompt;
     } catch (e) {
-      onNotify('プロンプト取得失敗: ' + (e as Error).message);
+      onNotify('プロンプト取得失敗: ' + (e as Error).message, 'error');
     }
   }
 </script>
@@ -322,27 +533,41 @@
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
-    <select bind:value={filterType} onchange={loadItems} aria-label="種別フィルタ">
-      <option value="">全種別</option>
-      <option value="story">story (ユーザーストーリー)</option>
-      <option value="req">req (要件)</option>
-      <option value="spec">spec (外部仕様)</option>
-      <option value="adr">adr (意思決定)</option>
-      <option value="task">task</option>
-    </select>
-    <select bind:value={filterStatus} onchange={loadItems} aria-label="ステータスフィルタ">
-      <option value="">全ステータス</option>
-      <option value="draft">draft</option>
-      <option value="approved">approved</option>
-      <option value="in_progress">in_progress</option>
-      <option value="done">done</option>
-    </select>
-    <select bind:value={filterComponent} onchange={loadItems} aria-label="機能領域フィルタ" data-testid="specs-feature-filter">
-      <option value="">すべての機能領域</option>
-      {#each FEATURE_CATALOG as fc (fc.id)}
-        <option value={fc.id}>{fc.label}</option>
-      {/each}
-    </select>
+    <DarkSelect
+      bind:value={filterType}
+      onchange={loadItems}
+      ariaLabel="種別フィルタ"
+      options={[
+        { value: '', label: '全種別' },
+        { value: 'story', label: 'story (ユーザーストーリー)' },
+        { value: 'req', label: 'req (要件)' },
+        { value: 'spec', label: 'spec (外部仕様)' },
+        { value: 'adr', label: 'adr (意思決定)' },
+        { value: 'task', label: 'task' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterStatus}
+      onchange={loadItems}
+      ariaLabel="ステータスフィルタ"
+      options={[
+        { value: '', label: '全ステータス' },
+        { value: 'draft', label: 'draft' },
+        { value: 'approved', label: 'approved' },
+        { value: 'in_progress', label: 'in_progress' },
+        { value: 'done', label: 'done' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterComponent}
+      onchange={loadItems}
+      ariaLabel="機能領域フィルタ"
+      testId="specs-feature-filter"
+      options={[
+        { value: '', label: 'すべての機能領域' },
+        ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+      ]}
+    />
     <button class="btn secondary" onclick={loadItems}>
       <Icon name="search" size={14} />
       検索
@@ -573,6 +798,9 @@
             <Icon name={typeIcon(selectedItem.item_type)} size={17} class="ico-muted" />
             <span class="item-key">{selectedItem.key}</span>
             <span>{selectedItem.title}</span>
+            {#if isDirty}
+              <span class="badge warn" data-testid="unsaved-badge">未保存</span>
+            {/if}
           </h3>
           <div class="row-actions" style="margin-top:0;">
             {#if editMode && selectedItem.item_type === 'spec'}
@@ -586,6 +814,8 @@
                 type="button"
                 class="btn secondary small"
                 data-testid="spec-create-issue-btn"
+                disabled={!canManage}
+                title={canManage ? 'この項目から GitHub Issue を起票します' : 'Issue の起票には管理者ログインが必要です'}
                 onclick={() => selectedItem && onCreateIssue(selectedItem.key)}
               >
                 <Icon name="git-branch" size={13} />
@@ -593,16 +823,30 @@
               </button>
             {/if}
             <button
+              type="button"
               class="btn secondary small"
-              onclick={() => {
-                editMode = !editMode;
-                if (editMode) scheduleEditLint();
-              }}
+              onclick={toggleRevisions}
+              data-testid="toggle-revisions-btn"
+              aria-expanded={showRevisions}
+            >
+              <Icon name="clock" size={13} />
+              履歴
+            </button>
+            <button
+              type="button"
+              class="btn secondary small"
+              onclick={toggleEditMode}
             >
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
               {editMode ? 'プレビュー' : '編集'}
             </button>
-            <button class="btn danger small" onclick={deleteSelected}>
+            <button
+              class="btn danger small"
+              data-testid="spec-delete-btn"
+              disabled={!canManage}
+              title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
+              onclick={deleteSelected}
+            >
               <Icon name="trash" size={13} />
               削除
             </button>
@@ -621,7 +865,19 @@
           />
         </div>
 
-        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} onDeleteLink={deleteLink} {deletingLinkId} />
+
+        {#if showRevisions}
+          <RevisionHistoryPanel
+            itemKey={selectedItem.key}
+            {revisions}
+            loading={revisionsLoading}
+            rollingBack={rollingBackRevision}
+            hasUnsavedChanges={isDirty}
+            onClose={() => (showRevisions = false)}
+            onRollback={rollbackRevision}
+          />
+        {/if}
 
         {#if editMode}
           <div class="grid-3">
@@ -652,6 +908,14 @@
             {/if}
           </div>
           <div class="row-actions">
+            <input
+              type="text"
+              bind:value={editChangeNote}
+              placeholder="変更メモ（例: EARS条件を追記）"
+              aria-label="変更メモ"
+              style="flex:1; min-width:200px;"
+              data-testid="edit-change-note-input"
+            />
             <button class="btn" onclick={saveEdit}>
               <Icon name="check-circle" size={14} />
               変更を保存（リビジョン記録）
@@ -676,8 +940,12 @@
               <button
                 type="button"
                 class="btn"
+                data-testid="runner-start-local-btn"
+                disabled={!canManage}
                 onclick={() => startRunner('local')}
-                title="このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います"
+                title={canManage
+                  ? 'このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います'
+                  : '自動実装ランナーの実行には管理者ログインが必要です'}
               >
                 <Icon name="terminal" size={14} />
                 このマシンで自動実装
@@ -685,8 +953,12 @@
               <button
                 type="button"
                 class="btn secondary"
+                data-testid="runner-start-github-btn"
+                disabled={!canManage}
                 onclick={() => startRunner('github')}
-                title="GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます"
+                title={canManage
+                  ? 'GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます'
+                  : '自動実装ランナーの実行には管理者ログインが必要です'}
               >
                 <Icon name="git-pull-request" size={14} />
                 GitHub Issue を起票して実装依頼
@@ -701,6 +973,18 @@
                 <Icon name="code" size={14} />
                 実装プロンプトを確認
               </button>
+              {#if !canManage && onRequestAdminLogin}
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  data-testid="specs-admin-login-btn"
+                  onclick={onRequestAdminLogin}
+                  title="削除や実装ランナーを実行するには管理者ログインが必要です"
+                >
+                  <Icon name="shield-check" size={13} class="ico-warn" />
+                  管理者ログイン
+                </button>
+              {/if}
             </div>
           </div>
         {/if}
@@ -715,7 +999,7 @@
                   class="btn ghost small"
                   onclick={() => {
                     navigator.clipboard?.writeText(promptPreview);
-                    onNotify('実装プロンプトをコピーしました');
+                    onNotify('実装プロンプトをコピーしました', 'success');
                   }}
                 >
                   <Icon name="file-code" size={12} />
@@ -789,6 +1073,18 @@
                       <Icon name="terminal" size={12} />
                       ログ
                     </button>
+                    {#if j.status === 'queued' || j.status === 'running'}
+                      <button
+                        type="button"
+                        class="btn ghost small"
+                        data-testid="runner-cancel-btn"
+                        disabled={!canManage}
+                        title={canManage ? '実行中の実装ジョブを停止します' : 'ジョブの停止には管理者ログインが必要です'}
+                        onclick={() => cancelRunnerJob(j.id)}
+                      >
+                        停止
+                      </button>
+                    {/if}
                   </td>
                 </tr>
               {/each}

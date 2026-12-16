@@ -1,20 +1,22 @@
 <script lang="ts">
   // @relation(SPEC-017)
+  import { onMount } from 'svelte';
   import { apiFetch, type ComponentStat } from '../lib/api';
+  import type { NotifyFn } from '../lib/toast';
   import { featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onSelectComponent: (comp: string) => void;
   }
   let { onNotify, onSelectComponent }: Props = $props();
 
   let stats = $state<ComponentStat[]>([]);
 
-  $effect(() => {
+  onMount(() => {
     loadStats();
   });
 
@@ -22,7 +24,7 @@
     try {
       stats = await apiFetch<ComponentStat[]>('/api/stats/components');
     } catch (e) {
-      onNotify('統計取得失敗: ' + (e as Error).message);
+      onNotify('統計取得失敗: ' + (e as Error).message, 'error');
     }
   }
 
