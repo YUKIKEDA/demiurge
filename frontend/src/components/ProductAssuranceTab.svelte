@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
+  import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
   import { renderMarkdown } from '../lib/markdown';
@@ -11,7 +13,7 @@
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
   }
 
@@ -27,7 +29,7 @@
   let expandedSpecs = $state<Record<string, boolean>>({});
   let initializedExpand = false;
 
-  $effect(() => {
+  onMount(() => {
     loadAssurance(false);
   });
 
@@ -67,7 +69,7 @@
       report = data;
       initDefaultExpansion(data);
     } catch (e) {
-      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message);
+      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message, 'error');
     } finally {
       if (!silent) loading = false;
     }
@@ -80,9 +82,10 @@
       const s = report.summary;
       onNotify(
         `テスト再実行完了 (${formatDurationMS(report.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+        'success',
       );
     } catch (e) {
-      onNotify('テスト再実行エラー: ' + (e as Error).message);
+      onNotify('テスト再実行エラー: ' + (e as Error).message, 'error');
     } finally {
       runningLive = false;
     }
