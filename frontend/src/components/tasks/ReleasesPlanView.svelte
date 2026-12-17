@@ -14,6 +14,7 @@
     onEditMilestone: (m: GitHubMilestone) => void;
     onToggleMilestoneState: (m: GitHubMilestone) => void;
     onDeleteMilestone: (m: GitHubMilestone) => void;
+    onDownloadEvidencePack?: (format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string) => void;
   }
 
   let {
@@ -24,6 +25,7 @@
     onEditMilestone,
     onToggleMilestoneState,
     onDeleteMilestone,
+    onDownloadEvidencePack,
   }: Props = $props();
 </script>
 
@@ -120,6 +122,17 @@
                 <Icon name="sparkles" size={12} />
                 リリースノート生成・Draft作成
               </button>
+              {#if onDownloadEvidencePack}
+                <button
+                  type="button"
+                  class="btn secondary small"
+                  title="このマイルストーンに関連する仕様・EARS・実装コード・テスト結果の品質証明書（HTML）を出力します"
+                  onclick={() => onDownloadEvidencePack('html', r.milestone_number, r.title)}
+                >
+                  <Icon name="shield-check" size={12} />
+                  品質証明書 (HTML)
+                </button>
+              {/if}
               {#if rawMs}
                 <button
                   type="button"
@@ -157,6 +170,38 @@
       </div>
     {/if}
   </section>
+
+  {#if onDownloadEvidencePack}
+    <section class="section-block">
+      <div class="section-head">
+        <h3>
+          <Icon name="shield-check" size={16} class="ico-muted" />
+          リリース品質証明書（Evidence Pack）凍結出力
+        </h3>
+        <span class="muted section-sub">プロダクト方針・STORY/REQ/SPEC/ADR 全文・EARS 検証・@relation 証跡・テスト結果を単一ファイルへ凍結出力</span>
+      </div>
+      <div class="card evidence-pack-bar" data-testid="evidence-pack-bar">
+        <div class="evidence-pack-copy">
+          <strong>オフライン監査・リリース承認用パッケージ</strong>
+          <p class="muted">外部 CDN に依存しない自己完結 HTML、GitHub Release 添付向け Markdown、機械解析向け JSON の 3 形式に対応しています。</p>
+        </div>
+        <div class="evidence-pack-actions">
+          <button type="button" class="btn primary small" onclick={() => onDownloadEvidencePack('html')}>
+            <Icon name="shield-check" size={12} />
+            HTML 証明書をダウンロード
+          </button>
+          <button type="button" class="btn secondary small" onclick={() => onDownloadEvidencePack('markdown')}>
+            <Icon name="file-code" size={12} />
+            Markdown (.md)
+          </button>
+          <button type="button" class="btn ghost small" onclick={() => onDownloadEvidencePack('json')}>
+            <Icon name="code" size={12} />
+            JSON (.json)
+          </button>
+        </div>
+      </div>
+    </section>
+  {/if}
 
   <section class="section-block">
     <div class="section-head">
@@ -372,5 +417,23 @@
   .rel-name {
     font-size: 13px;
     font-weight: 600;
+  }
+  .evidence-pack-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .evidence-pack-copy p {
+    margin: 4px 0 0;
+    font-size: 12px;
+  }
+  .evidence-pack-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
 </style>

@@ -321,6 +321,35 @@
     }
   }
 
+  // --- Evidence Pack Export (Issue #25) ---
+  function evidencePackUrl(format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string): string {
+    const params = new URLSearchParams({ format, download: '1' });
+    const target = activeTarget;
+    if (target) {
+      params.set('owner', target.owner);
+      params.set('repo', target.repo);
+    }
+    if (milestoneNum && milestoneNum > 0) {
+      params.set('milestone', String(milestoneNum));
+    }
+    if (title && title.trim()) {
+      params.set('title', title.trim());
+    }
+    return `/api/evidence-pack?${params.toString()}`;
+  }
+
+  function downloadEvidencePack(format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string) {
+    const url = evidencePackUrl(format, milestoneNum, title);
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    const label = format === 'html' ? 'HTML' : format === 'markdown' ? 'Markdown' : 'JSON';
+    onNotify(`リリース品質証明書（Evidence Pack / ${label}）のダウンロードを開始しました`, 'info');
+  }
+
   function projectOptionsFor(iss: GitHubWorkspaceIssue) {
     if (!iss.project_item || !overview?.projects) return [];
     const proj = overview.projects.find((p) => p.id === iss.project_item?.project_id);
@@ -613,6 +642,7 @@
       onEditMilestone={openEditMilestoneModal}
       onToggleMilestoneState={toggleMilestoneState}
       onDeleteMilestone={deleteMilestone}
+      onDownloadEvidencePack={downloadEvidencePack}
     />
   {/if}
 </div>
@@ -660,6 +690,7 @@
     onClose={() => (showReleaseModal = false)}
     onSaved={loadAll}
     {onNotify}
+    onDownloadEvidencePack={downloadEvidencePack}
   />
 {/if}
 

@@ -164,6 +164,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/github/releases", s.handleListGitHubReleases)
 	mux.HandleFunc("POST /api/github/releases/notes-preview", s.handleReleaseNotesPreview)
 	mux.HandleFunc("POST /api/github/releases", s.handleCreateGitHubRelease)
+	mux.HandleFunc("GET /api/evidence-pack", s.handleExportEvidencePack)
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -41,11 +42,14 @@ func main() {
 	bootstrapPath := flag.String("bootstrap", "", "Bootstrap specs/ directory (Markdown + YAML Frontmatter) into DB")
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
+	evidencePack := flag.Bool("evidence-pack", false, "Generate a frozen release quality Evidence Pack (HTML / Markdown / JSON) and exit")
+	evidenceTitle := flag.String("evidence-title", "", "Optional custom title for -evidence-pack")
+	evidenceLiveTests := flag.Bool("live-tests", false, "Run live tests when generating -evidence-pack")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
 	ciReport := flag.Bool("ci-report", false, "Generate CI/PR assurance report (markdown, json, or sarif) and exit")
 	baseRef := flag.String("base", "origin/main", "Base git ref for -ci-report diff calculation")
-	formatFlag := flag.String("format", "markdown", "Output format for -ci-report: markdown, json, or sarif")
-	outFlag := flag.String("out", "", "Optional output file path for -ci-report (defaults to stdout)")
+	formatFlag := flag.String("format", "", "Output format for -evidence-pack (html, markdown/md, json; default html) or -ci-report (markdown, json, sarif; default markdown)")
+	outFlag := flag.String("out", "", "Optional output file path for -evidence-pack or -ci-report (defaults to stdout)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
 	mcpMode := flag.Bool("mcp", false, "Start built-in read-only MCP server over stdio for AI coding agents")
 	flag.Parse()
@@ -78,15 +82,22 @@ func main() {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
-	if *bootstrapPath != "" || *exportDir != "" || *selfCheck || *ciReport {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *ciReport, cfg.SpecsDir, cfg.RepoRoot, *baseRef, *formatFlag, *outFlag)
+	if *bootstrapPath != "" || *exportDir != "" || *selfCheck || *ciReport || *evidencePack {
+		evOpts := cliEvidencePackOptions{
+			Enabled:      *evidencePack,
+			Format:       *formatFlag,
+			OutPath:      *outFlag,
+			Title:        *evidenceTitle,
+			RunLiveTests: *evidenceLiveTests,
+		}
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *ciReport, cfg.SpecsDir, cfg.RepoRoot, *baseRef, *formatFlag, *outFlag, evOpts)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
 		if code != 0 {
 			os.Exit(code)
 		}
-		if *exportDir != "" || *selfCheck || *ciReport {
+		if *exportDir != "" || *selfCheck || *ciReport || *evidencePack {
 			return
 		}
 	}
@@ -359,7 +370,19 @@ func buildAIClient(cfg config.Config) ai.Client {
 	}
 }
 
-func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport bool, specsDir, repoRoot, baseRef, format, outPath string) (int, error) {
+type cliEvidencePackOptions struct {
+	Enabled      bool
+	Format       string
+	OutPath      string
+	Title        string
+	RunLiveTests bool
+}
+
+// @relation(SPEC-008)
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+// @relation(SPEC-022)
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport bool, specsDir, repoRoot, baseRef, format, outPath string, evOpts cliEvidencePackOptions) (int, error) {
 	st, err := db.Open(dbPath)
 	if err != nil {
 		return 1, fmt.Errorf("failed to open db: %w", err)
@@ -380,7 +403,7 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport boo
 			return 1, fmt.Errorf("export failed: %w", err)
 		}
 		fmt.Printf("[export] wrote %d markdown specs to %s\n", n, exportDir)
-		if !selfCheck && !ciReport {
+		if !selfCheck && !ciReport && !evOpts.Enabled {
 			return 0, nil
 		}
 	}
@@ -448,6 +471,54 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport boo
 		if !rep.Passed {
 			return 1, nil
 		}
+	}
+	if evOpts.Enabled {
+		engine := verify.NewAssuranceEngine(st, specsDir, repoRoot)
+		pack, err := verify.BuildEvidencePack(ctx, engine, verify.EvidencePackOptions{
+			Title:        strings.TrimSpace(evOpts.Title),
+			RunLiveTests: evOpts.RunLiveTests,
+		})
+		if err != nil {
+			return 1, fmt.Errorf("evidence-pack failed: %w", err)
+		}
+		fmtName := strings.ToLower(strings.TrimSpace(evOpts.Format))
+		if fmtName == "" {
+			fmtName = "html"
+		}
+		var payload []byte
+		switch fmtName {
+		case "html":
+			var htmlStr string
+			htmlStr, err = verify.FormatEvidencePackHTML(pack)
+			payload = []byte(htmlStr)
+		case "markdown", "md":
+			fmtName = "markdown"
+			payload = []byte(verify.FormatEvidencePackMarkdown(pack))
+		case "json":
+			payload, err = verify.FormatEvidencePackJSON(pack)
+		default:
+			return 1, fmt.Errorf("unsupported -format %q (use html, markdown, or json)", evOpts.Format)
+		}
+		if err != nil {
+			return 1, fmt.Errorf("format evidence-pack (%s) failed: %w", fmtName, err)
+		}
+		evOutPath := strings.TrimSpace(evOpts.OutPath)
+		if evOutPath == "" {
+			if _, err := os.Stdout.Write(payload); err != nil {
+				return 1, fmt.Errorf("write evidence-pack to stdout: %w", err)
+			}
+			return 0, nil
+		}
+		if dir := filepath.Dir(evOutPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return 1, fmt.Errorf("create output dir %s: %w", dir, err)
+			}
+		}
+		if err := os.WriteFile(evOutPath, payload, 0o600); err != nil {
+			return 1, fmt.Errorf("write evidence-pack to %s: %w", evOutPath, err)
+		}
+		fmt.Printf("[evidence-pack] wrote %s (%d bytes) to %s (commit=%s, specs=%d, warnings=%d)\n",
+			fmtName, len(payload), evOutPath, pack.CommitSHA, len(pack.Specs), len(pack.Warnings))
 	}
 	return 0, nil
 }

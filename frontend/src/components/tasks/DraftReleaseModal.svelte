@@ -14,6 +14,7 @@
     onClose: () => void;
     onSaved: () => Promise<void>;
     onNotify: NotifyFn;
+    onDownloadEvidencePack?: (format: 'html' | 'markdown' | 'json', milestoneNum?: number, title?: string) => void;
   }
 
   let {
@@ -24,6 +25,7 @@
     onClose,
     onSaved,
     onNotify,
+    onDownloadEvidencePack,
   }: Props = $props();
 
   let relMilestone = $state(untrack(() => (initialMilestoneNum ? String(initialMilestoneNum) : '')));
@@ -132,6 +134,35 @@
       placeholder="上のボタンで検証済 STORY / SPEC と完了 Issue から自動生成できます"
     ></textarea>
   </div>
+  {#if onDownloadEvidencePack}
+    <div class="form-row">
+      <span class="modal-sub-label">リリース添付用 品質証明書（Evidence Pack）</span>
+      <div class="inline-action-row">
+        <button
+          type="button"
+          class="btn secondary small"
+          onclick={() => onDownloadEvidencePack('html', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+        >
+          <Icon name="shield-check" size={12} />
+          HTML 出力
+        </button>
+        <button
+          type="button"
+          class="btn ghost small"
+          onclick={() => onDownloadEvidencePack('markdown', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+        >
+          Markdown 出力
+        </button>
+        <button
+          type="button"
+          class="btn ghost small"
+          onclick={() => onDownloadEvidencePack('json', relMilestone ? Number(relMilestone) : undefined, relName.trim() || relTag.trim())}
+        >
+          JSON 出力
+        </button>
+      </div>
+    </div>
+  {/if}
   <div class="check-row">
     <label class="inline-check">
       <input type="checkbox" bind:checked={relDraft} />
@@ -189,5 +220,12 @@
     gap: 6px;
     font-size: 12.5px;
     cursor: pointer;
+  }
+  .modal-sub-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted, #64748b);
+    margin-bottom: 4px;
   }
 </style>
