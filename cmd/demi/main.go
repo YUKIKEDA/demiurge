@@ -428,6 +428,10 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport boo
 		for _, gv := range rep.GlossaryViolations {
 			fmt.Printf("[FAIL] glossary: %s\n", gv.Message)
 		}
+		eng := verify.NewAssuranceEngine(st, specsDir, repoRoot)
+		if scanErr := eng.ScanStatic(); scanErr == nil {
+			_, _, _ = eng.RecordSnapshot(ctx, "self_check")
+		}
 		if !rep.AllPassed {
 			return 1, nil
 		}

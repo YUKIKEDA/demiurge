@@ -109,6 +109,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assurance", s.handleGetAssurance)
 	mux.HandleFunc("POST /api/assurance/verify", s.handleRunAssuranceVerify)
 	mux.HandleFunc("POST /api/assurance/verify/stream", s.handleRunAssuranceVerifyStream)
+	mux.HandleFunc("GET /api/assurance/trends", s.handleGetAssuranceTrends)
 	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
@@ -296,6 +297,27 @@ func (s *Server) handleRunAssuranceVerify(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+func (s *Server) handleGetAssuranceTrends(w http.ResponseWriter, r *http.Request) {
+	if s.Assurance == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("assurance engine not initialized"))
+		return
+	}
+	limit := 30
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	trends, err := s.Assurance.BuildTrends(r.Context(), limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, trends)
 }
 
 func (s *Server) handleLintEARS(w http.ResponseWriter, r *http.Request) {

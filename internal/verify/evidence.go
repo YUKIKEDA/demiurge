@@ -225,6 +225,8 @@ type AssuranceReport struct {
 	RunnerSummaries    []RunnerRunSummary `json:"runner_summaries,omitempty"`
 	DriftGitAvailable  bool               `json:"drift_git_available"`
 	DriftNote          string             `json:"drift_note,omitempty"`
+	NextBestActions    []NextBestAction   `json:"next_best_actions"`
+	Healthy            bool               `json:"healthy"`
 }
 
 var (
@@ -751,13 +753,13 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 	results, summaries, durMS, allPassed, err := RunAllTestRunnersWithProgress(ctx, e.RepoRoot, runnerSpecs, onEvent)
 
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.lastLiveRunAt = time.Now().UTC()
 	e.liveRunDurationMS = durMS
 	e.runnerSummaries = summaries
 	if err != nil && len(results) == 0 {
 		e.liveRunStatus = "unavailable"
 		e.liveRunError = err.Error()
+		e.mu.Unlock()
 		return nil
 	}
 	e.liveResults = results
@@ -770,6 +772,8 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 			e.liveRunError = err.Error()
 		}
 	}
+	e.mu.Unlock()
+	_, _, _ = e.RecordSnapshot(ctx, "live_verify")
 	return nil
 }
 
@@ -1176,6 +1180,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	if !lastLive.IsZero() {
 		rep.LastLiveRunAt = lastLive.Format(time.RFC3339)
 	}
+	rep.NextBestActions, rep.Healthy = ComputeNextBestActions(rep)
 	return rep, nil
 }
 

@@ -1350,3 +1350,119 @@ func (s *Store) SetAppSetting(ctx context.Context, key, valueJSON string) error 
 	)
 	return err
 }
+
+// AssuranceSnapshot stores a lightweight point-in-time quality assurance measurement
+// for time-series trend visualization.
+type AssuranceSnapshot struct {
+	ID              int64     `json:"id"`
+	CommitSHA       string    `json:"commit_sha"`
+	Source          string    `json:"source"`
+	AssuranceScore  float64   `json:"assurance_score"`
+	EARSValidSpecs  int       `json:"ears_valid_specs"`
+	TotalSpecs      int       `json:"total_specs"`
+	ImplCovered     int       `json:"impl_covered"`
+	TestCovered     int       `json:"test_covered"`
+	LiveTestsTotal  int       `json:"live_tests_total"`
+	LiveTestsPassed int       `json:"live_tests_passed"`
+	LiveTestsFailed int       `json:"live_tests_failed"`
+	RecordedAt      time.Time `json:"recorded_at"`
+}
+
+// @relation(SPEC-010)
+// RecordAssuranceSnapshot persists a new snapshot unless the latest stored snapshot
+// has the exact same commit SHA and metric values (suppressing duplicate points).
+func (s *Store) RecordAssuranceSnapshot(ctx context.Context, snap AssuranceSnapshot) (AssuranceSnapshot, bool, error) {
+	if strings.TrimSpace(snap.Source) == "" {
+		snap.Source = "live_verify"
+	}
+	snap.CommitSHA = strings.TrimSpace(snap.CommitSHA)
+	if snap.RecordedAt.IsZero() {
+		snap.RecordedAt = time.Now().UTC()
+	}
+
+	var latest AssuranceSnapshot
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, commit_sha, source, assurance_score, ears_valid_specs, total_specs,
+		       impl_covered, test_covered, live_tests_total, live_tests_passed, live_tests_failed, recorded_at
+		FROM assurance_snapshots
+		ORDER BY id DESC
+		LIMIT 1`,
+	).Scan(
+		&latest.ID, &latest.CommitSHA, &latest.Source, &latest.AssuranceScore,
+		&latest.EARSValidSpecs, &latest.TotalSpecs, &latest.ImplCovered, &latest.TestCovered,
+		&latest.LiveTestsTotal, &latest.LiveTestsPassed, &latest.LiveTestsFailed, &latest.RecordedAt,
+	)
+	if err == nil {
+		if latest.CommitSHA == snap.CommitSHA &&
+			latest.AssuranceScore == snap.AssuranceScore &&
+			latest.EARSValidSpecs == snap.EARSValidSpecs &&
+			latest.TotalSpecs == snap.TotalSpecs &&
+			latest.ImplCovered == snap.ImplCovered &&
+			latest.TestCovered == snap.TestCovered &&
+			latest.LiveTestsTotal == snap.LiveTestsTotal &&
+			latest.LiveTestsPassed == snap.LiveTestsPassed &&
+			latest.LiveTestsFailed == snap.LiveTestsFailed {
+			return latest, false, nil
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return AssuranceSnapshot{}, false, err
+	}
+
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO assurance_snapshots (
+			commit_sha, source, assurance_score, ears_valid_specs, total_specs,
+			impl_covered, test_covered, live_tests_total, live_tests_passed, live_tests_failed, recorded_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		snap.CommitSHA, snap.Source, snap.AssuranceScore, snap.EARSValidSpecs, snap.TotalSpecs,
+		snap.ImplCovered, snap.TestCovered, snap.LiveTestsTotal, snap.LiveTestsPassed, snap.LiveTestsFailed, snap.RecordedAt,
+	)
+	if err != nil {
+		return AssuranceSnapshot{}, false, err
+	}
+	id, err := res.LastInsertId()
+	if err == nil {
+		snap.ID = id
+	}
+	return snap, true, nil
+}
+
+// @relation(SPEC-010)
+// ListAssuranceSnapshots returns up to limit recent snapshots ordered chronologically (oldest first).
+func (s *Store) ListAssuranceSnapshots(ctx context.Context, limit int) ([]AssuranceSnapshot, error) {
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, commit_sha, source, assurance_score, ears_valid_specs, total_specs,
+		       impl_covered, test_covered, live_tests_total, live_tests_passed, live_tests_failed, recorded_at
+		FROM assurance_snapshots
+		ORDER BY id DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]AssuranceSnapshot, 0)
+	for rows.Next() {
+		var sn AssuranceSnapshot
+		if err := rows.Scan(
+			&sn.ID, &sn.CommitSHA, &sn.Source, &sn.AssuranceScore,
+			&sn.EARSValidSpecs, &sn.TotalSpecs, &sn.ImplCovered, &sn.TestCovered,
+			&sn.LiveTestsTotal, &sn.LiveTestsPassed, &sn.LiveTestsFailed, &sn.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, sn)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}

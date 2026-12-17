@@ -102,6 +102,78 @@ func TestDAGCyclePreventionAndTraceDown(t *testing.T) {
 	}
 }
 
+// @relation(SPEC-010)
+func TestAssuranceSnapshotDeduplicationAndTrendOrder(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	s1 := AssuranceSnapshot{
+		CommitSHA:       "abc1234",
+		Source:          "live_verify",
+		AssuranceScore:  82.5,
+		EARSValidSpecs:  9,
+		TotalSpecs:      10,
+		ImplCovered:     10,
+		TestCovered:     8,
+		LiveTestsTotal:  8,
+		LiveTestsPassed: 7,
+		LiveTestsFailed: 1,
+	}
+	rec1, inserted, err := st.RecordAssuranceSnapshot(ctx, s1)
+	if err != nil || !inserted || rec1.ID == 0 {
+		t.Fatalf("expected first snapshot insert, got inserted=%v id=%d err=%v", inserted, rec1.ID, err)
+	}
+
+	// Exact duplicate (same SHA + same metrics) must be suppressed.
+	_, dupInserted, err := st.RecordAssuranceSnapshot(ctx, s1)
+	if err != nil || dupInserted {
+		t.Fatalf("expected duplicate snapshot to be suppressed, got inserted=%v err=%v", dupInserted, err)
+	}
+
+	// Same SHA with improved metrics must be recorded.
+	s2 := s1
+	s2.AssuranceScore = 95.0
+	s2.LiveTestsPassed = 8
+	s2.LiveTestsFailed = 0
+	_, ins2, err := st.RecordAssuranceSnapshot(ctx, s2)
+	if err != nil || !ins2 {
+		t.Fatalf("expected changed metric snapshot to be recorded, got ins=%v err=%v", ins2, err)
+	}
+
+	// Different SHA with same metrics must be recorded.
+	s3 := s2
+	s3.CommitSHA = "def5678"
+	s3.Source = "self_check"
+	_, ins3, err := st.RecordAssuranceSnapshot(ctx, s3)
+	if err != nil || !ins3 {
+		t.Fatalf("expected new commit snapshot to be recorded, got ins=%v err=%v", ins3, err)
+	}
+
+	snaps, err := st.ListAssuranceSnapshots(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 3 {
+		t.Fatalf("expected 3 snapshots, got %d", len(snaps))
+	}
+	if snaps[0].AssuranceScore != 82.5 || snaps[1].AssuranceScore != 95.0 || snaps[2].CommitSHA != "def5678" {
+		t.Fatalf("unexpected chronological order: %+v", snaps)
+	}
+
+	// Verify limit returns latest N in chronological order.
+	latest2, err := st.ListAssuranceSnapshots(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest2) != 2 || latest2[0].CommitSHA != "abc1234" || latest2[1].CommitSHA != "def5678" {
+		t.Fatalf("unexpected limited snapshots: %+v", latest2)
+	}
+}
+
 // @relation(SPEC-001)
 // @relation(SPEC-002)
 func TestFreshDatabaseSetsUserVersionAndIdempotentReopen(t *testing.T) {
@@ -263,33 +335,37 @@ func TestSequentialMigrationUpgradeAndTransactionalRollback(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
-	// Upgrade v1 -> v2 -> v3 sequentially.
-	customUpgrades := []Migration{
-		defaultMigrations[0],
-		{
-			Version: 2,
+	baseVer := LatestSchemaVersion()
+	step1Ver := baseVer + 1
+	step2Ver := baseVer + 2
+	brokenVer := baseVer + 3
+
+	// Upgrade sequentially beyond defaultMigrations.
+	customUpgrades := append(append([]Migration{}, defaultMigrations...),
+		Migration{
+			Version: step1Ver,
 			Name:    "add_audit_notes_table",
 			SQL:     `CREATE TABLE audit_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT NOT NULL);`,
 		},
-		{
-			Version: 3,
+		Migration{
+			Version: step2Ver,
 			Name:    "seed_audit_note",
 			Fn: func(ctx context.Context, tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO audit_notes(note) VALUES ('v3 migrated')`)
+				_, err := tx.ExecContext(ctx, `INSERT INTO audit_notes(note) VALUES ('migrated')`)
 				return err
 			},
 		},
-	}
+	)
 
 	if err := applyMigrations(ctx, st.DB, customUpgrades); err != nil {
 		t.Fatalf("apply sequential upgrades: %v", err)
 	}
 	ver, err := st.SchemaVersion(ctx)
-	if err != nil || ver != 3 {
-		t.Fatalf("expected user_version=3, got %d (err=%v)", ver, err)
+	if err != nil || ver != step2Ver {
+		t.Fatalf("expected user_version=%d, got %d (err=%v)", step2Ver, ver, err)
 	}
 	var note string
-	if scanErr := st.DB.QueryRowContext(ctx, `SELECT note FROM audit_notes LIMIT 1`).Scan(&note); scanErr != nil || note != "v3 migrated" {
+	if scanErr := st.DB.QueryRowContext(ctx, `SELECT note FROM audit_notes LIMIT 1`).Scan(&note); scanErr != nil || note != "migrated" {
 		t.Fatalf("expected seeded audit note, got %q (err=%v)", note, scanErr)
 	}
 
@@ -302,22 +378,22 @@ func TestSequentialMigrationUpgradeAndTransactionalRollback(t *testing.T) {
 		t.Fatalf("expected exactly 1 audit note after idempotent re-apply, got %d (err=%v)", noteCount, countErr)
 	}
 
-	// Now attempt v4 that performs valid DDL then fails: verify full transaction rollback.
-	withBrokenV4 := append(append([]Migration{}, customUpgrades...), Migration{
-		Version: 4,
-		Name:    "broken_v4",
+	// Now attempt a broken migration that performs valid DDL then fails: verify full transaction rollback.
+	withBroken := append(append([]Migration{}, customUpgrades...), Migration{
+		Version: brokenVer,
+		Name:    "broken_migration",
 		SQL: `
 			CREATE TABLE should_be_rolled_back (id INTEGER PRIMARY KEY);
 			INSERT INTO non_existent_table(x) VALUES (1);
 		`,
 	})
-	if failErr := applyMigrations(ctx, st.DB, withBrokenV4); failErr == nil {
-		t.Fatalf("expected broken v4 migration to fail")
+	if failErr := applyMigrations(ctx, st.DB, withBroken); failErr == nil {
+		t.Fatalf("expected broken migration v%d to fail", brokenVer)
 	}
 
 	verAfterFail, err := st.SchemaVersion(ctx)
-	if err != nil || verAfterFail != 3 {
-		t.Fatalf("expected user_version to remain 3 after rollback, got %d (err=%v)", verAfterFail, err)
+	if err != nil || verAfterFail != step2Ver {
+		t.Fatalf("expected user_version to remain %d after rollback, got %d (err=%v)", step2Ver, verAfterFail, err)
 	}
 
 	var rolledBackTable string
@@ -333,8 +409,8 @@ func TestSequentialMigrationUpgradeAndTransactionalRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list applied migrations after rollback: %v", err)
 	}
-	if len(applied) != 3 {
-		t.Fatalf("expected 3 applied migrations after v4 rollback, got %d: %#v", len(applied), applied)
+	if len(applied) != step2Ver {
+		t.Fatalf("expected %d applied migrations after rollback, got %d: %#v", step2Ver, len(applied), applied)
 	}
 }
 

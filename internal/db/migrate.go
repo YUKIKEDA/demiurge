@@ -39,11 +39,35 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 // Future schema changes MUST be appended with strictly sequential Version numbers.
 // @relation(SPEC-001)
 // @relation(SPEC-002)
+const createAssuranceSnapshotsTableSQL = `
+CREATE TABLE IF NOT EXISTS assurance_snapshots (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_sha        TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL DEFAULT 'live_verify',
+    assurance_score   REAL NOT NULL DEFAULT 0,
+    ears_valid_specs  INTEGER NOT NULL DEFAULT 0,
+    total_specs       INTEGER NOT NULL DEFAULT 0,
+    impl_covered      INTEGER NOT NULL DEFAULT 0,
+    test_covered      INTEGER NOT NULL DEFAULT 0,
+    live_tests_total  INTEGER NOT NULL DEFAULT 0,
+    live_tests_passed INTEGER NOT NULL DEFAULT 0,
+    live_tests_failed INTEGER NOT NULL DEFAULT 0,
+    recorded_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_assurance_snapshots_recorded ON assurance_snapshots(recorded_at DESC, id DESC);
+`
+
 var defaultMigrations = []Migration{
 	{
 		Version: 1,
 		Name:    "initial_schema",
 		SQL:     schemaSQL,
+	},
+	{
+		Version: 2,
+		Name:    "assurance_snapshots",
+		SQL:     createAssuranceSnapshotsTableSQL,
 	},
 }
 
