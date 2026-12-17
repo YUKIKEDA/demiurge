@@ -105,8 +105,8 @@ func ScanRepoForOnboarding(repoRoot string, maxFiles int) (ai.OnboardRepoInvento
 		raw, readErr := os.ReadFile(filepath.Join(absRoot, readmeName))
 		if readErr == nil {
 			txt := strings.TrimSpace(strings.ReplaceAll(string(raw), "\r\n", "\n"))
-			if len(txt) > 2000 {
-				txt = txt[:2000]
+			if runes := []rune(txt); len(runes) > 2000 {
+				txt = string(runes[:2000])
 			}
 			inv.ReadmeExcerpt = txt
 			break

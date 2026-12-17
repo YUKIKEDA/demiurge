@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -299,6 +300,9 @@ func isTestFile(filename string) bool {
 		strings.HasSuffix(lower, "tests.cs") ||
 		strings.HasSuffix(lower, "test.cs") ||
 		strings.HasSuffix(lower, "_test.cpp") ||
+		strings.HasSuffix(lower, "_test.py") ||
+		strings.HasSuffix(lower, "_test.rs") ||
+		(strings.HasPrefix(filepath.Base(lower), "test_") && strings.HasSuffix(lower, ".py")) ||
 		strings.Contains(lower, "/tests/") ||
 		strings.Contains(lower, "/test/") ||
 		strings.HasPrefix(lower, "tests/") ||
