@@ -795,3 +795,68 @@ export interface DiscoverySyncDiffReport {
   in_sync_count: number;
   dirty_count: number;
 }
+
+export interface ProductCharterDiff {
+  source_file: string;
+  has_changes: boolean;
+  current_md: string;
+  proposed_md: string;
+  unified_diff: string;
+  git_head_diff?: string;
+}
+
+export interface StrategyProgress {
+  story_count: number;
+  req_count: number;
+  spec_count: number;
+  ears_compliant_count: number;
+  ears_compliance_pct: number;
+  impl_evidenced_count: number;
+  impl_coverage_pct: number;
+  tests_passed: number;
+  tests_total: number;
+  test_pass_pct: number;
+  verified_spec_count: number;
+  overall_readiness_pct: number;
+  has_story_gap: boolean;
+  downstream_reqs: string[];
+  downstream_specs: string[];
+}
+
+export interface StrategyTheme {
+  id: string;
+  key: string;
+  title: string;
+  objective: string;
+  target_persona: string;
+  kpi_name: string;
+  kpi_target: string;
+  kpi_current: string;
+  kpi_unit: string;
+  priority_score: number;
+  timeframe: string;
+  status: 'active' | 'achieved' | 'paused' | 'archived';
+  linked_stories: string[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  progress: StrategyProgress;
+}
+
+export interface StrategyThemesResponse {
+  themes: StrategyTheme[];
+  unlinked_stories: Item[];
+  all_stories: Item[];
+}
+
+export interface StrategySyncDiffEntry {
+  key: string;
+  title: string;
+  status: 'in_sync' | 'only_in_db' | 'only_in_git' | 'modified';
+  file?: string;
+}
+
+export interface StrategySyncDiffResponse {
+  product_diff: ProductCharterDiff;
+  themes: StrategySyncDiffEntry[];
+}

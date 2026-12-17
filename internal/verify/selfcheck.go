@@ -74,7 +74,7 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 			return walkErr
 		}
 		if d.IsDir() {
-			if strings.EqualFold(d.Name(), "discovery") {
+			if strings.EqualFold(d.Name(), "discovery") || strings.EqualFold(d.Name(), "strategy") {
 				return filepath.SkipDir
 			}
 			return nil

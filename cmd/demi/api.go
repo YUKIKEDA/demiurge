@@ -115,6 +115,20 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/onboard/analyze", s.handleOnboardAnalyze)
 	mux.HandleFunc("POST /api/onboard/save-drafts", s.handleOnboardSaveDrafts)
 
+	// Product Charter & Strategy Themes + KPI Rollup + GitOps Sync (Issue #46)
+	mux.HandleFunc("GET /api/strategy/product", s.handleGetProductCharter)
+	mux.HandleFunc("POST /api/strategy/product/diff", s.handleDiffProductCharter)
+	mux.HandleFunc("PUT /api/strategy/product", s.handleUpdateProductCharter)
+	mux.HandleFunc("GET /api/strategy/themes", s.handleListStrategyThemes)
+	mux.HandleFunc("POST /api/strategy/themes", s.handleCreateStrategyTheme)
+	mux.HandleFunc("PATCH /api/strategy/themes/{key}", s.handleUpdateStrategyTheme)
+	mux.HandleFunc("DELETE /api/strategy/themes/{key}", s.handleDeleteStrategyTheme)
+	mux.HandleFunc("POST /api/strategy/themes/{key}/link-story", s.handleLinkStrategyStory)
+	mux.HandleFunc("DELETE /api/strategy/themes/{key}/link-story/{storyKey}", s.handleUnlinkStrategyStory)
+	mux.HandleFunc("GET /api/strategy/sync/diff", s.handleStrategySyncDiff)
+	mux.HandleFunc("POST /api/strategy/sync/import", s.handleStrategySyncImport)
+	mux.HandleFunc("POST /api/strategy/sync/export", s.handleStrategySyncExport)
+
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
 	mux.HandleFunc("GET /api/items", s.handleListItems)
 	mux.HandleFunc("POST /api/items", s.handleCreateItem)
