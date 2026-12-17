@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
+  import { parseSSEJson, readSSEStream } from '../lib/sse';
+  import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
   import { renderMarkdown } from '../lib/markdown';
@@ -11,23 +14,47 @@
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
   }
 
   let { onNotify, onOpenSpec }: Props = $props();
 
+  interface LiveProgressEvent {
+    type: string;
+    action?: string;
+    package?: string;
+    test?: string;
+    duration_ms?: number;
+    message?: string;
+    passed?: number;
+    failed?: number;
+    skipped?: number;
+    total?: number;
+  }
+
   let report = $state<AssuranceReport | null>(null);
   let loading = $state(true);
   let runningLive = $state(false);
+  let liveAbort: AbortController | null = null;
+  let liveStreamStatus = $state('');
+  let liveStreamCounts = $state({ passed: 0, failed: 0, skipped: 0, total: 0 });
+  let liveStreamLogs = $state<string[]>([]);
+
+  $effect(() => {
+    return () => {
+      liveAbort?.abort();
+      liveAbort = null;
+    };
+  });
   let viewMode = $state<'graph' | 'list'>('graph');
-  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed'>('all');
+  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed' | 'drift'>('all');
   let searchText = $state('');
   let charterExpanded = $state(false);
   let expandedSpecs = $state<Record<string, boolean>>({});
   let initializedExpand = false;
 
-  $effect(() => {
+  onMount(() => {
     loadAssurance(false);
   });
 
@@ -67,23 +94,96 @@
       report = data;
       initDefaultExpansion(data);
     } catch (e) {
-      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message);
+      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message, 'error');
     } finally {
       if (!silent) loading = false;
     }
   }
 
+  function cancelLiveVerify() {
+    liveAbort?.abort();
+  }
+
   async function runLiveVerify() {
+    if (runningLive) return;
     runningLive = true;
+    liveStreamStatus = '静的スキャンと go test -json を開始しています...';
+    liveStreamCounts = { passed: 0, failed: 0, skipped: 0, total: 0 };
+    liveStreamLogs = [];
+
+    const controller = new AbortController();
+    liveAbort = controller;
+
     try {
-      report = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
-      const s = report.summary;
-      onNotify(
-        `テスト再実行完了 (${formatDurationMS(report.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
-      );
+      const res = await fetch('/api/assurance/verify/stream', {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+      }
+
+      let finalReport: AssuranceReport | null = null;
+      let streamErr: string | null = null;
+
+      await readSSEStream(res, (ev) => {
+        if (ev.event === 'progress') {
+          const p = parseSSEJson<LiveProgressEvent>(ev.data);
+          if (!p) return;
+          if (p.message) {
+            liveStreamStatus = p.message;
+          }
+          if (p.type === 'test' && p.test) {
+            liveStreamCounts = {
+              passed: p.passed ?? liveStreamCounts.passed,
+              failed: p.failed ?? liveStreamCounts.failed,
+              skipped: p.skipped ?? liveStreamCounts.skipped,
+              total: p.total ?? liveStreamCounts.total,
+            };
+            const tag = (p.action || 'run').toUpperCase();
+            const dur = p.duration_ms !== undefined ? ` (${formatDurationMS(p.duration_ms)})` : '';
+            const line = `[${tag}] ${p.test}${dur}`;
+            liveStreamLogs = [...liveStreamLogs.slice(-5), line];
+            liveStreamStatus = `${p.test} — ${tag}`;
+          }
+        } else if (ev.event === 'done') {
+          const rep = parseSSEJson<AssuranceReport>(ev.data);
+          if (rep) {
+            finalReport = rep;
+            report = rep;
+          }
+        } else if (ev.event === 'error') {
+          const errPayload = parseSSEJson<{ error?: string }>(ev.data);
+          streamErr = errPayload?.error || 'テスト実行ストリームエラー';
+        }
+      });
+
+      if (streamErr) {
+        throw new Error(streamErr);
+      }
+      if (finalReport) {
+        const rep = finalReport as AssuranceReport;
+        const s = rep.summary;
+        onNotify(
+          `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
+        );
+      } else {
+        await loadAssurance(true);
+      }
     } catch (e) {
-      onNotify('テスト再実行エラー: ' + (e as Error).message);
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        onNotify('テスト再実行を中断しました', 'info');
+      } else {
+        onNotify('テスト再実行エラー: ' + err.message, 'error');
+      }
     } finally {
+      if (liveAbort === controller) {
+        liveAbort = null;
+      }
       runningLive = false;
     }
   }
@@ -123,7 +223,11 @@
   }
 
   function specMatches(sp: SpecAssurance, reqKey: string, reqTitle: string, q: string): boolean {
-    if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) return false;
+    if (statusFilter === 'drift') {
+      if (sp.drift?.status !== 'warning') return false;
+    } else if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) {
+      return false;
+    }
     if (!q) return true;
     return (
       sp.spec.key.toLowerCase().includes(q) ||
@@ -139,6 +243,12 @@
     const passed = sp.tests.filter((t) => t.status === 'pass').length;
     const failed = sp.tests.filter((t) => t.status === 'fail').length;
     if (failed > 0) return { text: `FAIL ${failed}/${sp.tests.length}`, cls: 'ico-ng' };
+    if (sp.ac_coverage?.partial_coverage) {
+      return {
+        text: `部分カバー (${sp.ac_coverage.verified_test_ac}/${sp.ac_coverage.total_ac} AC)`,
+        cls: 'ico-warn',
+      };
+    }
     if (passed === sp.tests.length) {
       const totalMS = sp.tests.reduce((acc, t) => acc + (t.duration_ms || 0), 0);
       return { text: `${passed}/${sp.tests.length} · ${formatDurationMS(totalMS)}`, cls: 'ico-ok' };
@@ -230,6 +340,37 @@
     <HelpTooltip text={GLOSSARY.rerunTests.help} label="テスト再実行の説明" align="right" />
   </div>
 </div>
+
+{#if runningLive}
+  <div class="live-stream-panel" data-testid="live-verify-stream-panel">
+    <div class="live-stream-head">
+      <div class="live-stream-title">
+        <Icon name="loader" size={14} class="spin" />
+        <span>{liveStreamStatus || 'テストを実行中...'}</span>
+      </div>
+      <div class="live-stream-metrics">
+        <span class="badge ok">PASS {liveStreamCounts.passed}</span>
+        {#if liveStreamCounts.failed > 0}
+          <span class="badge ng">FAIL {liveStreamCounts.failed}</span>
+        {/if}
+        {#if liveStreamCounts.skipped > 0}
+          <span class="badge neutral">SKIP {liveStreamCounts.skipped}</span>
+        {/if}
+        <button type="button" class="btn ghost small" onclick={cancelLiveVerify} data-testid="live-verify-cancel-btn">
+          <Icon name="ban" size={12} />
+          中断
+        </button>
+      </div>
+    </div>
+    {#if liveStreamLogs.length > 0}
+      <div class="live-stream-log">
+        {#each liveStreamLogs as line, idx (idx)}
+          <div class="live-stream-line">{line}</div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/if}
 
 {#if loading && !report}
   <div class="card muted loading-row">
@@ -414,6 +555,28 @@
     </div>
   {/if}
 
+  {#if (report.summary.drift_warning_specs ?? 0) > 0}
+    <div class="drift-alert" role="status" data-testid="assurance-drift-banner">
+      <div class="drift-alert-left">
+        <Icon name="alert-triangle" size={15} class="ico-warn" />
+        <span>
+          <strong>仕様ドリフト疑い ({report.summary.drift_warning_specs}件):</strong>
+          仕様更新以降に実装コードのみが複数回更新された、または未記載変更が未解消の仕様があります。
+        </span>
+      </div>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={() => {
+          statusFilter = statusFilter === 'drift' ? 'all' : 'drift';
+          viewMode = 'list';
+        }}
+      >
+        {statusFilter === 'drift' ? 'すべて表示' : 'ドリフト疑いを絞り込む'}
+      </button>
+    </div>
+  {/if}
+
   <!-- Filter & Expand Controls -->
   <div class="chain-toolbar">
     <div class="search-wrap toolbar-search">
@@ -432,6 +595,13 @@
           { id: 'static_ok', label: '静的OK' },
           { id: 'warning', label: '要確認' },
           { id: 'failed', label: '不整合' },
+          {
+            id: 'drift',
+            label:
+              (report.summary.drift_warning_specs ?? 0) > 0
+                ? `ドリフト疑い (${report.summary.drift_warning_specs})`
+                : 'ドリフト疑い',
+          },
         ] as opt (opt.id)}
           <button
             class="seg-btn {statusFilter === opt.id ? 'active' : ''}"
@@ -549,6 +719,16 @@
                     <Icon name="flask" size={13} />
                     {tm.text}
                   </span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      data-testid="spec-drift-badge-{sp.spec.key}"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い{sp.drift.impl_commits_since_spec > 0 ? ` (${sp.drift.impl_commits_since_spec}件)` : ''}
+                    </span>
+                  {/if}
                   {#if sp.latest_pr_check}
                     <span
                       class="badge {sp.latest_pr_check.verdict === 'consistent' ? 'ok' : sp.latest_pr_check.verdict === 'inconsistent' ? 'ng' : 'warn'}"
@@ -566,7 +746,33 @@
 
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  {#if sp.drift?.status === 'warning'}
+                    <div class="drift-detail-box" data-testid="spec-drift-detail-{sp.spec.key}">
+                      <div class="drift-detail-head">
+                        <Icon name="alert-triangle" size={14} class="ico-warn" />
+                        <strong>仕様ドリフト疑い</strong>
+                        {#if sp.drift.impl_commits_since_spec > 0}
+                          <span class="badge warn">実装先行 +{sp.drift.impl_commits_since_spec} コミット</span>
+                        {/if}
+                      </div>
+                      {#if sp.drift.reasons?.length}
+                        <ul class="drift-reason-list">
+                          {#each sp.drift.reasons as reason, idx (idx)}
+                            <li>{reason}</li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      {#if sp.drift.drifted_files?.length}
+                        <div class="drift-files-row">
+                          <span class="muted">先行変更コード:</span>
+                          {#each sp.drift.drifted_files as f (f)}
+                            <code>{f}</code>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
@@ -645,6 +851,15 @@
                   <span class="metric-chip"><Icon name="file-code" size={13} /> {sp.ears.clauses.length}</span>
                   <span class="metric-chip"><Icon name="code" size={13} /> {sp.implementations.length}</span>
                   <span class="metric-chip {tm.cls}"><Icon name="flask" size={13} /> {tm.text}</span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い
+                    </span>
+                  {/if}
                   <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>
                     <Icon name="external-link" size={12} />
                     詳細
@@ -653,7 +868,7 @@
               </div>
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
@@ -1143,5 +1358,112 @@
   }
   .story-reqs {
     padding: 12px 14px 2px;
+  }
+  .drift-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: rgba(245, 158, 11, 0.09);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .drift-alert-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .drift-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .drift-detail-box {
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drift-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .drift-reason-list {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.5;
+  }
+  .drift-files-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .drift-files-row code {
+    font-family: var(--mono);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .live-stream-panel {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .live-stream-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .live-stream-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .live-stream-metrics {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .live-stream-log {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .live-stream-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>
