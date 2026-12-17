@@ -22,6 +22,7 @@ import (
 	"demiurge/internal/db"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
+	"demiurge/internal/mcp"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -42,6 +43,7 @@ func main() {
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
+	mcpMode := flag.Bool("mcp", false, "Start built-in read-only MCP server over stdio for AI coding agents")
 	flag.Parse()
 
 	if *svcCmd != "" {
@@ -83,6 +85,17 @@ func main() {
 		if *exportDir != "" || *selfCheck {
 			return
 		}
+	}
+
+	if *mcpMode {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		mcpErr := runMCPMode(ctx, cfg)
+		cancel()
+		if mcpErr != nil {
+			log.SetOutput(os.Stderr)
+			log.Fatalf("mcp server error: %v", mcpErr)
+		}
+		return
 	}
 
 	enableGHMock := *githubMock || strings.EqualFold(strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")), "true") || strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")) == "1"
@@ -391,4 +404,48 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
 	}
 	return 0, nil
+}
+
+// @relation(SPEC-008)
+// runMCPMode starts the built-in read-only MCP server over stdio without mutating SQLite or workspace files.
+func runMCPMode(ctx context.Context, cfg config.Config) error {
+	// Ensure diagnostic logs never corrupt stdout JSON-RPC frames.
+	log.SetOutput(os.Stderr)
+
+	var store *db.Store
+	var openErr error
+
+	if cfg.DBPath != "" {
+		if st, statErr := os.Stat(cfg.DBPath); statErr == nil && !st.IsDir() {
+			store, openErr = db.OpenReadOnly(cfg.DBPath)
+			if openErr == nil {
+				// If the on-disk DB exists but has no items yet, prefer an in-memory bootstrap from specs/.
+				if items, listErr := store.ListItems(ctx, "", "", ""); listErr == nil && len(items) == 0 && cfg.SpecsDir != "" {
+					_ = store.Close()
+					store = nil
+				}
+			}
+		}
+	}
+
+	if store == nil {
+		store, openErr = db.Open(":memory:")
+		if openErr != nil {
+			return fmt.Errorf("open in-memory db for mcp: %w", openErr)
+		}
+		if cfg.SpecsDir != "" {
+			if st, statErr := os.Stat(cfg.SpecsDir); statErr == nil && st.IsDir() {
+				if _, bootErr := verify.BootstrapFromDir(ctx, store, cfg.SpecsDir); bootErr != nil {
+					log.Printf("[mcp] in-memory specs bootstrap warning: %v", bootErr)
+				}
+			}
+		}
+	}
+	defer func() { _ = store.Close() }()
+
+	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	_ = assurance.ScanStatic()
+
+	mcpSrv := mcp.NewServer(store, assurance, cfg.SpecsDir, cfg.RepoRoot)
+	return mcpSrv.ServeStdio(ctx, os.Stdin, os.Stdout)
 }
