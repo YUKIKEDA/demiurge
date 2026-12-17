@@ -107,6 +107,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// Product Charter, Strict EARS & Live Assurance Evidence Chain
 	mux.HandleFunc("GET /api/assurance", s.handleGetAssurance)
 	mux.HandleFunc("POST /api/assurance/verify", s.handleRunAssuranceVerify)
+	mux.HandleFunc("POST /api/assurance/verify/stream", s.handleRunAssuranceVerifyStream)
 	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
@@ -169,12 +170,15 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runner/jobs/{id}/cancel", s.handleCancelImplJob)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
+	mux.HandleFunc("POST /api/runner/start/stream", s.handleStartRunnerStream)
+	mux.HandleFunc("GET /api/runner/jobs/{id}/stream", s.handleStreamRunnerJob)
 
 	// AI / GitHub Copilot SDK Config, Connection Test & Contextual Chat (SPEC-018)
 	mux.HandleFunc("GET /api/ai/config", s.handleGetAIConfig)
 	mux.HandleFunc("POST /api/ai/config", s.handleUpdateAIConfig)
 	mux.HandleFunc("POST /api/ai/test", s.handleTestAI)
 	mux.HandleFunc("POST /api/ai/chat", s.handleAIChat)
+	mux.HandleFunc("POST /api/ai/chat/stream", s.handleAIChatStream)
 	mux.HandleFunc("GET /api/ai/session", s.handleGetAISession)
 	mux.HandleFunc("POST /api/ai/session/connect", s.handleConnectAISession)
 	mux.HandleFunc("POST /api/ai/session/disconnect", s.handleDisconnectAISession)
@@ -979,44 +983,31 @@ func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// @relation(SPEC-018)
-func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Message     string `json:"message"`
-		ActiveTab   string `json:"active_tab"`
-		SelectedKey string `json:"selected_key"`
-		History     []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		} `json:"history"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("message is required"))
-		return
-	}
+type aiChatRequest struct {
+	Message     string `json:"message"`
+	ActiveTab   string `json:"active_tab"`
+	SelectedKey string `json:"selected_key"`
+	History     []struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	} `json:"history"`
+}
 
-	cl, release, scope, login, _ := s.resolveAIForRequest(r)
-	defer release()
-
+func (s *Server) buildAIChatPrompt(ctx context.Context, req aiChatRequest, msg string) (sysPrompt, userPrompt, contextLabel string) {
 	var ctxParts []string
-	contextLabel := "ワークスペース全体"
+	contextLabel = "ワークスペース全体"
 	if req.ActiveTab != "" {
 		ctxParts = append(ctxParts, "現在の画面タブ: "+req.ActiveTab)
 	}
 	if s.Store != nil && strings.TrimSpace(req.SelectedKey) != "" {
-		if item, err := s.Store.GetItemByKey(r.Context(), strings.TrimSpace(req.SelectedKey)); err == nil {
+		if item, err := s.Store.GetItemByKey(ctx, strings.TrimSpace(req.SelectedKey)); err == nil {
 			contextLabel = fmt.Sprintf("%s (%s)", item.Key, item.Title)
 			ctxParts = append(ctxParts, fmt.Sprintf("選択中アイテム: %s [%s / %s]\nタイトル: %s\n本文:\n%s",
 				item.Key, item.ItemType, item.Status, item.Title, item.BodyMD))
 		}
 	}
 	if s.Assurance != nil {
-		if rep, err := s.Assurance.BuildReport(r.Context()); err == nil {
+		if rep, err := s.Assurance.BuildReport(ctx); err == nil {
 			ctxParts = append(ctxParts, fmt.Sprintf("品質保証サマリー: スコア %.1f%% / STORY %d / REQ %d / SPEC %d / EARS準拠 %d/%d / 実装カバレッジ %d/%d / 実測テストPASS %d/%d",
 				rep.Summary.AssuranceScore, rep.Summary.TotalStories, rep.Summary.TotalReqs, rep.Summary.TotalSpecs,
 				rep.Summary.EARSValidSpecs, rep.Summary.TotalSpecs, rep.Summary.ImplCovered, rep.Summary.TotalSpecs,
@@ -1034,13 +1025,32 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		conv.WriteString(h.Content)
 		conv.WriteString("\n")
 	}
-	userPrompt := msg
+	userPrompt = msg
 	if len(ctxParts) > 0 || conv.Len() > 0 {
 		userPrompt = fmt.Sprintf("%s\n\n---\n[Workspace Context]\n%s\n\n[Recent Conversation]\n%s",
 			msg, strings.Join(ctxParts, "\n\n"), conv.String())
 	}
+	sysPrompt = "PHASE:CHAT\nあなたは Demiurge（品質保証プラットフォーム）の組み込み AI アシスタントです。提供された仕様・ストーリー・品質保証サマリーに基づき、具体的かつ簡潔に日本語 Markdown で回答してください。"
+	return sysPrompt, userPrompt, contextLabel
+}
 
-	sysPrompt := "PHASE:CHAT\nあなたは Demiurge（品質保証プラットフォーム）の組み込み AI アシスタントです。提供された仕様・ストーリー・品質保証サマリーに基づき、具体的かつ簡潔に日本語 Markdown で回答してください。"
+// @relation(SPEC-018)
+func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
+	var req aiChatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("message is required"))
+		return
+	}
+
+	cl, release, scope, login, _ := s.resolveAIForRequest(r)
+	defer release()
+	sysPrompt, userPrompt, contextLabel := s.buildAIChatPrompt(r.Context(), req, msg)
+
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	reply, err := cl.Complete(ctx, sysPrompt, userPrompt)

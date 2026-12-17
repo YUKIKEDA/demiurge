@@ -1,7 +1,8 @@
 <script lang="ts">
   // @relation(SPEC-018)
-  import { apiFetch, type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
+  import { type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
   import { focusTrap } from '../lib/focusTrap';
+  import { parseSSEJson, readSSEStream } from '../lib/sse';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import { renderMarkdown } from '../lib/markdown';
@@ -24,13 +25,22 @@
     content: string;
     provider?: string;
     contextLabel?: string;
+    streaming?: boolean;
   }
 
   let messages = $state<ChatEntry[]>([]);
   let input = $state('');
   let sending = $state(false);
+  let activeAbort: AbortController | null = null;
   let nextId = 1;
   let scrollEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    return () => {
+      activeAbort?.abort();
+      activeAbort = null;
+    };
+  });
 
   let contextSummary = $derived(
     selectedKey ? `${TAB_LABEL_BY_ID[activeTab]} / ${selectedKey}` : TAB_LABEL_BY_ID[activeTab],
@@ -56,6 +66,16 @@
     }
   });
 
+  function cancelStream() {
+    if (activeAbort) {
+      activeAbort.abort();
+    }
+  }
+
+  function updateAssistantMessage(id: number, updater: (m: ChatEntry) => ChatEntry) {
+    messages = messages.map((m) => (m.id === id ? updater(m) : m));
+  }
+
   async function sendPrompt(text?: string) {
     const content = (text ?? input).trim();
     if (!content || sending) return;
@@ -65,43 +85,99 @@
       content: m.content,
     }));
 
-    messages = [...messages, { id: nextId++, role: 'user', content }];
+    const assistantId = nextId + 1;
+    messages = [
+      ...messages,
+      { id: nextId, role: 'user', content },
+      { id: assistantId, role: 'assistant', content: '', streaming: true },
+    ];
+    nextId += 2;
     if (text === undefined) input = '';
     sending = true;
 
+    const controller = new AbortController();
+    activeAbort = controller;
+
     try {
-      const res = await apiFetch<AIChatResponse>('/api/ai/chat', {
+      const res = await fetch('/api/ai/chat/stream', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({
           message: content,
           active_tab: TAB_LABEL_BY_ID[activeTab],
           selected_key: selectedKey,
           history,
         }),
+        signal: controller.signal,
       });
-      messages = [
-        ...messages,
-        {
-          id: nextId++,
-          role: 'assistant',
-          content: res.reply,
-          provider: res.provider,
-          contextLabel: res.context_label,
-        },
-      ];
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+      }
+
+      let streamErr: string | null = null;
+      await readSSEStream(res, (ev) => {
+        if (ev.event === 'meta') {
+          const meta = parseSSEJson<{ provider?: string; context_label?: string }>(ev.data);
+          if (meta) {
+            updateAssistantMessage(assistantId, (m) => ({
+              ...m,
+              provider: meta.provider || m.provider,
+              contextLabel: meta.context_label || m.contextLabel,
+            }));
+          }
+        } else if (ev.event === 'delta') {
+          const delta = parseSSEJson<{ text?: string }>(ev.data);
+          if (delta?.text) {
+            updateAssistantMessage(assistantId, (m) => ({
+              ...m,
+              content: m.content + delta.text,
+            }));
+          }
+        } else if (ev.event === 'done') {
+          const done = parseSSEJson<AIChatResponse>(ev.data);
+          updateAssistantMessage(assistantId, (m) => ({
+            ...m,
+            content: done?.reply || m.content,
+            provider: done?.provider || m.provider,
+            contextLabel: done?.context_label || m.contextLabel,
+            streaming: false,
+          }));
+        } else if (ev.event === 'error') {
+          const errPayload = parseSSEJson<{ error?: string }>(ev.data);
+          streamErr = errPayload?.error || 'ストリームエラーが発生しました';
+        }
+      });
+
+      if (streamErr) {
+        throw new Error(streamErr);
+      }
+
+      updateAssistantMessage(assistantId, (m) => ({ ...m, streaming: false }));
     } catch (e) {
-      const errMsg = (e as Error).message;
-      onNotify('AI チャットエラー: ' + errMsg, 'error');
-      messages = [
-        ...messages,
-        {
-          id: nextId++,
-          role: 'assistant',
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        updateAssistantMessage(assistantId, (m) => ({
+          ...m,
+          content: m.content ? `${m.content}\n\n*（生成を中断しました）*` : '*（生成を中断しました）*',
+          streaming: false,
+        }));
+        onNotify('AI 応答の生成を中断しました', 'info');
+      } else {
+        const errMsg = err.message;
+        onNotify('AI チャットエラー: ' + errMsg, 'error');
+        updateAssistantMessage(assistantId, (m) => ({
+          ...m,
           content: `応答の取得に失敗しました: \`${errMsg}\`\n\n右上のプロバイダ表示から **GitHub Copilot SDK** 設定と接続テストを確認してください。`,
           provider: health?.ai_provider || 'error',
-        },
-      ];
+          streaming: false,
+        }));
+      }
     } finally {
+      if (activeAbort === controller) {
+        activeAbort = null;
+      }
       sending = false;
     }
   }
@@ -201,22 +277,21 @@
             {/if}
           </div>
           {#if m.role === 'assistant'}
-            <div class="chat-bubble md-rendered">
-              {@html renderMarkdown(m.content)}
-            </div>
+            {#if m.streaming && !m.content}
+              <div class="chat-bubble thinking" data-testid="ai-chat-streaming-indicator">
+                <Icon name="loader" size={13} class="spin" />
+                応答をストリーミング生成中...
+              </div>
+            {:else}
+              <div class="chat-bubble md-rendered" class:is-streaming={m.streaming}>
+                {@html renderMarkdown(m.content)}
+              </div>
+            {/if}
           {:else}
             <div class="chat-bubble user-text">{m.content}</div>
           {/if}
         </div>
       {/each}
-      {#if sending}
-        <div class="chat-msg assistant">
-          <div class="chat-bubble thinking">
-            <Icon name="loader" size={13} class="spin" />
-            応答を生成しています...
-          </div>
-        </div>
-      {/if}
     {/if}
   </div>
 
@@ -237,10 +312,22 @@
     ></textarea>
     <div class="composer-foot">
       <span class="muted hint-xs">Ctrl+Shift+L で開閉</span>
-      <button type="submit" class="btn small" disabled={sending || !input.trim()}>
-        <Icon name="send" size={13} />
-        送信
-      </button>
+      {#if sending}
+        <button
+          type="button"
+          class="btn danger small"
+          onclick={cancelStream}
+          data-testid="ai-chat-stop-btn"
+        >
+          <Icon name="ban" size={13} />
+          停止
+        </button>
+      {:else}
+        <button type="submit" class="btn small" disabled={!input.trim()}>
+          <Icon name="send" size={13} />
+          送信
+        </button>
+      {/if}
     </div>
   </form>
 </aside>
@@ -447,6 +534,9 @@
   }
   .user-text {
     white-space: pre-wrap;
+  }
+  .chat-bubble.is-streaming {
+    border-color: rgba(245, 158, 11, 0.45);
   }
   .thinking {
     display: inline-flex;

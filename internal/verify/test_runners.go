@@ -432,6 +432,10 @@ func (a *specAdapter) timeout() time.Duration {
 }
 
 func (a *specAdapter) Run(ctx context.Context, repoRoot string) (map[string]LiveTestResult, RunnerRunSummary, error) {
+	return a.runWithProgress(ctx, repoRoot, nil)
+}
+
+func (a *specAdapter) runWithProgress(ctx context.Context, repoRoot string, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, RunnerRunSummary, error) {
 	kind := a.Kind()
 	dir := a.workDir(repoRoot)
 	relDir := a.spec.Dir
@@ -440,13 +444,20 @@ func (a *specAdapter) Run(ctx context.Context, repoRoot string) (map[string]Live
 	}
 
 	if kind == "go_test" && len(a.spec.Command) == 0 && a.spec.ReportFile == "" {
-		parsed, durMS, _, err := RunLiveGoTests(ctx, dir)
+		parsed, durMS, _, err := RunLiveGoTestsWithProgress(ctx, dir, onEvent)
 		for k, v := range parsed {
 			v.Runner = a.Name()
 			parsed[k] = v
 		}
 		sum, _ := summarizeLiveResults(a.Name(), kind, relDir, parsed, durMS, err)
 		return parsed, sum, err
+	}
+
+	if onEvent != nil {
+		onEvent(LiveProgressEvent{
+			Type:    "runner_start",
+			Message: fmt.Sprintf("テストランナー %s (%s) を実行中...", a.Name(), kind),
+		})
 	}
 
 	start := time.Now()
@@ -616,6 +627,12 @@ func DiscoverTestRunners(repoRoot string, configured []TestRunnerSpec) []TestRun
 // @relation(SPEC-010)
 // RunAllTestRunners executes all configured/discovered test runner adapters and merges their results.
 func RunAllTestRunners(ctx context.Context, repoRoot string, specs []TestRunnerSpec) (map[string]LiveTestResult, []RunnerRunSummary, float64, bool, error) {
+	return RunAllTestRunnersWithProgress(ctx, repoRoot, specs, nil)
+}
+
+// @relation(SPEC-010)
+// RunAllTestRunnersWithProgress executes all configured/discovered test runner adapters while streaming progress via onEvent.
+func RunAllTestRunnersWithProgress(ctx context.Context, repoRoot string, specs []TestRunnerSpec, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, []RunnerRunSummary, float64, bool, error) {
 	if len(specs) == 0 {
 		return nil, nil, 0, false, fmt.Errorf("no test runners configured or detected in %s", repoRoot)
 	}
@@ -628,7 +645,7 @@ func RunAllTestRunners(ctx context.Context, repoRoot string, specs []TestRunnerS
 
 	for _, sp := range specs {
 		adapter := &specAdapter{spec: sp}
-		res, sum, err := adapter.Run(ctx, repoRoot)
+		res, sum, err := adapter.runWithProgress(ctx, repoRoot, onEvent)
 		summaries = append(summaries, sum)
 		totalDur += sum.DurationMS
 		for k, v := range res {
