@@ -10,6 +10,16 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// TestRunnerConfig はライブ証跡エンジンで実行・取り込みするテストスイート設定
+type TestRunnerConfig struct {
+	Name       string   `yaml:"name"`
+	Kind       string   `yaml:"kind"` // go_test | vitest | playwright | junit | custom
+	Dir        string   `yaml:"dir,omitempty"`
+	Command    []string `yaml:"command,omitempty"`
+	ReportFile string   `yaml:"report_file,omitempty"`
+	TimeoutSec int      `yaml:"timeout_sec,omitempty"`
+}
+
 // RepoConfig は起動時に自動登録するGitHub監視リポジトリ設定
 type RepoConfig struct {
 	Owner         string `yaml:"owner"`
@@ -61,6 +71,10 @@ type Config struct {
 		TestCmd         string `yaml:"test_cmd"`
 		CopilotAssignee string `yaml:"copilot_assignee"`
 	} `yaml:"runner"`
+
+	Verify struct {
+		Runners []TestRunnerConfig `yaml:"runners"`
+	} `yaml:"verify"`
 }
 
 // Default はデフォルト設定を返す

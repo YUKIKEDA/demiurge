@@ -1,8 +1,10 @@
 <script lang="ts">
   // @relation(SPEC-018)
   import { type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
+  import { focusTrap } from '../lib/focusTrap';
   import { parseSSEJson, readSSEStream } from '../lib/sse';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import { renderMarkdown } from '../lib/markdown';
   import Icon from './Icon.svelte';
 
@@ -12,7 +14,7 @@
     health: HealthInfo | null;
     onClose: () => void;
     onOpenCopilotSettings: () => void;
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
   }
 
   let { activeTab, selectedKey, health, onClose, onOpenCopilotSettings, onNotify }: Props = $props();
@@ -161,10 +163,10 @@
           content: m.content ? `${m.content}\n\n*（生成を中断しました）*` : '*（生成を中断しました）*',
           streaming: false,
         }));
-        onNotify('AI 応答の生成を中断しました');
+        onNotify('AI 応答の生成を中断しました', 'info');
       } else {
         const errMsg = err.message;
-        onNotify('AI チャットエラー: ' + errMsg);
+        onNotify('AI チャットエラー: ' + errMsg, 'error');
         updateAssistantMessage(assistantId, (m) => ({
           ...m,
           content: `応答の取得に失敗しました: \`${errMsg}\`\n\n右上のプロバイダ表示から **GitHub Copilot SDK** 設定と接続テストを確認してください。`,
@@ -188,7 +190,7 @@
   }
 </script>
 
-<aside class="ai-dock" aria-label={GLOSSARY.aiChat.label}>
+<aside class="ai-dock" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
   <div class="ai-dock-header">
     <div class="ai-dock-title">
       <Icon name="sparkles" size={16} class="ico-warn" />
@@ -309,7 +311,7 @@
       disabled={sending}
     ></textarea>
     <div class="composer-foot">
-      <span class="muted hint-xs">Ctrl+K で開閉</span>
+      <span class="muted hint-xs">Ctrl+Shift+L で開閉</span>
       {#if sending}
         <button
           type="button"

@@ -12,6 +12,7 @@ import (
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/logging"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -71,7 +72,8 @@ func (s *Server) handleAIChatStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cl, scope, login, _ := s.resolveAIForRequest(r)
+	cl, release, scope, login, _ := s.resolveAIForRequest(r)
+	defer release()
 	sysPrompt, userPrompt, contextLabel := s.buildAIChatPrompt(r.Context(), req, msg)
 
 	sw, err := newSSEWriter(w)
@@ -150,6 +152,10 @@ func (s *Server) handleRunAssuranceVerifyStream(w http.ResponseWriter, r *http.R
 
 // @relation(SPEC-010)
 func (s *Server) handleStartRunnerStream(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "runner.start", "runner")
+	if !ok {
+		return
+	}
 	if s.Runner == nil {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("runner not initialized"))
 		return
@@ -159,7 +165,7 @@ func (s *Server) handleStartRunnerStream(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	req.StartedBy = currentUser(r)
+	req.StartedBy = actor
 
 	sw, err := newSSEWriter(w)
 	if err != nil {
@@ -180,6 +186,7 @@ func (s *Server) handleStartRunnerStream(w http.ResponseWriter, r *http.Request)
 		_ = sw.Send("error", map[string]any{"error": runErr.Error(), "job": job})
 		return
 	}
+	logging.Audit(r.Context(), actor, "runner.start", req.SpecKey, "ok", "mode", req.Mode, "job_id", job.ID, "stream", true)
 	_ = sw.Send("done", job)
 }
 
@@ -236,7 +243,7 @@ func (s *Server) handleStreamRunnerJob(w http.ResponseWriter, r *http.Request) {
 			lastLogLen = len(j.LogText)
 			_ = sw.Send("log", map[string]any{"job_id": j.ID, "status": j.Status, "message": delta})
 		}
-		if j.Status == "succeeded" || j.Status == "failed" {
+		if j.Status == "succeeded" || j.Status == "failed" || j.Status == "canceled" {
 			_ = sw.Send("done", j)
 			return true
 		}

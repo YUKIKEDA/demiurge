@@ -62,6 +62,7 @@ func newSSETestServer(t *testing.T, repoRoot string) (*Server, http.Handler) {
 		AI:        &ai.MockClient{},
 		Assurance: verify.NewAssuranceEngine(store, specsDir, repoRoot),
 		Runner:    runner.NewHybridRunner(store, nil),
+		Admin:     NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
 		SpecsDir:  specsDir,
 		RepoRoot:  repoRoot,
 	}
@@ -151,10 +152,20 @@ func TestRunnerStream_StartAndJobStream(t *testing.T) {
 		t.Fatalf("CreateItem: %v", err)
 	}
 
-	// 1. Stream runner start (dry-run local mode)
+	// 0. Unauthenticated runner start stream must be rejected with 403
 	payload, _ := json.Marshal(map[string]string{"spec_key": spec.Key, "mode": "local"})
+	unauthReq := httptest.NewRequest(http.MethodPost, "/api/runner/start/stream", bytes.NewReader(payload))
+	unauthReq.Header.Set("Content-Type", "application/json")
+	unauthRec := httptest.NewRecorder()
+	h.ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without admin auth, got %d (%s)", unauthRec.Code, unauthRec.Body.String())
+	}
+
+	// 1. Stream runner start (dry-run local mode, authenticated admin)
 	req := httptest.NewRequest(http.MethodPost, "/api/runner/start/stream", bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 

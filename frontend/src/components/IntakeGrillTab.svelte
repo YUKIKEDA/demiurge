@@ -11,13 +11,15 @@
     type TriageResponse,
   } from '../lib/api';
   import { FEATURE_CATALOG } from '../lib/features';
+  import { onMount } from 'svelte';
   import { GLOSSARY } from '../lib/glossary';
+  import type { NotifyFn } from '../lib/toast';
   import EarsCardList from './EarsCardList.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onApproved: (primaryKey?: string) => void;
   }
   let { onNotify, onApproved }: Props = $props();
@@ -97,7 +99,7 @@
   let manualLintTimer: number | undefined;
   let manualLintSeq = 0;
 
-  $effect(() => {
+  onMount(() => {
     return () => clearTimeout(manualLintTimer);
   });
 
@@ -130,7 +132,7 @@
   async function createManualItem(e: SubmitEvent) {
     e.preventDefault();
     if (!newTitle.trim()) {
-      onNotify('タイトルを入力してください');
+      onNotify('タイトルを入力してください', 'info');
       return;
     }
     savingManual = true;
@@ -149,17 +151,17 @@
       newBody = '';
       newComponent = '';
       newLintPreview = null;
-      onNotify(`${created.key} を作成しました`);
+      onNotify(`${created.key} を作成しました`, 'success');
       onApproved(created.key);
     } catch (err) {
-      onNotify('作成エラー: ' + (err as Error).message);
+      onNotify('作成エラー: ' + (err as Error).message, 'error');
     } finally {
       savingManual = false;
     }
   }
 
   async function startTriage() {
-    if (!rawInput.trim()) return onNotify('要望や議事録を入力してください');
+    if (!rawInput.trim()) return onNotify('要望や議事録を入力してください', 'info');
     loading = true;
     try {
       const res = await apiFetch<TriageResponse>('/api/grill/triage', {
@@ -182,7 +184,7 @@
       selectedOptions = initSel;
       viewStep = 2;
     } catch (e) {
-      onNotify('トリアージ失敗: ' + (e as Error).message);
+      onNotify('トリアージ失敗: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -215,7 +217,7 @@
         await generateDraft();
       }
     } catch (e) {
-      onNotify('回答送信失敗: ' + (e as Error).message);
+      onNotify('回答送信失敗: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -229,7 +231,7 @@
       draft = res.draft;
       viewStep = 3;
     } catch (e) {
-      onNotify('ドラフト生成失敗: ' + (e as Error).message);
+      onNotify('ドラフト生成失敗: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -250,11 +252,11 @@
         created.find((i) => i.item_type === 'req')?.key ||
         created[0]?.key ||
         '';
-      onNotify(`正式採番・保存完了: ${keys}`);
+      onNotify(`正式採番・保存完了: ${keys}`, 'success');
       reset();
       onApproved(primary);
     } catch (e) {
-      onNotify('承認失敗: ' + (e as Error).message);
+      onNotify('承認失敗: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }

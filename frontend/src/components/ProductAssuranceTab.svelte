@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
   import { parseSSEJson, readSSEStream } from '../lib/sse';
+  import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
   import { renderMarkdown } from '../lib/markdown';
@@ -12,7 +14,7 @@
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
   }
 
@@ -52,7 +54,7 @@
   let expandedSpecs = $state<Record<string, boolean>>({});
   let initializedExpand = false;
 
-  $effect(() => {
+  onMount(() => {
     loadAssurance(false);
   });
 
@@ -92,7 +94,7 @@
       report = data;
       initDefaultExpansion(data);
     } catch (e) {
-      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message);
+      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message, 'error');
     } finally {
       if (!silent) loading = false;
     }
@@ -166,6 +168,7 @@
         const s = rep.summary;
         onNotify(
           `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
         );
       } else {
         await loadAssurance(true);
@@ -173,9 +176,9 @@
     } catch (e) {
       const err = e as Error;
       if (err.name === 'AbortError' || controller.signal.aborted) {
-        onNotify('テスト再実行を中断しました');
+        onNotify('テスト再実行を中断しました', 'info');
       } else {
-        onNotify('テスト再実行エラー: ' + err.message);
+        onNotify('テスト再実行エラー: ' + err.message, 'error');
       }
     } finally {
       if (liveAbort === controller) {
