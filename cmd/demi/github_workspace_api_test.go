@@ -267,3 +267,100 @@ func TestGitHubMockModeToggleAndMatrixOverlay(t *testing.T) {
 		t.Fatalf("expected unconfigured after disabling mock, got %+v", ovAfter)
 	}
 }
+
+// @relation(SPEC-008)
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+// @relation(SPEC-022)
+func TestExportEvidencePackAPI(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	story, err := st.CreateItem(ctx, db.Item{
+		Key: "STORY-010", ItemType: "story", Title: "リリース品質証明書", BodyMD: "品質証明書を出力したい", Status: "approved", Component: "verify",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqItem, err := st.CreateItem(ctx, db.Item{
+		Key: "REQ-010", ItemType: "req", Title: "Evidence Pack API", BodyMD: "HTML/MD/JSON 出力", Status: "approved", Component: "verify",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specBody := `## 受け入れ条件 (EARS)
+
+### AC-1 (Event-driven)
+- **事前条件**: クライアントが GET /api/evidence-pack を呼び出したとき
+- **対象**: Demiurge API サーバー
+- **事後条件**: 自己完結 HTML・Markdown・JSON のいずれかを返却する`
+	specItem, err := st.CreateItem(ctx, db.Item{
+		Key: "SPEC-022", ItemType: "spec", Title: "リリース証明書出力", BodyMD: specBody, Status: "approved", Component: "ops",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.CreateLink(ctx, reqItem.ID, story.ID, "derives_from", "test")
+	_ = st.CreateLink(ctx, specItem.ID, reqItem.ID, "derives_from", "test")
+
+	srv := &Server{
+		Store:    st,
+		SpecsDir: t.TempDir(),
+		RepoRoot: t.TempDir(),
+		Admin:    NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. HTML export with download header
+	htmlRec := httptest.NewRecorder()
+	mux.ServeHTTP(htmlRec, httptest.NewRequest(http.MethodGet, "/api/evidence-pack?format=html&download=1", nil))
+	if htmlRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for html, got %d: %s", htmlRec.Code, htmlRec.Body.String())
+	}
+	if !strings.Contains(htmlRec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("expected text/html content-type, got %q", htmlRec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(htmlRec.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("expected attachment header, got %q", htmlRec.Header().Get("Content-Disposition"))
+	}
+	htmlBody := htmlRec.Body.String()
+	if !strings.Contains(htmlBody, "<!DOCTYPE html>") || !strings.Contains(htmlBody, "SPEC-022") {
+		t.Fatalf("HTML response missing expected content")
+	}
+
+	// 2. Markdown export
+	mdRec := httptest.NewRecorder()
+	mux.ServeHTTP(mdRec, httptest.NewRequest(http.MethodGet, "/api/evidence-pack?format=markdown", nil))
+	if mdRec.Code != http.StatusOK || !strings.Contains(mdRec.Header().Get("Content-Type"), "text/markdown") {
+		t.Fatalf("unexpected markdown response: status=%d ct=%q", mdRec.Code, mdRec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(mdRec.Body.String(), "SPEC-022") {
+		t.Fatalf("markdown response missing SPEC-022")
+	}
+
+	// 3. JSON export
+	jsonRec := httptest.NewRecorder()
+	mux.ServeHTTP(jsonRec, httptest.NewRequest(http.MethodGet, "/api/evidence-pack?format=json", nil))
+	if jsonRec.Code != http.StatusOK || !strings.Contains(jsonRec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("unexpected json response: status=%d ct=%q", jsonRec.Code, jsonRec.Header().Get("Content-Type"))
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(jsonRec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid json response: %v", err)
+	}
+	if parsed["schema_version"] != "1.0" {
+		t.Fatalf("unexpected schema_version: %v", parsed["schema_version"])
+	}
+
+	// 4. Invalid format returns 400
+	badRec := httptest.NewRecorder()
+	mux.ServeHTTP(badRec, httptest.NewRequest(http.MethodGet, "/api/evidence-pack?format=xml", nil))
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid format, got %d", badRec.Code)
+	}
+}

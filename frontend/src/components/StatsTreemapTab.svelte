@@ -1,7 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-017)
   import { onMount } from 'svelte';
-  import { apiFetch, type ComponentStat } from '../lib/api';
+  import { apiFetch, type ComponentStat, type StrategyCoverageDiagnostics } from '../lib/api';
   import type { NotifyFn } from '../lib/toast';
   import { featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
@@ -15,6 +15,7 @@
   let { onNotify, onSelectComponent }: Props = $props();
 
   let stats = $state<ComponentStat[]>([]);
+  let diagnostics = $state<StrategyCoverageDiagnostics | null>(null);
 
   onMount(() => {
     loadStats();
@@ -22,7 +23,12 @@
 
   export async function loadStats() {
     try {
-      stats = await apiFetch<ComponentStat[]>('/api/stats/components');
+      const [compStats, diag] = await Promise.all([
+        apiFetch<ComponentStat[]>('/api/stats/components'),
+        apiFetch<StrategyCoverageDiagnostics>('/api/strategy/coverage-diagnostics').catch(() => null),
+      ]);
+      stats = compStats;
+      diagnostics = diag;
     } catch (e) {
       onNotify('統計取得失敗: ' + (e as Error).message, 'error');
     }
@@ -146,6 +152,75 @@
         {/if}
       </div>
     </div>
+
+    {#if diagnostics}
+      <div class="card" style="margin-top:14px;" data-testid="strategy-coverage-diagnostics">
+        <div class="diag-head">
+          <h3 class="mt-0 section-h3">
+            <Icon name="target" size={15} class="ico-ok" />
+            戦略カバレッジ・ギャップ診断
+            <HelpTooltip
+              text="戦略テーマ／ユーザーストーリーから仕様・マイルストーンまでの接続漏れと、戦略未紐づけの野良マイルストーンを自動検出します。"
+              label="戦略カバレッジ診断の説明"
+              align="left"
+            />
+          </h3>
+          <div class="diag-pills">
+            <span class="badge neutral">対象戦略: {diagnostics.summary.total_strategies}件</span>
+            <span class="badge {diagnostics.summary.unstarted_strategies > 0 ? 'warn' : 'ok'}">
+              未着手ギャップ: {diagnostics.summary.unstarted_strategies}件
+            </span>
+            <span class="badge {diagnostics.summary.unlinked_milestones_count > 0 ? 'warn' : 'ok'}">
+              戦略未紐づけマイルストーン: {diagnostics.summary.unlinked_milestones_count}件
+            </span>
+            <span class="badge neutral">スコープ外記録: {diagnostics.summary.deferred_items_count}件</span>
+          </div>
+        </div>
+
+        <div class="diag-grid">
+          <div class="diag-box">
+            <div class="diag-box-title">戦略未紐づけのマイルストーン</div>
+            {#if !diagnostics.github_configured}
+              <p class="muted small-p">GitHub 連携またはモックモードを有効にするとマイルストーンとの整合性を診断できます。</p>
+            {:else if diagnostics.unlinked_milestones.length === 0}
+              <p class="muted small-p">すべてのマイルストーンが戦略に紐づいています。</p>
+            {:else}
+              <ul class="diag-list">
+                {#each diagnostics.unlinked_milestones as m (m.number)}
+                  <li>
+                    <span class="badge warn">#{m.number}</span>
+                    <strong>{m.title}</strong>
+                    <span class="muted">({m.planning_mode === 'time_boxed' ? '計画線先行' : '機能先行'})</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+
+          <div class="diag-box">
+            <div class="diag-box-title">仕様・マイルストーン未着手の戦略領域</div>
+            {#if diagnostics.unstarted_strategies.length === 0}
+              <p class="muted small-p">未着手の戦略ギャップはありません。</p>
+            {:else}
+              <ul class="diag-list">
+                {#each diagnostics.unstarted_strategies as st (st.key)}
+                  <li>
+                    <span class="badge neutral mono">{st.key}</span>
+                    <strong>{st.title}</strong>
+                    {#if st.missing_specs}
+                      <span class="badge warn">仕様未定義</span>
+                    {/if}
+                    {#if st.missing_milestones}
+                      <span class="badge warn">マイルストーン未紐づけ</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -306,5 +381,54 @@
       overflow: visible;
       flex: none;
     }
+  }
+
+  .diag-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .diag-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .diag-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .diag-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .diag-box-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .small-p {
+    margin: 0;
+    font-size: 12px;
+  }
+  .diag-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .diag-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 </style>

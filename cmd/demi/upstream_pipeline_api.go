@@ -11,6 +11,7 @@ import (
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/logging"
 	"demiurge/internal/verify"
 )
 
@@ -100,6 +101,10 @@ func (s *Server) handleListUpstreamProposals(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleGenerateUpstreamProposal(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "upstream.proposal.generate", "proposal_queue")
+	if !ok {
+		return
+	}
 	var req struct {
 		SourceType string `json:"source_type"`
 		SourceRef  string `json:"source_ref"`
@@ -109,7 +114,7 @@ func (s *Server) handleGenerateUpstreamProposal(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := s.Grill.GenerateUpstreamCascade(r.Context(), req.SourceType, req.SourceRef, req.SourceText, currentUser(r))
+	res, err := s.Grill.GenerateUpstreamCascade(r.Context(), req.SourceType, req.SourceRef, req.SourceText, actor)
 	if errors.Is(err, ai.ErrInvalidUpstreamProposal) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -118,6 +123,7 @@ func (s *Server) handleGenerateUpstreamProposal(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "upstream.proposal.generate", res.QueueItem.ID, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, res)
 }
 
@@ -142,6 +148,10 @@ func (s *Server) handleLintUpstreamProposal(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleApproveUpstreamProposal(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
+	actor, ok := s.requireAdmin(w, r, "upstream.proposal.approve", id)
+	if !ok {
+		return
+	}
 	var req struct {
 		OverrideReason string                    `json:"override_reason"`
 		Cascade        *ai.UpstreamCascadeOutput `json:"cascade"`
@@ -149,7 +159,7 @@ func (s *Server) handleApproveUpstreamProposal(w http.ResponseWriter, r *http.Re
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
-	res, err := s.Grill.ApproveUpstreamProposal(r.Context(), id, currentUser(r), req.OverrideReason, req.Cascade)
+	res, err := s.Grill.ApproveUpstreamProposal(r.Context(), id, actor, req.OverrideReason, req.Cascade)
 	if errors.Is(err, db.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -162,11 +172,16 @@ func (s *Server) handleApproveUpstreamProposal(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "upstream.proposal.approve", id, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleDeferUpstreamProposal(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
+	actor, ok := s.requireAdmin(w, r, "upstream.proposal.defer", id)
+	if !ok {
+		return
+	}
 	var req struct {
 		DeferReason string `json:"defer_reason"`
 	}
@@ -174,7 +189,7 @@ func (s *Server) handleDeferUpstreamProposal(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	updated, err := s.Grill.DeferUpstreamProposal(r.Context(), id, currentUser(r), req.DeferReason)
+	updated, err := s.Grill.DeferUpstreamProposal(r.Context(), id, actor, req.DeferReason)
 	if errors.Is(err, db.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -187,5 +202,6 @@ func (s *Server) handleDeferUpstreamProposal(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	logging.Audit(r.Context(), actor, "upstream.proposal.defer", id, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, updated)
 }
