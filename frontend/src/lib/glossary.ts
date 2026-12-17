@@ -5,7 +5,14 @@
  * Body prose uses 「仕様」; SPEC-xxx format is reserved strictly for item identifiers.
  */
 
-export type NavTabId = 'assurance' | 'specs' | 'matrix' | 'tasks' | 'intake' | 'stats';
+export type NavTabId =
+  | 'discovery'
+  | 'assurance'
+  | 'specs'
+  | 'matrix'
+  | 'tasks'
+  | 'intake'
+  | 'stats';
 
 export interface GlossaryEntry {
   /** Canonical Japanese UI label. */
@@ -15,6 +22,10 @@ export interface GlossaryEntry {
 }
 
 export const GLOSSARY = {
+  navDiscovery: {
+    label: '市場・顧客分析',
+    help: '生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリーの一次根拠をトレースする画面です。',
+  },
   navAssurance: {
     label: '品質ダッシュボード',
     help: 'プロダクト方針・ユーザーストーリー・要件・仕様・実装証跡・テスト保証の6層を一望し、全体の品質保証状況を確認する画面です。',
@@ -114,6 +125,7 @@ export const GLOSSARY = {
 } as const satisfies Record<string, GlossaryEntry>;
 
 export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
+  discovery: GLOSSARY.navDiscovery.label,
   assurance: GLOSSARY.navAssurance.label,
   specs: GLOSSARY.navSpecs.label,
   matrix: GLOSSARY.navMatrix.label,
@@ -123,6 +135,7 @@ export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
 };
 
 export const TAB_HELP_BY_ID: Record<NavTabId, string> = {
+  discovery: GLOSSARY.navDiscovery.help,
   assurance: GLOSSARY.navAssurance.help,
   specs: GLOSSARY.navSpecs.help,
   matrix: GLOSSARY.navMatrix.help,

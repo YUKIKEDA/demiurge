@@ -265,14 +265,22 @@ textarea:focus {
   border-color: var(--blue);
   box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.16);
 }
+select option,
+select optgroup {
+  background-color: var(--bg-elev, #121620);
+  color: var(--text, #eef0f5);
+  color-scheme: dark;
+}
 input[type='date'] {
   cursor: pointer;
+  color-scheme: dark;
 }
 input[type='date']::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  opacity: 0.72;
+  opacity: 0.82;
   border-radius: 4px;
   padding: 2px;
+  color-scheme: dark;
   transition:
     opacity 140ms var(--ease-out),
     background-color 140ms var(--ease-out);

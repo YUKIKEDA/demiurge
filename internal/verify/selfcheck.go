@@ -1,7 +1,6 @@
 package verify
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -74,7 +73,13 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+		if d.IsDir() {
+			if strings.EqualFold(d.Name(), "discovery") || strings.EqualFold(d.Name(), "strategy") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
 			return nil
 		}
 		// product.md / glossary.md はメタ定義ファイルのため通常アイテム取り込みから除外する
@@ -100,10 +105,16 @@ func BootstrapFromDir(ctx context.Context, store *db.Store, specsDir string) (in
 	maxSeq := make(map[string]int)
 	for _, doc := range docs {
 		fm := doc.fm
-		if _, err := store.GetItemByKey(ctx, fm.Key); err == nil {
-			_, err = store.UpdateItem(ctx, fm.Key, fm.Title, doc.body, fm.Status, fm.Component, fm.Priority, "bootstrap", "sync from "+filepath.Base(doc.file))
-			if err != nil {
-				return imported, err
+		if existing, getErr := store.GetItemByKey(ctx, fm.Key); getErr == nil {
+			changed := existing.Title != fm.Title ||
+				strings.TrimSpace(strings.ReplaceAll(existing.BodyMD, "\r\n", "\n")) != strings.TrimSpace(doc.body) ||
+				(fm.Status != "" && existing.Status != fm.Status) ||
+				(fm.Component != "" && existing.Component != fm.Component) ||
+				(fm.Priority > 0 && existing.Priority != fm.Priority)
+			if changed {
+				if _, updErr := store.UpdateItem(ctx, fm.Key, fm.Title, doc.body, fm.Status, fm.Component, fm.Priority, "bootstrap", "sync from "+filepath.Base(doc.file)); updErr != nil {
+					return imported, updErr
+				}
 			}
 		} else {
 			_, err = store.CreateItem(ctx, db.Item{
@@ -165,41 +176,16 @@ func ExportToDir(ctx context.Context, store *db.Store, specsDir string) (int, er
 	exported := 0
 	for _, it := range items {
 		subDir := filepath.Join(specsDir, it.ItemType)
-		if err := os.MkdirAll(subDir, 0o755); err != nil {
-			return exported, err
+		if mkErr := os.MkdirAll(subDir, 0o755); mkErr != nil {
+			return exported, mkErr
 		}
-		fm := SpecFrontmatter{
-			Key:       it.Key,
-			ItemType:  it.ItemType,
-			Title:     it.Title,
-			Component: it.Component,
-			Priority:  it.Priority,
-			Status:    it.Status,
+		raw, renderErr := RenderItemMarkdown(ctx, store, it)
+		if renderErr != nil {
+			return exported, renderErr
 		}
-		links, _ := store.ListLinksForItem(ctx, it.ID)
-		for _, l := range links {
-			if l.SourceID == it.ID {
-				fm.Links = append(fm.Links, struct {
-					Target string `yaml:"target"`
-					Type   string `yaml:"type"`
-				}{Target: l.TargetKey, Type: l.LinkType})
-			}
-		}
-		var buf bytes.Buffer
-		buf.WriteString("---\n")
-		enc := yaml.NewEncoder(&buf)
-		enc.SetIndent(2)
-		if err := enc.Encode(fm); err != nil {
-			return exported, err
-		}
-		_ = enc.Close()
-		buf.WriteString("---\n\n")
-		buf.WriteString(strings.TrimSpace(it.BodyMD))
-		buf.WriteString("\n")
-
 		outFile := filepath.Join(subDir, it.Key+".md")
-		if err := os.WriteFile(outFile, buf.Bytes(), 0o644); err != nil {
-			return exported, err
+		if writeErr := os.WriteFile(outFile, raw, 0o644); writeErr != nil {
+			return exported, writeErr
 		}
 		exported++
 	}
@@ -222,6 +208,7 @@ type SelfCheckSpecResult struct {
 type SelfCheckReport struct {
 	Specs              []SelfCheckSpecResult `json:"specs"`
 	OrphanKeys         []string              `json:"orphan_keys"`
+	OrphanACTags       []string              `json:"orphan_ac_tags,omitempty"`
 	GlossaryViolations []GlossaryViolation   `json:"glossary_violations,omitempty"`
 	AllPassed          bool                  `json:"all_passed"`
 }
@@ -284,6 +271,27 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		tests := testByKey[sp.Key]
 		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
 
+		validACs := make(map[string]struct{}, len(earsLint.Clauses))
+		for _, cl := range earsLint.Clauses {
+			validACs[strings.ToUpper(strings.TrimSpace(cl.ID))] = struct{}{}
+		}
+		var specOrphanACs []string
+		checkACEvs := func(evs []CodeEvidence) {
+			for _, ev := range evs {
+				if ev.ACID == "" {
+					continue
+				}
+				acID := strings.ToUpper(ev.ACID)
+				if _, ok := validACs[acID]; !ok {
+					tag := fmt.Sprintf("%s#%s (%s:%d)", sp.Key, acID, ev.File, ev.Line)
+					specOrphanACs = appendUnique(specOrphanACs, tag)
+					report.OrphanACTags = appendUnique(report.OrphanACTags, tag)
+				}
+			}
+		}
+		checkACEvs(implEvByKey[sp.Key])
+		checkACEvs(testEvByKey[sp.Key])
+
 		res := SelfCheckSpecResult{
 			SpecKey:     sp.Key,
 			Title:       sp.Title,
@@ -291,11 +299,13 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 			TestFiles:   tests,
 			EARSValid:   earsLint.Valid,
 			EARSSummary: earsLint.Summary,
-			Passed:      len(impls) > 0 && len(tests) > 0 && earsLint.Valid,
+			Passed:      len(impls) > 0 && len(tests) > 0 && earsLint.Valid && len(specOrphanACs) == 0,
 		}
 		switch {
 		case !earsLint.Valid:
 			res.Reason = "EARS Lint 違反: " + earsLint.Summary
+		case len(specOrphanACs) > 0:
+			res.Reason = fmt.Sprintf("存在しない AC 参照: %s", strings.Join(specOrphanACs, ", "))
 		case len(impls) == 0 && len(tests) == 0:
 			res.Reason = "実装・テストの両方に @relation(" + sp.Key + ") がありません"
 		case len(impls) == 0:
@@ -330,12 +340,13 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		}
 	}
 
+	sort.Strings(report.OrphanACTags)
 	return report, nil
 }
 
 func isScannableSource(name string) bool {
 	lower := strings.ToLower(name)
-	for _, ext := range []string{".go", ".ts", ".js", ".svelte", ".cs", ".cpp", ".hpp", ".h"} {
+	for _, ext := range []string{".go", ".ts", ".tsx", ".js", ".jsx", ".svelte", ".py", ".rs", ".cs", ".cpp", ".hpp", ".h"} {
 		if strings.HasSuffix(lower, ext) {
 			return true
 		}

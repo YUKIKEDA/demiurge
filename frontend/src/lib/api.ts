@@ -70,6 +70,7 @@ export interface EARSSpecLint {
 
 export interface CodeEvidence {
   spec_key: string;
+  ac_id?: string;
   file: string;
   line: number;
   symbol: string;
@@ -80,6 +81,7 @@ export interface CodeEvidence {
   status?: 'pass' | 'fail' | 'skip' | 'not_run';
   duration_ms?: number;
   output?: string;
+  runner?: string;
 }
 
 export interface Item {
@@ -95,6 +97,24 @@ export interface Item {
   approved_by?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ItemRevision {
+  id: number;
+  item_id: string;
+  version: number;
+  title: string;
+  body_md: string;
+  status: string;
+  changed_by: string;
+  change_note: string;
+  created_at: string;
+}
+
+export interface RollbackItemResponse {
+  item: Item;
+  restored_from_version: number;
+  new_version: number;
 }
 
 export interface ItemLink {
@@ -121,11 +141,123 @@ export interface ConsistencyCheck {
   checked_at: string;
 }
 
+export interface ACCoverage {
+  ac_id: string;
+  impl_count: number;
+  test_count: number;
+  passed_tests: number;
+  failed_tests: number;
+  has_direct_tag: boolean;
+  status: 'verified' | 'static_ok' | 'failed' | 'uncovered';
+}
+
+export interface ACCoverageSummary {
+  total_ac: number;
+  covered_impl_ac: number;
+  covered_test_ac: number;
+  verified_test_ac: number;
+  uncovered_ac_ids: string[];
+  has_ac_level_tags: boolean;
+  partial_coverage: boolean;
+  clauses: ACCoverage[];
+}
+
+export interface TracedImpactItem {
+  item: Item;
+  depth: number;
+  via_link_type?: string;
+}
+
+export interface ImpactPR {
+  id: number;
+  owner?: string;
+  repo?: string;
+  pr_number: number;
+  title: string;
+  html_url: string;
+  state: string;
+  ci_status: string;
+  linked_keys: string[];
+}
+
+export interface ImpactIssue {
+  number: number;
+  title: string;
+  state: string;
+  html_url: string;
+  labels: string[];
+  linked_keys: string[];
+}
+
+export interface ImpactSummary {
+  affected_items: number;
+  affected_specs: number;
+  impl_files: number;
+  test_functions: number;
+  open_prs: number;
+  total_prs: number;
+  open_issues: number;
+  total_issues: number;
+}
+
+export interface ItemImpactResponse {
+  root: Item;
+  downstream_items: TracedImpactItem[];
+  implementations: CodeEvidence[];
+  tests: CodeEvidence[];
+  pull_requests: ImpactPR[];
+  issues: ImpactIssue[];
+  github_configured: boolean;
+  summary: ImpactSummary;
+}
+
+export interface SpecSyncFile {
+  key: string;
+  item_type: string;
+  title: string;
+  rel_path: string;
+  status: 'added' | 'modified' | 'unchanged' | 'disk_only';
+  disk_content: string;
+  db_content: string;
+}
+
+export interface SpecSyncSummary {
+  added: number;
+  modified: number;
+  unchanged: number;
+  disk_only: number;
+}
+
+export interface SpecsExportPlan {
+  specs_dir: string;
+  summary: SpecSyncSummary;
+  files: SpecSyncFile[];
+}
+
+export interface SpecsExportResult {
+  specs_dir: string;
+  written_count: number;
+  written_files: string[];
+  skipped_count: number;
+}
+
+export interface SpecsPRResult {
+  mode: 'git' | 'mock';
+  written_files: string[];
+  branch: string;
+  base_branch: string;
+  commit_sha: string;
+  pr_number: number;
+  pr_url: string;
+  pr_title: string;
+}
+
 export interface ItemDetailResponse {
   item: Item;
   links: ItemLink[];
   checks: ConsistencyCheck[];
   ears?: EARSSpecLint;
+  ac_coverage?: ACCoverageSummary;
   implementations?: CodeEvidence[];
   tests?: CodeEvidence[];
 }
@@ -135,10 +267,26 @@ export interface SpecAssurance {
   req_keys: string[];
   adr_keys: string[];
   ears: EARSSpecLint;
+  ac_coverage?: ACCoverageSummary;
   implementations: CodeEvidence[];
   tests: CodeEvidence[];
   latest_pr_check?: ConsistencyCheck;
+  drift?: SpecDrift;
   assurance_status: 'verified' | 'static_ok' | 'warning' | 'failed';
+}
+
+export interface SpecDrift {
+  status: 'ok' | 'warning' | 'unavailable';
+  reasons?: string[];
+  spec_file?: string;
+  spec_last_updated_at?: string;
+  impl_last_updated_at?: string;
+  impl_commits_since_spec: number;
+  drifted_files?: string[];
+  undocumented_changes?: string[];
+  git_available: boolean;
+  shallow_clone?: boolean;
+  note?: string;
 }
 
 export interface ReqAssurance {
@@ -170,6 +318,7 @@ export interface AssuranceSummary {
   live_tests_total: number;
   live_tests_passed: number;
   live_tests_failed: number;
+  drift_warning_specs?: number;
   assurance_score: number;
 }
 
@@ -188,6 +337,61 @@ export interface AssuranceReport {
   live_run_status: 'idle' | 'running' | 'passed' | 'failed' | 'unavailable';
   live_run_duration_ms: number;
   live_run_error?: string;
+  runner_summaries?: RunnerRunSummary[];
+  drift_git_available?: boolean;
+  drift_note?: string;
+  next_best_actions?: NextBestAction[];
+  healthy?: boolean;
+}
+
+export interface RunnerRunSummary {
+  name: string;
+  kind: string;
+  dir?: string;
+  status: 'passed' | 'failed' | 'unavailable';
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  duration_ms: number;
+  error?: string;
+}
+
+export interface AssuranceSnapshot {
+  id: number;
+  commit_sha: string;
+  source: string;
+  assurance_score: number;
+  ears_valid_specs: number;
+  total_specs: number;
+  impl_covered: number;
+  test_covered: number;
+  live_tests_total: number;
+  live_tests_passed: number;
+  live_tests_failed: number;
+  recorded_at: string;
+}
+
+export interface NextBestAction {
+  rank: number;
+  spec_key: string;
+  spec_title: string;
+  category: 'live_test_fail' | 'missing_test' | 'missing_impl' | 'ears_violation' | string;
+  impact_points: number;
+  priority_score: number;
+  title: string;
+  reason: string;
+  parent_req_keys?: string[];
+  unlocks_full_req: boolean;
+}
+
+export interface AssuranceTrendsResponse {
+  snapshots: AssuranceSnapshot[];
+  latest_score: number;
+  previous_score: number;
+  delta: number;
+  next_best_actions: NextBestAction[];
+  healthy: boolean;
 }
 
 export interface GrillQuestion {
@@ -278,6 +482,7 @@ export interface TraceMatrixRow {
   pr_url?: string;
   ci_status?: string;
   latest_check?: ConsistencyCheck;
+  drift?: SpecDrift;
 }
 
 export interface ComponentStat {
@@ -545,6 +750,115 @@ export interface ReleaseNotesPreview {
   closed_count: number;
   open_count: number;
   spec_count: number;
+}
+
+export interface DiscoveryInsight {
+  id: string;
+  key: string;
+  title: string;
+  source_type: 'manual_voice' | 'auto_market_signal';
+  insight_kind: 'pain_point' | 'opportunity' | 'competitor' | 'market_trend' | 'customer_voice';
+  target_persona: string;
+  evidence_source: string;
+  competitor_name?: string;
+  severity: number;
+  summary_md: string;
+  status: 'active' | 'addressed' | 'archived';
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  linked_stories?: string[];
+}
+
+export interface DiscoveryGapReport {
+  unlinked_stories: Item[];
+  unaddressed_high_priority_insights: DiscoveryInsight[];
+}
+
+export interface DiscoveryListResponse {
+  insights: DiscoveryInsight[];
+  gaps: DiscoveryGapReport;
+  stories: Item[];
+}
+
+export interface DiscoverySyncDiffItem {
+  key: string;
+  title: string;
+  file: string;
+  sync_state: 'in_sync' | 'only_in_db' | 'only_in_git' | 'modified';
+  details?: string;
+}
+
+export interface DiscoverySyncDiffReport {
+  discovery_dir: string;
+  items: DiscoverySyncDiffItem[];
+  in_sync_count: number;
+  dirty_count: number;
+}
+
+export interface ProductCharterDiff {
+  source_file: string;
+  has_changes: boolean;
+  current_md: string;
+  proposed_md: string;
+  unified_diff: string;
+  git_head_diff?: string;
+}
+
+export interface StrategyProgress {
+  story_count: number;
+  req_count: number;
+  spec_count: number;
+  ears_compliant_count: number;
+  ears_compliance_pct: number;
+  impl_evidenced_count: number;
+  impl_coverage_pct: number;
+  tests_passed: number;
+  tests_total: number;
+  test_pass_pct: number;
+  verified_spec_count: number;
+  overall_readiness_pct: number;
+  has_story_gap: boolean;
+  downstream_reqs: string[];
+  downstream_specs: string[];
+}
+
+export interface StrategyTheme {
+  id: string;
+  key: string;
+  title: string;
+  objective: string;
+  target_persona: string;
+  kpi_name: string;
+  kpi_target: string;
+  kpi_current: string;
+  kpi_unit: string;
+  priority_score: number;
+  timeframe: string;
+  status: 'active' | 'achieved' | 'paused' | 'archived';
+  linked_stories: string[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  progress: StrategyProgress;
+}
+
+export interface StrategyThemesResponse {
+  themes: StrategyTheme[];
+  unlinked_stories: Item[];
+  all_stories: Item[];
+}
+
+export interface StrategySyncDiffEntry {
+  key: string;
+  title: string;
+  status: 'in_sync' | 'only_in_db' | 'only_in_git' | 'modified';
+  file?: string;
+}
+
+export interface StrategySyncDiffResponse {
+  product_diff: ProductCharterDiff;
+  themes: StrategySyncDiffEntry[];
 }
 
 export interface ReleaseDeferredItem {
