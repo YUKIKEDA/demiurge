@@ -372,11 +372,13 @@ func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 		"checks": checks,
 	}
 	if it.ItemType == "spec" {
-		resp["ears"] = verify.ParseAndLintEARS(it.Key, it.BodyMD)
+		earsLint := verify.ParseAndLintEARS(it.Key, it.BodyMD)
+		resp["ears"] = earsLint
 		if s.Assurance != nil {
 			impls, tests := s.Assurance.GetSpecEvidence(it.Key)
 			resp["implementations"] = impls
 			resp["tests"] = tests
+			resp["ac_coverage"] = verify.ComputeACCoverage(earsLint, impls, tests)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

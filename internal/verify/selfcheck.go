@@ -202,6 +202,7 @@ type SelfCheckSpecResult struct {
 type SelfCheckReport struct {
 	Specs              []SelfCheckSpecResult `json:"specs"`
 	OrphanKeys         []string              `json:"orphan_keys"`
+	OrphanACTags       []string              `json:"orphan_ac_tags,omitempty"`
 	GlossaryViolations []GlossaryViolation   `json:"glossary_violations,omitempty"`
 	AllPassed          bool                  `json:"all_passed"`
 }
@@ -264,6 +265,27 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		tests := testByKey[sp.Key]
 		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
 
+		validACs := make(map[string]struct{}, len(earsLint.Clauses))
+		for _, cl := range earsLint.Clauses {
+			validACs[strings.ToUpper(strings.TrimSpace(cl.ID))] = struct{}{}
+		}
+		var specOrphanACs []string
+		checkACEvs := func(evs []CodeEvidence) {
+			for _, ev := range evs {
+				if ev.ACID == "" {
+					continue
+				}
+				acID := strings.ToUpper(ev.ACID)
+				if _, ok := validACs[acID]; !ok {
+					tag := fmt.Sprintf("%s#%s (%s:%d)", sp.Key, acID, ev.File, ev.Line)
+					specOrphanACs = appendUnique(specOrphanACs, tag)
+					report.OrphanACTags = appendUnique(report.OrphanACTags, tag)
+				}
+			}
+		}
+		checkACEvs(implEvByKey[sp.Key])
+		checkACEvs(testEvByKey[sp.Key])
+
 		res := SelfCheckSpecResult{
 			SpecKey:     sp.Key,
 			Title:       sp.Title,
@@ -271,11 +293,13 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 			TestFiles:   tests,
 			EARSValid:   earsLint.Valid,
 			EARSSummary: earsLint.Summary,
-			Passed:      len(impls) > 0 && len(tests) > 0 && earsLint.Valid,
+			Passed:      len(impls) > 0 && len(tests) > 0 && earsLint.Valid && len(specOrphanACs) == 0,
 		}
 		switch {
 		case !earsLint.Valid:
 			res.Reason = "EARS Lint 違反: " + earsLint.Summary
+		case len(specOrphanACs) > 0:
+			res.Reason = fmt.Sprintf("存在しない AC 参照: %s", strings.Join(specOrphanACs, ", "))
 		case len(impls) == 0 && len(tests) == 0:
 			res.Reason = "実装・テストの両方に @relation(" + sp.Key + ") がありません"
 		case len(impls) == 0:
@@ -310,6 +334,7 @@ func CheckLocalRepo(ctx context.Context, store *db.Store, repoRoot string) (Self
 		}
 	}
 
+	sort.Strings(report.OrphanACTags)
 	return report, nil
 }
 

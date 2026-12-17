@@ -107,6 +107,7 @@ func LoadProductCharter(specsDir string) (ProductCharter, error) {
 // CodeEvidence represents a single @relation(SPEC-xxx) reference in implementation or test code.
 type CodeEvidence struct {
 	SpecKey    string  `json:"spec_key"`
+	ACID       string  `json:"ac_id,omitempty"`
 	File       string  `json:"file"`
 	Line       int     `json:"line"`
 	Symbol     string  `json:"symbol"`
@@ -132,12 +133,36 @@ type LiveTestResult struct {
 	Output     string  `json:"output,omitempty"`
 }
 
+// ACCoverage summarizes implementation and test verification coverage for one EARS Acceptance Criterion (AC-n).
+type ACCoverage struct {
+	ACID         string `json:"ac_id"`
+	ImplCount    int    `json:"impl_count"`
+	TestCount    int    `json:"test_count"`
+	PassedTests  int    `json:"passed_tests"`
+	FailedTests  int    `json:"failed_tests"`
+	HasDirectTag bool   `json:"has_direct_tag"`
+	Status       string `json:"status"` // verified | static_ok | failed | uncovered
+}
+
+// ACCoverageSummary aggregates AC-level coverage for a SPEC to detect partial coverage ("false green").
+type ACCoverageSummary struct {
+	TotalAC         int          `json:"total_ac"`
+	CoveredImplAC   int          `json:"covered_impl_ac"`
+	CoveredTestAC   int          `json:"covered_test_ac"`
+	VerifiedTestAC  int          `json:"verified_test_ac"`
+	UncoveredACIDs  []string     `json:"uncovered_ac_ids"`
+	HasACLevelTags  bool         `json:"has_ac_level_tags"`
+	PartialCoverage bool         `json:"partial_coverage"`
+	Clauses         []ACCoverage `json:"clauses"`
+}
+
 // SpecAssurance represents the full verification evidence chain for one SPEC.
 type SpecAssurance struct {
 	Spec            db.Item              `json:"spec"`
 	REQKeys         []string             `json:"req_keys"`
 	ADRKeys         []string             `json:"adr_keys"`
 	EARS            EARSSpecLint         `json:"ears"`
+	ACCoverage      ACCoverageSummary    `json:"ac_coverage"`
 	Implementations []CodeEvidence       `json:"implementations"`
 	Tests           []CodeEvidence       `json:"tests"`
 	LatestPRCheck   *db.ConsistencyCheck `json:"latest_pr_check,omitempty"`
@@ -199,9 +224,39 @@ type AssuranceReport struct {
 }
 
 var (
-	reCommentRelation = regexp.MustCompile(`^\s*(?://|/\*|\*|#|<!--).*@relation\(\s*([A-Z]+-\d+)\s*\)`)
-	reNonGoFunc       = regexp.MustCompile(`(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)|(?:const|let)\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?\(|\b(?:it|test|describe)\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]|\b(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|\b(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\(`)
+	reCommentRelationLine = regexp.MustCompile(`^\s*(?://|/\*|\*|#|<!--).*@relation\(([^)]+)\)`)
+	reRelationToken       = regexp.MustCompile(`(?i)\b([A-Z]+-\d+)(?:#(AC-\d+))?\b`)
+	reNonGoFunc           = regexp.MustCompile(`(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)|(?:const|let)\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?\(|\b(?:it|test|describe)\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]|\b(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|\b(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\(`)
 )
+
+// RelationRef represents one parsed @relation(SPEC-xxx) or @relation(SPEC-xxx#AC-n) reference.
+type RelationRef struct {
+	SpecKey string
+	ACID    string
+}
+
+// ParseCommentRelationLine extracts all @relation(...) targets from a single comment line.
+func ParseCommentRelationLine(lineText string) []RelationRef {
+	m := reCommentRelationLine.FindStringSubmatch(lineText)
+	if len(m) < 2 {
+		return nil
+	}
+	matches := reRelationToken.FindAllStringSubmatch(m[1], -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	refs := make([]RelationRef, 0, len(matches))
+	for _, tok := range matches {
+		ref := RelationRef{
+			SpecKey: strings.ToUpper(tok[1]),
+		}
+		if len(tok) >= 3 && tok[2] != "" {
+			ref.ACID = strings.ToUpper(tok[2])
+		}
+		refs = append(refs, ref)
+	}
+	return refs
+}
 
 // @relation(SPEC-010)
 // ScanRepoEvidence walks repoRoot and extracts exact file, line, AST symbol, and snippet
@@ -245,11 +300,10 @@ func ScanRepoEvidence(repoRoot string) (implByKey map[string][]CodeEvidence, tes
 		}
 
 		for idx, lineText := range lines {
-			m := reCommentRelation.FindStringSubmatch(lineText)
-			if len(m) < 2 {
+			refs := ParseCommentRelationLine(lineText)
+			if len(refs) == 0 {
 				continue
 			}
-			specKey := strings.ToUpper(m[1])
 			lineNum := idx + 1
 
 			symbol := ""
@@ -263,21 +317,24 @@ func ScanRepoEvidence(repoRoot string) (implByKey map[string][]CodeEvidence, tes
 			}
 
 			startLine, snippet := extractSnippet(lines, idx, 2, 10)
-			ev := CodeEvidence{
-				SpecKey:   specKey,
-				File:      rel,
-				Line:      lineNum,
-				Symbol:    symbol,
-				Package:   pkgPath,
-				StartLine: startLine,
-				Snippet:   snippet,
-				IsTest:    isTest,
-			}
-			if isTest {
-				ev.Status = "not_run"
-				testByKey[specKey] = append(testByKey[specKey], ev)
-			} else {
-				implByKey[specKey] = append(implByKey[specKey], ev)
+			for _, ref := range refs {
+				ev := CodeEvidence{
+					SpecKey:   ref.SpecKey,
+					ACID:      ref.ACID,
+					File:      rel,
+					Line:      lineNum,
+					Symbol:    symbol,
+					Package:   pkgPath,
+					StartLine: startLine,
+					Snippet:   snippet,
+					IsTest:    isTest,
+				}
+				if isTest {
+					ev.Status = "not_run"
+					testByKey[ref.SpecKey] = append(testByKey[ref.SpecKey], ev)
+				} else {
+					implByKey[ref.SpecKey] = append(implByKey[ref.SpecKey], ev)
+				}
 			}
 		}
 		return nil
@@ -945,11 +1002,13 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			summary.TestCovered++
 		}
 
+		acCov := ComputeACCoverage(earsLint, impls, tests)
+
 		var status string
 		switch {
 		case !earsLint.Valid || anyTestFail:
 			status = "failed"
-		case len(impls) == 0 || len(tests) == 0:
+		case len(impls) == 0 || len(tests) == 0 || acCov.PartialCoverage:
 			status = "warning"
 		case allTestsPass:
 			status = "verified"
@@ -962,6 +1021,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			REQKeys:         reqKeys,
 			ADRKeys:         adrKeys,
 			EARS:            earsLint,
+			ACCoverage:      acCov,
 			Implementations: impls,
 			Tests:           tests,
 			LatestPRCheck:   latestPR,
@@ -984,7 +1044,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 				}
 			}
 		}
-		if allTestsPass {
+		if allTestsPass && !acCov.PartialCoverage {
 			livePassedSpecs++
 		}
 	}
@@ -1289,4 +1349,113 @@ func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.Trace
 		}
 	}
 	return out
+}
+
+// ComputeACCoverage aggregates implementation and test evidence per EARS Acceptance Criterion (AC-n).
+// When a SPEC uses explicit #AC-n test tags, any AC without a matching test tag is marked uncovered
+// (PartialCoverage = true) to prevent "false green" verification status.
+func ComputeACCoverage(ears EARSSpecLint, impls, tests []CodeEvidence) ACCoverageSummary {
+	summary := ACCoverageSummary{
+		TotalAC:        len(ears.Clauses),
+		UncoveredACIDs: make([]string, 0),
+		Clauses:        make([]ACCoverage, 0, len(ears.Clauses)),
+	}
+	if len(ears.Clauses) == 0 {
+		return summary
+	}
+
+	hasACImplTags := false
+	hasACTestTags := false
+	implsByAC := make(map[string][]CodeEvidence)
+	testsByAC := make(map[string][]CodeEvidence)
+	var specLevelImpls []CodeEvidence
+	var specLevelTests []CodeEvidence
+
+	for _, ev := range impls {
+		if ev.ACID != "" {
+			hasACImplTags = true
+			id := strings.ToUpper(ev.ACID)
+			implsByAC[id] = append(implsByAC[id], ev)
+		} else {
+			specLevelImpls = append(specLevelImpls, ev)
+		}
+	}
+	for _, ev := range tests {
+		if ev.ACID != "" {
+			hasACTestTags = true
+			id := strings.ToUpper(ev.ACID)
+			testsByAC[id] = append(testsByAC[id], ev)
+		} else {
+			specLevelTests = append(specLevelTests, ev)
+		}
+	}
+	summary.HasACLevelTags = hasACImplTags || hasACTestTags
+
+	for _, cl := range ears.Clauses {
+		acID := strings.ToUpper(strings.TrimSpace(cl.ID))
+		matchedImpls := implsByAC[acID]
+		matchedTests := testsByAC[acID]
+		hasDirect := len(matchedImpls) > 0 || len(matchedTests) > 0
+
+		// Fall back to spec-level evidence only when the SPEC does not use AC-level tags for that axis.
+		effImpls := matchedImpls
+		if !hasACImplTags {
+			effImpls = specLevelImpls
+		}
+		effTests := matchedTests
+		if !hasACTestTags {
+			effTests = specLevelTests
+		}
+
+		passed := 0
+		failed := 0
+		for _, t := range effTests {
+			switch t.Status {
+			case "pass":
+				passed++
+			case "fail":
+				failed++
+			}
+		}
+
+		var status string
+		switch {
+		case failed > 0:
+			status = "failed"
+		case len(effTests) > 0 && passed == len(effTests):
+			status = "verified"
+		case len(effTests) > 0:
+			status = "static_ok"
+		default:
+			status = "uncovered"
+		}
+
+		if len(effImpls) > 0 {
+			summary.CoveredImplAC++
+		}
+		if len(effTests) > 0 {
+			summary.CoveredTestAC++
+		}
+		if status == "verified" {
+			summary.VerifiedTestAC++
+		}
+		if status == "uncovered" {
+			summary.UncoveredACIDs = append(summary.UncoveredACIDs, acID)
+		}
+
+		summary.Clauses = append(summary.Clauses, ACCoverage{
+			ACID:         acID,
+			ImplCount:    len(effImpls),
+			TestCount:    len(effTests),
+			PassedTests:  passed,
+			FailedTests:  failed,
+			HasDirectTag: hasDirect,
+			Status:       status,
+		})
+	}
+
+	if hasACTestTags && len(summary.UncoveredACIDs) > 0 {
+		summary.PartialCoverage = true
+	}
+	return summary
 }
