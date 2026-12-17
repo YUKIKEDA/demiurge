@@ -9,6 +9,9 @@
     type GrillQuestion,
     type Item,
     type TriageResponse,
+    type UpstreamApproveResult,
+    type UpstreamCascadeOutput,
+    type UpstreamProposalResponse,
   } from '../lib/api';
   import { FEATURE_CATALOG } from '../lib/features';
   import { onMount } from 'svelte';
@@ -24,7 +27,7 @@
   }
   let { onNotify, onApproved }: Props = $props();
 
-  type CreationMode = 'ai' | 'manual';
+  type CreationMode = 'ai' | 'queue' | 'manual';
   type WizardStep = 1 | 2 | 3;
   let creationMode = $state<CreationMode>('ai');
 
@@ -99,7 +102,175 @@
   let manualLintTimer: number | undefined;
   let manualLintSeq = 0;
 
+  // --- Mode 3: Upstream Value Diagnosis / Voice Cascade Queue ---
+  let queueSourceType = $state<'voice' | 'diagnosis' | 'manual'>('voice');
+  let queueSourceRef = $state('');
+  let queueSourceText = $state('');
+  let queueStatusFilter = $state<'proposed' | 'approved' | 'deferred' | ''>('proposed');
+  let queueList = $state<UpstreamProposalResponse[]>([]);
+  let queueLoading = $state(false);
+  let queueGenerating = $state(false);
+  let queueSubmitting = $state(false);
+  let selectedProposalId = $state<string | null>(null);
+  let editCascade = $state<UpstreamCascadeOutput | null>(null);
+  let overrideReason = $state('');
+  let deferReason = $state('');
+  let showDeferBox = $state(false);
+  let lintingCascade = $state(false);
+
+  let selectedProposal = $derived(queueList.find((q) => q.queue_item.id === selectedProposalId) ?? null);
+  let activeConflicts = $derived(
+    editCascade?.strategy_proposal?.non_goal_conflicts?.length
+      ? editCascade.strategy_proposal.non_goal_conflicts
+      : (selectedProposal?.non_goal_conflicts ?? []),
+  );
+  let hasInvalidSpecs = $derived(
+    (editCascade?.items ?? []).some((it) => it.item_type === 'spec' && it.ears_lint && !it.ears_lint.valid),
+  );
+
+  async function loadUpstreamQueue() {
+    queueLoading = true;
+    try {
+      const qs = queueStatusFilter ? `?status=${encodeURIComponent(queueStatusFilter)}` : '';
+      const rows = await apiFetch<UpstreamProposalResponse[]>(`/api/upstream/proposals${qs}`);
+      queueList = rows;
+      if (rows.length > 0 && (!selectedProposalId || !rows.some((r) => r.queue_item.id === selectedProposalId))) {
+        selectProposal(rows[0]);
+      } else if (rows.length === 0) {
+        selectedProposalId = null;
+        editCascade = null;
+      }
+    } catch (err) {
+      onNotify('提案キュー読込エラー: ' + (err as Error).message, 'error');
+    } finally {
+      queueLoading = false;
+    }
+  }
+
+  function selectProposal(prop: UpstreamProposalResponse) {
+    selectedProposalId = prop.queue_item.id;
+    editCascade = structuredClone(prop.cascade);
+    overrideReason = prop.queue_item.override_reason || '';
+    deferReason = prop.queue_item.defer_reason || '';
+    showDeferBox = false;
+  }
+
+  async function generateUpstreamProposal() {
+    if (!queueSourceText.trim()) {
+      onNotify('現場の声・診断ギャップの本文を入力してください', 'info');
+      return;
+    }
+    queueGenerating = true;
+    try {
+      const res = await apiFetch<UpstreamProposalResponse>('/api/upstream/proposals/generate', {
+        method: 'POST',
+        body: JSON.stringify({
+          source_type: queueSourceType,
+          source_ref: queueSourceRef.trim(),
+          source_text: queueSourceText.trim(),
+        }),
+      });
+      queueStatusFilter = 'proposed';
+      await loadUpstreamQueue();
+      selectProposal(res);
+      onNotify('段階的ドラフトを提案キューに追加しました', 'success');
+    } catch (err) {
+      onNotify('生成エラー: ' + (err as Error).message, 'error');
+    } finally {
+      queueGenerating = false;
+    }
+  }
+
+  async function lintEditedCascade() {
+    if (!editCascade) return;
+    lintingCascade = true;
+    try {
+      const res = await apiFetch<{ cascade: UpstreamCascadeOutput; ears_errors: string[] }>('/api/upstream/proposals/lint', {
+        method: 'POST',
+        body: JSON.stringify(editCascade),
+      });
+      editCascade = res.cascade;
+      if (res.ears_errors.length === 0) {
+        onNotify('すべての仕様ドラフトが記述ルールに準拠しています', 'success');
+      } else {
+        onNotify(`記述ルール違反が ${res.ears_errors.length} 件あります`, 'info');
+      }
+    } catch (err) {
+      onNotify('検証エラー: ' + (err as Error).message, 'error');
+    } finally {
+      lintingCascade = false;
+    }
+  }
+
+  async function approveQueuedProposal() {
+    if (!selectedProposal || !editCascade) return;
+    if (activeConflicts.length > 0 && !overrideReason.trim()) {
+      onNotify('非目標（non_goals）との衝突があるため、例外理由を入力してください', 'error');
+      return;
+    }
+    queueSubmitting = true;
+    try {
+      const res = await apiFetch<UpstreamApproveResult>(
+        `/api/upstream/proposals/${encodeURIComponent(selectedProposal.queue_item.id)}/approve`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            override_reason: overrideReason.trim(),
+            cascade: editCascade,
+          }),
+        },
+      );
+      const keys = Object.values(res.temp_to_key).join(', ');
+      onNotify(`承認・正式採番完了: ${keys}`, 'success');
+      await loadUpstreamQueue();
+      const primary =
+        res.created_items.find((i) => i.item_type === 'spec')?.key ||
+        res.created_items.find((i) => i.item_type === 'story')?.key ||
+        '';
+      if (primary) onApproved(primary);
+    } catch (err) {
+      onNotify('承認エラー: ' + (err as Error).message, 'error');
+    } finally {
+      queueSubmitting = false;
+    }
+  }
+
+  async function deferQueuedProposal() {
+    if (!selectedProposal) return;
+    if (!deferReason.trim()) {
+      onNotify('見送り理由を入力してください', 'info');
+      return;
+    }
+    queueSubmitting = true;
+    try {
+      await apiFetch(`/api/upstream/proposals/${encodeURIComponent(selectedProposal.queue_item.id)}/defer`, {
+        method: 'POST',
+        body: JSON.stringify({ defer_reason: deferReason.trim() }),
+      });
+      onNotify('提案を見送り（理由記録済）にしました', 'info');
+      showDeferBox = false;
+      await loadUpstreamQueue();
+    } catch (err) {
+      onNotify('見送りエラー: ' + (err as Error).message, 'error');
+    } finally {
+      queueSubmitting = false;
+    }
+  }
+
+  function fillSampleUpstream(kind: 'voice' | 'diagnosis') {
+    if (kind === 'voice') {
+      queueSourceType = 'voice';
+      queueSourceRef = 'INSIGHT-001';
+      queueSourceText = 'QA担当者から「リリース前の受け入れ条件チェック結果をCSVとMarkdownで証跡エクスポートしたい」という要望が届いている。';
+    } else {
+      queueSourceType = 'diagnosis';
+      queueSourceRef = 'DIAG-2026-12';
+      queueSourceText = 'プロダクト価値診断で「オフライン検証モードでの設定エラー検知」に対応する仕様が未整備であることが判明。';
+    }
+  }
+
   onMount(() => {
+    void loadUpstreamQueue();
     return () => clearTimeout(manualLintTimer);
   });
 
@@ -296,6 +467,20 @@
       >
         <Icon name="sparkles" size={13} />
         AI アシストで作成
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={creationMode === 'queue'}
+        class="mode-seg-btn {creationMode === 'queue' ? 'active' : ''}"
+        onclick={() => {
+          creationMode = 'queue';
+          void loadUpstreamQueue();
+        }}
+        data-testid="mode-queue-btn"
+      >
+        <Icon name="layers" size={13} />
+        価値診断・提案キュー
       </button>
       <button
         type="button"
@@ -699,6 +884,285 @@
           </div>
         </div>
       {/if}
+    {:else if creationMode === 'queue'}
+      <div class="upstream-grid" data-testid="upstream-queue-panel">
+        <div class="upstream-left">
+          <div class="card">
+            <div class="manual-head">
+              <h3 class="mt-0 mb-0 section-h3">
+                <Icon name="sparkles" size={15} class="ico-warn" />
+                現場の声・価値診断から段階生成
+              </h3>
+              <div class="row-actions" style="margin-top:0;">
+                <button type="button" class="btn ghost small" onclick={() => fillSampleUpstream('voice')}>現場の声サンプル</button>
+                <button type="button" class="btn ghost small" onclick={() => fillSampleUpstream('diagnosis')}>価値診断サンプル</button>
+              </div>
+            </div>
+            <div class="grid-2 mt-8">
+              <div class="field-group">
+                <label class="field-label" for="up-source-type">起点種別</label>
+                <select id="up-source-type" bind:value={queueSourceType}>
+                  <option value="voice">生の現場の声</option>
+                  <option value="diagnosis">プロダクト価値診断</option>
+                  <option value="manual">直接入力</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="up-source-ref">根拠ID（任意）</label>
+                <input id="up-source-ref" type="text" bind:value={queueSourceRef} placeholder="例: INSIGHT-001 / DIAG-01" />
+              </div>
+            </div>
+            <div class="field-group mt-8">
+              <label class="field-label" for="up-source-text">インサイト / 価値診断ギャップ</label>
+              <textarea
+                id="up-source-text"
+                bind:value={queueSourceText}
+                style="min-height:92px;"
+                placeholder="例: 顧客要望や定期価値診断で見つかった課題を貼り付けると、戦略見直し案・STORY・REQ・記述ルール準拠仕様を一括提案します。"
+              ></textarea>
+            </div>
+            <div class="row-actions">
+              <button
+                type="button"
+                class="btn"
+                disabled={queueGenerating}
+                onclick={generateUpstreamProposal}
+                data-testid="upstream-generate-btn"
+              >
+                <Icon name={queueGenerating ? 'loader' : 'sparkles'} size={14} class={queueGenerating ? 'spin' : ''} />
+                {queueGenerating ? '生成・検証中...' : '段階的ドラフト生成（承認キューへ）'}
+              </button>
+            </div>
+          </div>
+
+          <div class="card mt-12">
+            <div class="manual-head">
+              <h3 class="mt-0 mb-0 section-h3">承認キュー</h3>
+              <select
+                aria-label="キュー状態フィルタ"
+                bind:value={queueStatusFilter}
+                onchange={() => void loadUpstreamQueue()}
+                style="width:auto;"
+              >
+                <option value="proposed">承認待ち</option>
+                <option value="approved">採択済</option>
+                <option value="deferred">見送り</option>
+                <option value="">すべて</option>
+              </select>
+            </div>
+            {#if queueLoading}
+              <p class="muted mt-8">読み込み中...</p>
+            {:else if queueList.length === 0}
+              <p class="muted mt-8">該当する提案はありません。</p>
+            {:else}
+              <div class="queue-list mt-8">
+                {#each queueList as prop (prop.queue_item.id)}
+                  <button
+                    type="button"
+                    class="queue-row {selectedProposalId === prop.queue_item.id ? 'active' : ''}"
+                    onclick={() => selectProposal(prop)}
+                  >
+                    <div class="queue-row-top">
+                      <span class="badge {prop.queue_item.status === 'approved' ? 'ok' : prop.queue_item.status === 'deferred' ? 'neutral' : 'warn'}">
+                        {prop.queue_item.status === 'approved' ? '採択済' : prop.queue_item.status === 'deferred' ? '見送り' : '承認待ち'}
+                      </span>
+                      {#if prop.non_goal_conflicts.length > 0}
+                        <span class="badge ng">非目標衝突 {prop.non_goal_conflicts.length}</span>
+                      {/if}
+                      {#if prop.queue_item.source_ref}
+                        <code>{prop.queue_item.source_ref}</code>
+                      {/if}
+                    </div>
+                    <div class="queue-row-title">{prop.cascade.strategy_proposal?.title || prop.queue_item.source_text}</div>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <div class="upstream-right">
+          {#if selectedProposal && editCascade}
+            <div class="card" data-testid="upstream-proposal-detail">
+              <div class="manual-head">
+                <div>
+                  <h3 class="mt-0 mb-0 section-h3">提案レビュー（Human-in-the-Loop）</h3>
+                  <p class="muted mt-4 mb-0">{editCascade.summary}</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  disabled={lintingCascade}
+                  onclick={lintEditedCascade}
+                >
+                  <Icon name="check-circle" size={13} />
+                  {lintingCascade ? '検証中...' : '記述ルール再検証'}
+                </button>
+              </div>
+
+              {#if activeConflicts.length > 0}
+                <div class="conflict-alert-list mt-8" data-testid="nongoal-conflict-banner">
+                  {#each activeConflicts as c, idx (idx)}
+                    <div class="conflict-alert-row">
+                      <span class="badge ng">非目標衝突</span>
+                      <strong>{c.non_goal}</strong>
+                      <span class="muted">— {c.reason}</span>
+                    </div>
+                  {/each}
+                  {#if selectedProposal.queue_item.status === 'proposed'}
+                    <div class="field-group mt-8">
+                      <label class="field-label" for="up-override-reason">例外承認理由（非目標と衝突するため採択時は必須）</label>
+                      <input
+                        id="up-override-reason"
+                        type="text"
+                        bind:value={overrideReason}
+                        placeholder="例: 顧客検証のため限定スコープで例外承認する"
+                        data-testid="override-reason-input"
+                      />
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+
+              {#if editCascade.strategy_proposal}
+                <div class="strategy-box mt-12">
+                  <div class="strategy-box-head">
+                    <span class="badge info">戦略見直し案: {editCascade.strategy_proposal.action}</span>
+                    {#if editCascade.strategy_proposal.theme_key}
+                      <code>{editCascade.strategy_proposal.theme_key}</code>
+                    {/if}
+                    <span class="badge neutral">優先度 P{editCascade.strategy_proposal.suggested_priority}</span>
+                  </div>
+                  <div class="mt-4"><strong>{editCascade.strategy_proposal.title}</strong></div>
+                  <div class="muted mt-4">{editCascade.strategy_proposal.rationale}</div>
+                </div>
+              {/if}
+
+              <div class="draft-items mt-12">
+                {#each editCascade.items as item, idx (item.temp_id || idx)}
+                  <div class="draft-item-card">
+                    <div class="draft-item-head">
+                      <span class="badge neutral">{item.temp_id}</span>
+                      <span class="badge info">{itemTypeLabel(item.item_type)}</span>
+                      {#if item.source_insight_ref}
+                        <span class="badge neutral">根拠: {item.source_insight_ref}</span>
+                      {/if}
+                      {#if item.item_type === 'spec' && item.ears_lint}
+                        <span class="badge {item.ears_lint.valid ? 'ok' : 'ng'}">
+                          {item.ears_lint.valid ? '記述ルール準拠 PASS' : `記述ルール違反 ${item.ears_lint.error_count}件`}
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="grid-3 mt-8">
+                      <input
+                        type="text"
+                        aria-label="タイトル"
+                        bind:value={item.title}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      />
+                      <input
+                        type="text"
+                        aria-label="機能領域"
+                        bind:value={item.component}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        max="5"
+                        aria-label="優先度"
+                        bind:value={item.priority}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      />
+                    </div>
+                    <textarea
+                      class="mt-8"
+                      style="min-height:110px;"
+                      bind:value={item.body_md}
+                      disabled={selectedProposal.queue_item.status !== 'proposed'}
+                    ></textarea>
+                    {#if item.item_type === 'spec' && item.ears_lint && !item.ears_lint.valid}
+                      <div class="lint-errors mt-4">
+                        {#each item.ears_lint.issues as iss, iidx (iidx)}
+                          <div class="muted">[{iss.code}] {iss.message}</div>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+
+              {#if editCascade.github_issues?.length}
+                <div class="draft-links-box mt-12">
+                  <h4 class="mt-0 mb-0">提案 GitHub Issue 案</h4>
+                  <ul class="draft-links-list">
+                    {#each editCascade.github_issues as gi, gidx (gidx)}
+                      <li>
+                        <strong>{gi.title}</strong>
+                        <span class="muted"> (対象: {gi.linked_temp_id})</span>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+
+              {#if selectedProposal.queue_item.status === 'proposed'}
+                <div class="row-actions mt-12">
+                  <button
+                    type="button"
+                    class="btn"
+                    disabled={queueSubmitting || hasInvalidSpecs || (activeConflicts.length > 0 && !overrideReason.trim())}
+                    onclick={approveQueuedProposal}
+                    data-testid="upstream-approve-btn"
+                  >
+                    <Icon name="check-circle" size={14} />
+                    {queueSubmitting ? '登録中...' : '採択して正式採番・保存'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn ghost"
+                    disabled={queueSubmitting}
+                    onclick={() => (showDeferBox = !showDeferBox)}
+                    data-testid="upstream-defer-toggle-btn"
+                  >
+                    見送り（理由記録）
+                  </button>
+                </div>
+                {#if showDeferBox}
+                  <div class="field-group mt-8">
+                    <label class="field-label" for="up-defer-reason">見送り理由</label>
+                    <div class="row-actions" style="margin-top:4px;">
+                      <input
+                        id="up-defer-reason"
+                        type="text"
+                        bind:value={deferReason}
+                        placeholder="例: 今期マイルストーンのスコープ外として保留"
+                      />
+                      <button type="button" class="btn secondary" disabled={queueSubmitting} onclick={deferQueuedProposal}>
+                        見送りを確定
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+              {:else}
+                <div class="muted mt-12">
+                  状態: <strong>{selectedProposal.queue_item.status}</strong>
+                  {#if selectedProposal.queue_item.approved_keys_json && selectedProposal.queue_item.approved_keys_json !== '[]'}
+                    — 採番キー: <code>{selectedProposal.queue_item.approved_keys_json}</code>
+                  {/if}
+                  {#if selectedProposal.queue_item.defer_reason}
+                    — 見送り理由: {selectedProposal.queue_item.defer_reason}
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <div class="card">
+              <p class="muted mb-0">左側のフォームから現場の声や価値診断ギャップを入力してドラフトを生成するか、承認キューから提案を選択してください。</p>
+            </div>
+          {/if}
+        </div>
+      </div>
     {:else}
       <!-- Unified Manual Creation Form (with explicit visible labels) -->
       <form class="card manual-create-card" onsubmit={createManualItem} data-testid="manual-create-form">
@@ -1174,6 +1638,71 @@
     .grid-3,
     .md-split,
     .draft-meta-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .upstream-grid {
+    display: grid;
+    grid-template-columns: minmax(300px, 380px) 1fr;
+    gap: 14px;
+    align-items: start;
+  }
+  .queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .queue-row {
+    width: 100%;
+    text-align: left;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .queue-row.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  }
+  .queue-row-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .queue-row-title {
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .strategy-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .strategy-box-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .lint-errors {
+    font-size: 12px;
+    color: var(--ng);
+  }
+  .mt-4 { margin-top: 4px; }
+  .mt-12 { margin-top: 12px; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  @media (max-width: 960px) {
+    .upstream-grid {
       grid-template-columns: 1fr;
     }
   }

@@ -146,6 +146,29 @@ CREATE TABLE IF NOT EXISTS release_strategies (
 CREATE INDEX IF NOT EXISTS idx_release_strategies_repo ON release_strategies(repo_owner, repo_name, milestone_number);
 `
 
+const createProposalQueueTableSQL = `
+-- 上流価値診断・現場の声からの半自動提案承認キュー
+CREATE TABLE IF NOT EXISTS proposal_queue (
+    id                      TEXT PRIMARY KEY,
+    source_type             TEXT NOT NULL CHECK (source_type IN ('voice', 'diagnosis', 'manual')),
+    source_ref              TEXT NOT NULL DEFAULT '',
+    source_text             TEXT NOT NULL,
+    status                  TEXT NOT NULL CHECK (status IN ('proposed', 'approved', 'deferred')),
+    proposal_json           TEXT NOT NULL DEFAULT '{}',
+    non_goal_conflicts_json TEXT NOT NULL DEFAULT '[]',
+    override_reason         TEXT NOT NULL DEFAULT '',
+    defer_reason            TEXT NOT NULL DEFAULT '',
+    approved_keys_json      TEXT NOT NULL DEFAULT '[]',
+    created_by              TEXT NOT NULL DEFAULT '',
+    reviewed_by             TEXT NOT NULL DEFAULT '',
+    reviewed_at             DATETIME,
+    created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposal_queue_status ON proposal_queue(status, created_at DESC);
+`
+
 var defaultMigrations = []Migration{
 	{
 		Version: 1,
@@ -171,6 +194,11 @@ var defaultMigrations = []Migration{
 		Version: 5,
 		Name:    "release_strategies",
 		SQL:     createReleaseStrategiesTableSQL,
+	},
+	{
+		Version: 6,
+		Name:    "proposal_queue",
+		SQL:     createProposalQueueTableSQL,
 	},
 }
 

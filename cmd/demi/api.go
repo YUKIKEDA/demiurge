@@ -90,6 +90,7 @@ func (s *Server) wireAIConsumers() {
 			return s.ensureAIManager().Acquire()
 		}
 	}
+	s.wireUpstreamHooks()
 	if s.Verifier != nil && s.Verifier.AIProvider == nil {
 		s.Verifier.AIProvider = func() (ai.Client, func()) {
 			return s.ensureAIManager().Acquire()
@@ -155,6 +156,13 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/grill/sessions/{id}/answer", s.handleGrillAnswer)
 	mux.HandleFunc("POST /api/grill/sessions/{id}/draft", s.handleGrillDraft)
 	mux.HandleFunc("POST /api/grill/sessions/{id}/approve", s.handleGrillApprove)
+
+	// Upstream Value Diagnosis & Voice Cascade Approval Queue (Issue #48)
+	mux.HandleFunc("GET /api/upstream/proposals", s.handleListUpstreamProposals)
+	mux.HandleFunc("POST /api/upstream/proposals/generate", s.handleGenerateUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/lint", s.handleLintUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/{id}/approve", s.handleApproveUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/{id}/defer", s.handleDeferUpstreamProposal)
 
 	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
