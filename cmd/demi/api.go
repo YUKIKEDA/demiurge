@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,6 +112,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/assurance/verify/stream", s.handleRunAssuranceVerifyStream)
 	mux.HandleFunc("GET /api/assurance/trends", s.handleGetAssuranceTrends)
 	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
+	mux.HandleFunc("POST /api/onboard/analyze", s.handleOnboardAnalyze)
+	mux.HandleFunc("POST /api/onboard/save-drafts", s.handleOnboardSaveDrafts)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
 	mux.HandleFunc("GET /api/items", s.handleListItems)
@@ -1109,4 +1112,83 @@ func writeErr(w http.ResponseWriter, status int, err error) {
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	mcpSrv := mcp.NewServer(s.Store, s.Assurance, s.SpecsDir, s.RepoRoot)
 	mcpSrv.ServeHTTP(w, r)
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-008)
+// @relation(SPEC-009)
+// @relation(SPEC-010)
+func (s *Server) handleOnboardAnalyze(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepoRoot string `json:"repo_root"`
+		UseAI    *bool  `json:"use_ai"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	baseRoot := strings.TrimSpace(s.RepoRoot)
+	if baseRoot == "" {
+		baseRoot = "."
+	}
+	absBase, err := filepath.Abs(baseRoot)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, fmt.Errorf("resolve server repo root: %w", err))
+		return
+	}
+	targetRoot := absBase
+	if reqRoot := strings.TrimSpace(req.RepoRoot); reqRoot != "" {
+		candidate := reqRoot
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(absBase, candidate)
+		}
+		absCandidate, absErr := filepath.Abs(candidate)
+		if absErr != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid repo_root: %w", absErr))
+			return
+		}
+		rel, relErr := filepath.Rel(absBase, absCandidate)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			writeErr(w, http.StatusBadRequest, errors.New("repo_root must stay within the configured repository root"))
+			return
+		}
+		targetRoot = absCandidate
+	}
+
+	var client ai.Client
+	var release func()
+	if req.UseAI == nil || *req.UseAI {
+		client, release = s.ensureAIManager().Acquire()
+		defer release()
+	}
+
+	rep, err := verify.RunReverseOnboarding(r.Context(), client, targetRoot)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// @relation(SPEC-004)
+// @relation(SPEC-019)
+func (s *Server) handleOnboardSaveDrafts(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "onboard.save_drafts", "items")
+	if !ok {
+		return
+	}
+	var rep verify.OnboardReport
+	if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	saved, err := verify.SaveOnboardDraftsToStore(r.Context(), s.Store, rep, actor)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	logging.Audit(r.Context(), actor, "onboard.save_drafts", "items", "success", "count", len(saved), "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"saved_count": len(saved),
+		"items":       saved,
+	})
 }

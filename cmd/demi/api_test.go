@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -540,5 +541,90 @@ func TestItemRevisionsAndRollbackAPI(t *testing.T) {
 	}
 	if len(revs2) != 3 || revs2[0].Version != 3 || revs2[0].ChangeNote != "初版へ戻す" || revs2[0].ChangedBy != "carol" {
 		t.Fatalf("unexpected revisions after rollback: %+v", revs2)
+	}
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-004)
+// @relation(SPEC-010)
+func TestReverseOnboardingAPI(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	sampleRepo := t.TempDir()
+	if err = os.WriteFile(filepath.Join(sampleRepo, "README.md"), []byte("# Demo\nSample service"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(sampleRepo, "service.go"), []byte("package demo\nfunc ComputeTotal(v int) int { return v }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(sampleRepo, "service_test.go"), []byte(`package demo
+import "testing"
+func TestComputeTotal(t *testing.T) {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{
+		Store:    st,
+		RepoRoot: sampleRepo,
+		AI:       ai.NewDefaultClient(),
+		Admin:    NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Analyze (read-only)
+	anRec := httptest.NewRecorder()
+	anReq := httptest.NewRequest(http.MethodPost, "/api/onboard/analyze", bytes.NewBufferString(`{"use_ai":false}`))
+	mux.ServeHTTP(anRec, anReq)
+	if anRec.Code != http.StatusOK {
+		t.Fatalf("analyze expected 200, got %d: %s", anRec.Code, anRec.Body.String())
+	}
+	var rep verify.OnboardReport
+	if err = json.Unmarshal(anRec.Body.Bytes(), &rep); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if len(rep.Stories) == 0 || len(rep.Requirements) == 0 || len(rep.Specs) == 0 || !rep.Summary.AllEARSValid {
+		t.Fatalf("unexpected onboard report summary: %+v", rep.Summary)
+	}
+
+	// 2. Save drafts requires admin auth
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/api/onboard/save-drafts", bytes.NewReader(anRec.Body.Bytes())))
+	if unauthRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without admin token, got %d", unauthRec.Code)
+	}
+
+	// 3. Save drafts with admin token persists strictly draft items
+	saveRec := httptest.NewRecorder()
+	saveReq := httptest.NewRequest(http.MethodPost, "/api/onboard/save-drafts", bytes.NewReader(anRec.Body.Bytes()))
+	saveReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(saveRec, saveReq)
+	if saveRec.Code != http.StatusCreated {
+		t.Fatalf("save-drafts expected 201, got %d: %s", saveRec.Code, saveRec.Body.String())
+	}
+	items, err := st.ListItems(context.Background(), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) < 3 {
+		t.Fatalf("expected >=3 saved draft items, got %d", len(items))
+	}
+	for _, it := range items {
+		if it.Status != "draft" {
+			t.Fatalf("saved item %s must be draft, got %q", it.Key, it.Status)
+		}
+	}
+
+	// 4. Reject repo_root escaping configured server RepoRoot
+	escRec := httptest.NewRecorder()
+	escReq := httptest.NewRequest(http.MethodPost, "/api/onboard/analyze", bytes.NewBufferString(`{"repo_root":"..","use_ai":false}`))
+	mux.ServeHTTP(escRec, escReq)
+	if escRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for escaping repo_root, got %d: %s", escRec.Code, escRec.Body.String())
 	}
 }
