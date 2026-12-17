@@ -86,6 +86,9 @@ type GrillEngine struct {
 	Store          *db.Store
 	Client         Client
 	ClientProvider func() (Client, func())
+	EARSValidator  func(specKey, bodyMD string) EARSSpecValidation
+	CharterLoader  func() (principles []string, nonGoals []string, err error)
+	GitOpsExporter func(ctx context.Context) error
 	MaxRetries     int
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,8 +15,10 @@ import (
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/discovery"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
+	"demiurge/internal/mcp"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -25,10 +28,13 @@ type Server struct {
 	AI           ai.Client
 	Grill        *ai.GrillEngine
 	Poller       *github.Poller
+	Discovery    *discovery.Scheduler
+	discoveryMu  sync.Mutex
 	Verifier     *verify.Pipeline
 	Assurance    *verify.AssuranceEngine
 	Runner       *runner.HybridRunner
 	GHToken      string
+	GHAPI        github.API
 	GHWorkspace  github.WorkspaceAPI
 	ghMockMu     sync.RWMutex
 	ghMockMode   bool
@@ -87,6 +93,7 @@ func (s *Server) wireAIConsumers() {
 			return s.ensureAIManager().Acquire()
 		}
 	}
+	s.wireUpstreamHooks()
 	if s.Verifier != nil && s.Verifier.AIProvider == nil {
 		s.Verifier.AIProvider = func() (ai.Client, func()) {
 			return s.ensureAIManager().Acquire()
@@ -106,7 +113,25 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// Product Charter, Strict EARS & Live Assurance Evidence Chain
 	mux.HandleFunc("GET /api/assurance", s.handleGetAssurance)
 	mux.HandleFunc("POST /api/assurance/verify", s.handleRunAssuranceVerify)
+	mux.HandleFunc("POST /api/assurance/verify/stream", s.handleRunAssuranceVerifyStream)
+	mux.HandleFunc("GET /api/assurance/trends", s.handleGetAssuranceTrends)
 	mux.HandleFunc("POST /api/ears/lint", s.handleLintEARS)
+	mux.HandleFunc("POST /api/onboard/analyze", s.handleOnboardAnalyze)
+	mux.HandleFunc("POST /api/onboard/save-drafts", s.handleOnboardSaveDrafts)
+
+	// Product Charter & Strategy Themes + KPI Rollup + GitOps Sync (Issue #46)
+	mux.HandleFunc("GET /api/strategy/product", s.handleGetProductCharter)
+	mux.HandleFunc("POST /api/strategy/product/diff", s.handleDiffProductCharter)
+	mux.HandleFunc("PUT /api/strategy/product", s.handleUpdateProductCharter)
+	mux.HandleFunc("GET /api/strategy/themes", s.handleListStrategyThemes)
+	mux.HandleFunc("POST /api/strategy/themes", s.handleCreateStrategyTheme)
+	mux.HandleFunc("PATCH /api/strategy/themes/{key}", s.handleUpdateStrategyTheme)
+	mux.HandleFunc("DELETE /api/strategy/themes/{key}", s.handleDeleteStrategyTheme)
+	mux.HandleFunc("POST /api/strategy/themes/{key}/link-story", s.handleLinkStrategyStory)
+	mux.HandleFunc("DELETE /api/strategy/themes/{key}/link-story/{storyKey}", s.handleUnlinkStrategyStory)
+	mux.HandleFunc("GET /api/strategy/sync/diff", s.handleStrategySyncDiff)
+	mux.HandleFunc("POST /api/strategy/sync/import", s.handleStrategySyncImport)
+	mux.HandleFunc("POST /api/strategy/sync/export", s.handleStrategySyncExport)
 
 	// Items & Links CRUD + FTS5 Search + Recursive Trace
 	mux.HandleFunc("GET /api/items", s.handleListItems)
@@ -116,8 +141,16 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/items/{key}", s.handleUpdateItem)
 	mux.HandleFunc("DELETE /api/items/{key}", s.handleDeleteItem)
 	mux.HandleFunc("GET /api/items/{key}/trace", s.handleTraceItem)
+	mux.HandleFunc("GET /api/items/{key}/impact", s.handleItemImpact)
+	mux.HandleFunc("GET /api/items/{key}/revisions", s.handleListItemRevisions)
+	mux.HandleFunc("POST /api/items/{key}/revisions/{version}/rollback", s.handleRollbackItemRevision)
 	mux.HandleFunc("POST /api/links", s.handleCreateLink)
 	mux.HandleFunc("DELETE /api/links/{id}", s.handleDeleteLink)
+
+	// Bidirectional Specs GitOps Export & PR Flow (SPEC-008)
+	mux.HandleFunc("GET /api/specs/export/preview", s.handlePreviewSpecsExport)
+	mux.HandleFunc("POST /api/specs/export", s.handleExportSpecs)
+	mux.HandleFunc("POST /api/specs/export/pr", s.handleCreateSpecsPR)
 
 	// AI Grill 3-Phase API
 	mux.HandleFunc("GET /api/grill/sessions", s.handleListGrillSessions)
@@ -127,10 +160,39 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/grill/sessions/{id}/draft", s.handleGrillDraft)
 	mux.HandleFunc("POST /api/grill/sessions/{id}/approve", s.handleGrillApprove)
 
+	// Upstream Value Diagnosis & Voice Cascade Approval Queue (Issue #48)
+	mux.HandleFunc("GET /api/upstream/proposals", s.handleListUpstreamProposals)
+	mux.HandleFunc("POST /api/upstream/proposals/generate", s.handleGenerateUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/lint", s.handleLintUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/{id}/approve", s.handleApproveUpstreamProposal)
+	mux.HandleFunc("POST /api/upstream/proposals/{id}/defer", s.handleDeferUpstreamProposal)
+
 	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
 	mux.HandleFunc("GET /api/analytics/flow", s.handleFlowAnalytics)
+
+	// Market & Customer Discovery Insights (Issue #45)
+	mux.HandleFunc("GET /api/discovery/insights", s.handleListDiscoveryInsights)
+	mux.HandleFunc("POST /api/discovery/insights", s.handleCreateDiscoveryInsight)
+	mux.HandleFunc("PATCH /api/discovery/insights/{key}", s.handleUpdateDiscoveryInsight)
+	mux.HandleFunc("POST /api/discovery/insights/{key}/link-story", s.handleLinkDiscoveryStory)
+	mux.HandleFunc("DELETE /api/discovery/insights/{key}/link-story/{storyKey}", s.handleUnlinkDiscoveryStory)
+	mux.HandleFunc("POST /api/discovery/insights/{key}/create-story", s.handleCreateStoryFromInsight)
+	mux.HandleFunc("GET /api/discovery/sync/diff", s.handleDiscoverySyncDiff)
+	mux.HandleFunc("POST /api/discovery/sync/import", s.handleDiscoverySyncImport)
+	mux.HandleFunc("POST /api/discovery/sync/export", s.handleDiscoverySyncExport)
+
+	// Periodic AI Market Monitoring & Product Value Diagnosis (Issue #50)
+	mux.HandleFunc("GET /api/discovery/watchlists", s.handleListMarketWatchlists)
+	mux.HandleFunc("POST /api/discovery/watchlists", s.handleCreateMarketWatchlist)
+	mux.HandleFunc("PUT /api/discovery/watchlists/{id}", s.handleUpdateMarketWatchlist)
+	mux.HandleFunc("DELETE /api/discovery/watchlists/{id}", s.handleDeleteMarketWatchlist)
+	mux.HandleFunc("POST /api/discovery/watchlists/{id}/run", s.handleRunMarketWatchlist)
+	mux.HandleFunc("GET /api/discovery/signals", s.handleListMarketSignals)
+	mux.HandleFunc("POST /api/discovery/voices", s.handleCreateCustomerVoice)
+	mux.HandleFunc("GET /api/discovery/diagnosis/reports", s.handleListValueDiagnosisReports)
+	mux.HandleFunc("POST /api/discovery/diagnosis/run", s.handleRunValueDiagnosis)
 	mux.HandleFunc("GET /api/github/repos", s.handleListRepos)
 	mux.HandleFunc("POST /api/github/repos", s.handleUpsertRepo)
 	mux.HandleFunc("DELETE /api/github/repos/{id}", s.handleDeleteRepo)
@@ -154,6 +216,13 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/github/releases", s.handleListGitHubReleases)
 	mux.HandleFunc("POST /api/github/releases/notes-preview", s.handleReleaseNotesPreview)
 	mux.HandleFunc("POST /api/github/releases", s.handleCreateGitHubRelease)
+	mux.HandleFunc("GET /api/evidence-pack", s.handleExportEvidencePack)
+
+	// Release Strategy Metadata & Coverage Diagnostics (Issue #47)
+	mux.HandleFunc("GET /api/release-strategies", s.handleListReleaseStrategies)
+	mux.HandleFunc("PUT /api/release-strategies/{number}", s.handleUpsertReleaseStrategy)
+	mux.HandleFunc("DELETE /api/release-strategies/{number}", s.handleDeleteReleaseStrategy)
+	mux.HandleFunc("GET /api/strategy/coverage-diagnostics", s.handleStrategyCoverageDiagnostics)
 
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
@@ -161,12 +230,16 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runner/jobs/{id}/cancel", s.handleCancelImplJob)
 	mux.HandleFunc("GET /api/runner/prompt/{key}", s.handlePreviewPrompt)
 	mux.HandleFunc("POST /api/runner/start", s.handleStartRunner)
+	mux.HandleFunc("POST /api/runner/start/stream", s.handleStartRunnerStream)
+	mux.HandleFunc("GET /api/runner/jobs/{id}/stream", s.handleStreamRunnerJob)
 
 	// AI / GitHub Copilot SDK Config, Connection Test & Contextual Chat (SPEC-018)
 	mux.HandleFunc("GET /api/ai/config", s.handleGetAIConfig)
 	mux.HandleFunc("POST /api/ai/config", s.handleUpdateAIConfig)
 	mux.HandleFunc("POST /api/ai/test", s.handleTestAI)
 	mux.HandleFunc("POST /api/ai/chat", s.handleAIChat)
+	mux.HandleFunc("POST /api/ai/chat/stream", s.handleAIChatStream)
+	mux.HandleFunc("POST /api/mcp", s.handleMCP)
 	mux.HandleFunc("GET /api/ai/session", s.handleGetAISession)
 	mux.HandleFunc("POST /api/ai/session/connect", s.handleConnectAISession)
 	mux.HandleFunc("POST /api/ai/session/disconnect", s.handleDisconnectAISession)
@@ -283,6 +356,27 @@ func (s *Server) handleRunAssuranceVerify(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, rep)
 }
 
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+func (s *Server) handleGetAssuranceTrends(w http.ResponseWriter, r *http.Request) {
+	if s.Assurance == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("assurance engine not initialized"))
+		return
+	}
+	limit := 30
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	trends, err := s.Assurance.BuildTrends(r.Context(), limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, trends)
+}
+
 func (s *Server) handleLintEARS(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SpecKey string `json:"spec_key"`
@@ -358,11 +452,13 @@ func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 		"checks": checks,
 	}
 	if it.ItemType == "spec" {
-		resp["ears"] = verify.ParseAndLintEARS(it.Key, it.BodyMD)
+		earsLint := verify.ParseAndLintEARS(it.Key, it.BodyMD)
+		resp["ears"] = earsLint
 		if s.Assurance != nil {
 			impls, tests := s.Assurance.GetSpecEvidence(it.Key)
 			resp["implementations"] = impls
 			resp["tests"] = tests
+			resp["ac_coverage"] = verify.ComputeACCoverage(earsLint, impls, tests)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -392,6 +488,59 @@ func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleListItemRevisions(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	it, err := s.Store.GetItemByKey(r.Context(), key)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	revs, err := s.Store.ListItemRevisions(r.Context(), it.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, revs)
+}
+
+func (s *Server) handleRollbackItemRevision(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || version <= 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("version must be a positive integer"))
+		return
+	}
+
+	var req struct {
+		ChangeNote string `json:"change_note"`
+	}
+	if r.Body != nil {
+		if decErr := json.NewDecoder(r.Body).Decode(&req); decErr != nil && !errors.Is(decErr, io.EOF) {
+			writeErr(w, http.StatusBadRequest, decErr)
+			return
+		}
+	}
+
+	updated, newVer, err := s.Store.RollbackItemToRevision(r.Context(), key, version, currentUser(r), req.ChangeNote)
+	if errors.Is(err, db.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"item":                  updated,
+		"restored_from_version": version,
+		"new_version":           newVer,
+	})
 }
 
 // @relation(SPEC-019)
@@ -918,44 +1067,31 @@ func (s *Server) handleTestAI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// @relation(SPEC-018)
-func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Message     string `json:"message"`
-		ActiveTab   string `json:"active_tab"`
-		SelectedKey string `json:"selected_key"`
-		History     []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		} `json:"history"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("message is required"))
-		return
-	}
+type aiChatRequest struct {
+	Message     string `json:"message"`
+	ActiveTab   string `json:"active_tab"`
+	SelectedKey string `json:"selected_key"`
+	History     []struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	} `json:"history"`
+}
 
-	cl, release, scope, login, _ := s.resolveAIForRequest(r)
-	defer release()
-
+func (s *Server) buildAIChatPrompt(ctx context.Context, req aiChatRequest, msg string) (sysPrompt, userPrompt, contextLabel string) {
 	var ctxParts []string
-	contextLabel := "ワークスペース全体"
+	contextLabel = "ワークスペース全体"
 	if req.ActiveTab != "" {
 		ctxParts = append(ctxParts, "現在の画面タブ: "+req.ActiveTab)
 	}
 	if s.Store != nil && strings.TrimSpace(req.SelectedKey) != "" {
-		if item, err := s.Store.GetItemByKey(r.Context(), strings.TrimSpace(req.SelectedKey)); err == nil {
+		if item, err := s.Store.GetItemByKey(ctx, strings.TrimSpace(req.SelectedKey)); err == nil {
 			contextLabel = fmt.Sprintf("%s (%s)", item.Key, item.Title)
 			ctxParts = append(ctxParts, fmt.Sprintf("選択中アイテム: %s [%s / %s]\nタイトル: %s\n本文:\n%s",
 				item.Key, item.ItemType, item.Status, item.Title, item.BodyMD))
 		}
 	}
 	if s.Assurance != nil {
-		if rep, err := s.Assurance.BuildReport(r.Context()); err == nil {
+		if rep, err := s.Assurance.BuildReport(ctx); err == nil {
 			ctxParts = append(ctxParts, fmt.Sprintf("品質保証サマリー: スコア %.1f%% / STORY %d / REQ %d / SPEC %d / EARS準拠 %d/%d / 実装カバレッジ %d/%d / 実測テストPASS %d/%d",
 				rep.Summary.AssuranceScore, rep.Summary.TotalStories, rep.Summary.TotalReqs, rep.Summary.TotalSpecs,
 				rep.Summary.EARSValidSpecs, rep.Summary.TotalSpecs, rep.Summary.ImplCovered, rep.Summary.TotalSpecs,
@@ -973,13 +1109,32 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		conv.WriteString(h.Content)
 		conv.WriteString("\n")
 	}
-	userPrompt := msg
+	userPrompt = msg
 	if len(ctxParts) > 0 || conv.Len() > 0 {
 		userPrompt = fmt.Sprintf("%s\n\n---\n[Workspace Context]\n%s\n\n[Recent Conversation]\n%s",
 			msg, strings.Join(ctxParts, "\n\n"), conv.String())
 	}
+	sysPrompt = "PHASE:CHAT\nあなたは Demiurge（品質保証プラットフォーム）の組み込み AI アシスタントです。提供された仕様・ストーリー・品質保証サマリーに基づき、具体的かつ簡潔に日本語 Markdown で回答してください。"
+	return sysPrompt, userPrompt, contextLabel
+}
 
-	sysPrompt := "PHASE:CHAT\nあなたは Demiurge（品質保証プラットフォーム）の組み込み AI アシスタントです。提供された仕様・ストーリー・品質保証サマリーに基づき、具体的かつ簡潔に日本語 Markdown で回答してください。"
+// @relation(SPEC-018)
+func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
+	var req aiChatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("message is required"))
+		return
+	}
+
+	cl, release, scope, login, _ := s.resolveAIForRequest(r)
+	defer release()
+	sysPrompt, userPrompt, contextLabel := s.buildAIChatPrompt(r.Context(), req, msg)
+
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	reply, err := cl.Complete(ctx, sysPrompt, userPrompt)
@@ -1005,4 +1160,89 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// @relation(SPEC-008)
+func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	mcpSrv := mcp.NewServer(s.Store, s.Assurance, s.SpecsDir, s.RepoRoot)
+	mcpSrv.ServeHTTP(w, r)
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-008)
+// @relation(SPEC-009)
+// @relation(SPEC-010)
+func (s *Server) handleOnboardAnalyze(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepoRoot string `json:"repo_root"`
+		UseAI    *bool  `json:"use_ai"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	baseRoot := strings.TrimSpace(s.RepoRoot)
+	if baseRoot == "" {
+		baseRoot = "."
+	}
+	absBase, err := filepath.Abs(baseRoot)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, fmt.Errorf("resolve server repo root: %w", err))
+		return
+	}
+	targetRoot := absBase
+	if reqRoot := strings.TrimSpace(req.RepoRoot); reqRoot != "" {
+		candidate := reqRoot
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(absBase, candidate)
+		}
+		absCandidate, absErr := filepath.Abs(candidate)
+		if absErr != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid repo_root: %w", absErr))
+			return
+		}
+		rel, relErr := filepath.Rel(absBase, absCandidate)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			writeErr(w, http.StatusBadRequest, errors.New("repo_root must stay within the configured repository root"))
+			return
+		}
+		targetRoot = absCandidate
+	}
+
+	var client ai.Client
+	var release func()
+	if req.UseAI == nil || *req.UseAI {
+		client, release = s.ensureAIManager().Acquire()
+		defer release()
+	}
+
+	rep, err := verify.RunReverseOnboarding(r.Context(), client, targetRoot)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// @relation(SPEC-004)
+// @relation(SPEC-019)
+func (s *Server) handleOnboardSaveDrafts(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.requireAdmin(w, r, "onboard.save_drafts", "items")
+	if !ok {
+		return
+	}
+	var rep verify.OnboardReport
+	if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	saved, err := verify.SaveOnboardDraftsToStore(r.Context(), s.Store, rep, actor)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	logging.Audit(r.Context(), actor, "onboard.save_drafts", "items", "success", "count", len(saved), "remote_addr", r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"saved_count": len(saved),
+		"items":       saved,
+	})
 }

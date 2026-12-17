@@ -11,6 +11,7 @@
   import { confirmDiscardIfDirty } from './lib/editGuard';
   import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
+  import { focusTrap } from './lib/focusTrap';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
@@ -28,6 +29,7 @@
     type RouteState,
   } from './lib/navigation';
   import Icon, { type IconName } from './components/Icon.svelte';
+  import DiscoveryTab from './components/DiscoveryTab.svelte';
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
@@ -60,6 +62,7 @@
   }
 
   const navItems: { id: NavTabId; label: string; help: string; icon: IconName }[] = [
+    { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
     { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
     { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
     { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
@@ -85,6 +88,7 @@
   let showAiChat = $state(false);
   let showCommandPalette = $state(false);
   let prefillIssueSpecKey = $state('');
+  let prefillIntakePrompt = $state('');
   let hasUnsavedSpecEdit = $state(false);
 
   function openIssueCreatorForSpec(key: string) {
@@ -655,7 +659,14 @@
   </div>
 
   <div class="tab-stage">
-    {#if activeTab === 'assurance'}
+    {#if activeTab === 'discovery'}
+      <DiscoveryTab
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
+      />
+    {:else if activeTab === 'assurance'}
       <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
     {:else if activeTab === 'specs'}
       <SpecsRunnerTab
@@ -696,9 +707,18 @@
       <IntakeGrillTab
         onNotify={notify}
         onApproved={(primaryKey) => navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
+        prefillPrompt={prefillIntakePrompt}
+        onConsumedPrefill={() => (prefillIntakePrompt = '')}
       />
     {:else}
-      <StatsTreemapTab onNotify={notify} onSelectComponent={handleSelectComponent} />
+      <StatsTreemapTab
+        onNotify={notify}
+        onSelectComponent={handleSelectComponent}
+        onCreateFromGap={(prompt) => {
+          prefillIntakePrompt = prompt;
+          navigate({ tab: 'intake', item: '', component: '' });
+        }}
+      />
     {/if}
   </div>
 </main>
@@ -716,7 +736,7 @@
 
 {#if logModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (logModal = null)}></div>
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label={logModal.title} use:focusTrap={{ onEscape: () => (logModal = null) }}>
     <div class="modal-header">
       <h3 class="mt-0 mb-0">{logModal.title}</h3>
       <button class="btn ghost small" onclick={() => (logModal = null)}>

@@ -266,6 +266,144 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 		b, _ := json.Marshal(resp)
 		return string(b), nil
 
+	case strings.Contains(systemPrompt, "PHASE:UPSTREAM"):
+		comp := inferComponent(userPrompt)
+		topic := extractFirstLine(userPrompt, 42)
+		for _, line := range strings.Split(userPrompt, "\n") {
+			if strings.HasPrefix(line, "SOURCE_TEXT:") {
+				continue
+			}
+			t := strings.TrimSpace(line)
+			if t != "" && !strings.HasPrefix(t, "SOURCE_") && !strings.HasPrefix(t, "PRODUCT_") && !strings.HasPrefix(t, "EXISTING_") && !strings.HasPrefix(t, "SIMILAR_") && !strings.HasPrefix(t, "-") {
+				topic = t
+				if len([]rune(topic)) > 36 {
+					topic = string([]rune(topic)[:36])
+				}
+				break
+			}
+		}
+		if topic == "" {
+			topic = "上流価値診断からの改善提案"
+		}
+		resp := UpstreamCascadeOutput{
+			Summary: fmt.Sprintf("「%s」を起点に、戦略見直し案・STORY・REQ・厳格 EARS SPEC ドラフトを生成しました。", topic),
+			StrategyProposal: StrategyReviewProposal{
+				Action:            "update",
+				ThemeKey:          "THEME-CORE",
+				Title:             topic + " に関する価値提供強化",
+				Rationale:         "現場の声・価値診断ギャップに基づき、検証可能な受け入れ条件と段階的保証を強化する。",
+				SuggestedPriority: 2,
+				NonGoalConflicts:  []NonGoalConflict{},
+			},
+			Items: []UpstreamDraftItem{
+				{
+					TempID:    "T1",
+					ItemType:  "story",
+					Title:     topic + " を迷わず達成できる",
+					Component: comp,
+					Priority:  2,
+					BodyMD:    fmt.Sprintf("## ユーザーストーリー\n- **対象ユーザー:** プロダクトオーナー / 開発者\n- **達成したいこと:** %s\n- **提供価値:** 現場の課題と戦略テーマを直結させ、検証可能な品質保証へ繋げる", topic),
+				},
+				{
+					TempID:    "T2",
+					ItemType:  "req",
+					Title:     topic + " の業務要件",
+					Component: comp,
+					Priority:  2,
+					BodyMD:    fmt.Sprintf("## 業務要件\n%s に対して、根拠・受け入れ条件・権限境界を明確化する。", topic),
+				},
+				{
+					TempID:    "T3",
+					ItemType:  "spec",
+					Title:     topic + "（厳格 EARS 仕様）",
+					Component: comp,
+					Priority:  2,
+					BodyMD: "## 受け入れ条件 (EARS)\n\n" +
+						"### AC-1 (Event-driven)\n- **事前条件:** ユーザーが対象ワークフローを実行したとき\n- **対象:** 品質保証エンジン\n- **事後条件:** 検証結果を構造化 JSON で返却し履歴へ記録する\n\n" +
+						"### AC-2 (Unwanted behavior)\n- **事前条件:** 入力データに構文違反または必須項目不足があるとき\n- **対象:** 品質保証エンジン\n- **事後条件:** HTTP 400 と具体的な違反箇所を返却して登録を拒否する",
+				},
+			},
+			Links: []DraftLink{
+				{FromTempID: "T2", ToRef: "T1", LinkType: "derives_from"},
+				{FromTempID: "T3", ToRef: "T2", LinkType: "derives_from"},
+			},
+			GitHubIssues: []GitHubIssueProposal{
+				{
+					Title:        "[Upstream] " + topic,
+					Body:         "上流価値診断・現場の声パイプラインにより起票された実装タスク案です。",
+					Labels:       []string{"enhancement", comp},
+					LinkedTempID: "T3",
+				},
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
+	case strings.Contains(systemPrompt, "PHASE:MARKET_SIGNAL"):
+		wlTarget := ""
+		wlName := "競合ウォッチ"
+		for _, line := range strings.Split(userPrompt, "\n") {
+			if strings.HasPrefix(line, "TARGET:") {
+				wlTarget = strings.TrimSpace(strings.TrimPrefix(line, "TARGET:"))
+			} else if strings.HasPrefix(line, "WATCHLIST_NAME:") {
+				wlName = strings.TrimSpace(strings.TrimPrefix(line, "WATCHLIST_NAME:"))
+			}
+		}
+		srcURL := "https://github.com/YUKIKEDA/demiurge"
+		if strings.HasPrefix(wlTarget, "http://") || strings.HasPrefix(wlTarget, "https://") {
+			srcURL = wlTarget
+		} else if strings.Contains(wlTarget, "/") && !strings.Contains(wlTarget, " ") {
+			srcURL = "https://github.com/" + wlTarget
+		}
+		resp := MarketSignalExtractionOutput{
+			Signals: []ExtractedMarketSignal{
+				{
+					Title:     fmt.Sprintf("%s: EARS自動検証・CLI証跡エクスポートの動向", wlName),
+					Summary:   fmt.Sprintf("監視対象「%s」に関連して、AI支援仕様レビューと構造化証跡エクスポートの需要が高まっています。", wlTarget),
+					SourceURL: srcURL,
+				},
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
+	case strings.Contains(systemPrompt, "PHASE:VALUE_DIAGNOSIS"):
+		resp := ValueDiagnosisOutput{
+			Summary: "一次情報（現場の声）と市場シグナル・現行仕様を突き合わせた結果、コアの機械検証は強固である一方、証跡の外部共有と異常系カバレッジに改善余地があります。",
+			Strengths: []string{
+				"単一バイナリでの厳格 EARS 検証と @relation 実測テスト証跡の自動紐づけ",
+				"Outbound-Only ETag Polling による閉域環境対応",
+			},
+			Gaps: []DiagnosisGap{
+				{
+					ID:                "GAP-1",
+					Title:             "監査向け証跡レポートのワンクリック出力",
+					Description:       "現場の声・市場動向の双方で、検証結果を外部共有可能な形式で出力するニーズが高い。",
+					Severity:          "high",
+					EvidenceRefs:      []string{"customer_voice", "market_signal"},
+					RecommendedAction: "上流ドラフト生成パイプラインへ送り、STORY・REQ・厳格 EARS SPEC として起票する",
+					SuggestedPrompt:   "検証結果と受け入れ条件の証跡を監査向けにエクスポートできる機能を追加したい",
+				},
+				{
+					ID:                "GAP-2",
+					Title:             "オフライン検証時の設定エラー検知強化",
+					Description:       "閉域環境での設定ミスを早期検知する診断ガイドが不足している。",
+					Severity:          "medium",
+					EvidenceRefs:      []string{"CURRENT_PRODUCT_STATE"},
+					RecommendedAction: "設定検証用の SPEC ドラフトを作成し、テスト保証を紐づける",
+					SuggestedPrompt:   "オフライン検証時に設定不備を事前検知して具体的な修正箇所を提示したい",
+				},
+			},
+			ObsolescenceRisks: []string{
+				"他ツールの AI 仕様レビュー自動化に対抗するため、厳格 EARS と実測テスト証跡の差別化維持が必要",
+			},
+			NonGoalBoundaries: []string{
+				"汎用カンバン・チケット管理ツール化（Jira クローン）は non_goals により対象外を維持",
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
 	case strings.Contains(systemPrompt, "PHASE:DRAFT"):
 		comp := inferComponent(userPrompt)
 		topic := extractRawInputLine(userPrompt)
