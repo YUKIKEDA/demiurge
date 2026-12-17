@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"log/slog"
@@ -140,6 +141,20 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	// Product Charter + 厳格EARS + ローカルコード証跡の初回静的検証を実行
 	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	if len(cfg.Verify.Runners) > 0 {
+		runners := make([]verify.TestRunnerSpec, 0, len(cfg.Verify.Runners))
+		for _, rc := range cfg.Verify.Runners {
+			runners = append(runners, verify.TestRunnerSpec{
+				Name:       rc.Name,
+				Kind:       rc.Kind,
+				Dir:        rc.Dir,
+				Command:    rc.Command,
+				ReportFile: rc.ReportFile,
+				TimeoutSec: rc.TimeoutSec,
+			})
+		}
+		assurance.SetTestRunners(runners)
+	}
 	if scanErr := assurance.ScanStatic(); scanErr != nil {
 		log.Printf("[assurance] initial static scan warning: %v", scanErr)
 	} else {
@@ -165,12 +180,12 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	}
 
 	ghClient := github.NewRESTClient(cfg.GitHub.Token)
-	aiClient := buildAIClient(cfg)
-	if closer, ok := aiClient.(io.Closer); ok {
-		defer func() { _ = closer.Close() }()
-	}
+	aiClient := initTeamAIClient(ctx, store, cfg)
+	aiMgr := ai.NewClientManager(aiClient)
+	defer func() { _ = aiMgr.Close() }()
 
 	verifier := verify.NewPipeline(store, ghClient, aiClient)
+	verifier.AIProvider = aiMgr.Acquire
 	poller := &github.Poller{
 		Store:       store,
 		API:         ghClient,
@@ -181,14 +196,19 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	go poller.Start(ctx)
 
 	implRunner := runner.NewHybridRunner(store, ghClient)
+	defer implRunner.Wait()
 	implRunner.LocalAgentCmd = cfg.Runner.AgentCmd
 	implRunner.LocalTestCmd = cfg.Runner.TestCmd
 	if cfg.Runner.CopilotAssignee != "" {
 		implRunner.CopilotAgentAccount = cfg.Runner.CopilotAssignee
 	}
+	implRunner.AgentProvider = aiMgr.AcquireAgent
 	if agentExec, ok := aiClient.(ai.AgentExecutor); ok {
 		implRunner.Agent = agentExec
 	}
+
+	grillEngine := ai.NewGrillEngine(store, aiClient)
+	grillEngine.ClientProvider = aiMgr.Acquire
 
 	adminAuth := NewAdminAuthFromConfig(cfg)
 	if bootTok, generated := adminAuth.EnsureBootstrapToken(); generated {
@@ -201,8 +221,11 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	srvApp := &Server{
 		Store:       store,
+		BaseCtx:     ctx,
 		AI:          aiClient,
-		Grill:       ai.NewGrillEngine(store, aiClient),
+		aiMgr:       aiMgr,
+		aiMgrSeed:   aiClient,
+		Grill:       grillEngine,
 		Poller:      poller,
 		Verifier:    verifier,
 		Assurance:   assurance,
@@ -257,6 +280,33 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 		defer shutdownCancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// @relation(SPEC-018)
+func initTeamAIClient(ctx context.Context, store *db.Store, cfg config.Config) ai.Client {
+	if store != nil {
+		raw, err := store.GetAppSetting(ctx, teamAIConfigSettingKey)
+		if err == nil && strings.TrimSpace(raw) != "" {
+			var persisted ai.ProviderConfig
+			if uErr := json.Unmarshal([]byte(raw), &persisted); uErr == nil {
+				defaultTok := strings.TrimSpace(cfg.AI.APIKey)
+				if defaultTok == "" {
+					defaultTok = strings.TrimSpace(cfg.GitHub.Token)
+				}
+				if cl, desc, bErr := ai.BuildClientFromConfig(persisted, defaultTok); bErr == nil {
+					log.Printf("[ai] restored team AI config from DB (provider=%s, active=%s)", desc.Provider, desc.ActiveName)
+					return cl
+				} else {
+					log.Printf("[ai] persisted team AI config invalid, falling back to config: %v", bErr)
+				}
+			} else {
+				log.Printf("[ai] failed to parse persisted team AI config, falling back to config: %v", uErr)
+			}
+		} else if err != nil && !errors.Is(err, db.ErrNotFound) {
+			log.Printf("[ai] failed to load persisted team AI config, falling back to config: %v", err)
+		}
+	}
+	return buildAIClient(cfg)
 }
 
 func buildAIClient(cfg config.Config) ai.Client {

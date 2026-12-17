@@ -115,14 +115,18 @@ type CodeEvidence struct {
 	Snippet    string  `json:"snippet"`
 	IsTest     bool    `json:"is_test"`
 	Status     string  `json:"status,omitempty"` // pass | fail | skip | not_run (tests only)
-	DurationMS float64 `json:"duration_ms"`      // elapsed ms from go test -json (tests only)
+	DurationMS float64 `json:"duration_ms"`      // elapsed ms from live test runner (tests only)
 	Output     string  `json:"output,omitempty"` // test output excerpt (tests only)
+	Runner     string  `json:"runner,omitempty"` // test runner name (go, vitest, playwright, junit, custom)
 }
 
-// LiveTestResult stores a single test function outcome parsed from `go test -json`.
+// LiveTestResult stores a single test case outcome parsed from any supported test runner.
 type LiveTestResult struct {
+	Runner     string  `json:"runner,omitempty"`
 	Package    string  `json:"package"`
+	File       string  `json:"file,omitempty"`
 	Test       string  `json:"test"`
+	FullName   string  `json:"full_name,omitempty"`
 	Status     string  `json:"status"` // pass | fail | skip
 	DurationMS float64 `json:"duration_ms"`
 	Output     string  `json:"output,omitempty"`
@@ -177,25 +181,26 @@ type AssuranceSummary struct {
 
 // AssuranceReport is the complete hybrid 6-layer Product -> Story -> REQ -> EARS SPEC -> Impl -> Test payload.
 type AssuranceReport struct {
-	Product            ProductCharter   `json:"product"`
-	Summary            AssuranceSummary `json:"summary"`
-	Stories            []StoryAssurance `json:"stories"`
-	DirectRequirements []ReqAssurance   `json:"direct_requirements"`
-	Requirements       []ReqAssurance   `json:"requirements"`
-	UnlinkedSpecs      []SpecAssurance  `json:"unlinked_specs"`
-	OrphanKeys         []string         `json:"orphan_keys"`
-	RepoRoot           string           `json:"repo_root"`
-	SpecsDir           string           `json:"specs_dir"`
-	LastStaticScanAt   string           `json:"last_static_scan_at"`
-	LastLiveRunAt      string           `json:"last_live_run_at,omitempty"`
-	LiveRunStatus      string           `json:"live_run_status"` // idle | running | passed | failed | unavailable
-	LiveRunDurationMS  float64          `json:"live_run_duration_ms"`
-	LiveRunError       string           `json:"live_run_error,omitempty"`
+	Product            ProductCharter     `json:"product"`
+	Summary            AssuranceSummary   `json:"summary"`
+	Stories            []StoryAssurance   `json:"stories"`
+	DirectRequirements []ReqAssurance     `json:"direct_requirements"`
+	Requirements       []ReqAssurance     `json:"requirements"`
+	UnlinkedSpecs      []SpecAssurance    `json:"unlinked_specs"`
+	OrphanKeys         []string           `json:"orphan_keys"`
+	RepoRoot           string             `json:"repo_root"`
+	SpecsDir           string             `json:"specs_dir"`
+	LastStaticScanAt   string             `json:"last_static_scan_at"`
+	LastLiveRunAt      string             `json:"last_live_run_at,omitempty"`
+	LiveRunStatus      string             `json:"live_run_status"` // idle | running | passed | failed | unavailable
+	LiveRunDurationMS  float64            `json:"live_run_duration_ms"`
+	LiveRunError       string             `json:"live_run_error,omitempty"`
+	RunnerSummaries    []RunnerRunSummary `json:"runner_summaries,omitempty"`
 }
 
 var (
 	reCommentRelation = regexp.MustCompile(`^\s*(?://|/\*|\*|#|<!--).*@relation\(\s*([A-Z]+-\d+)\s*\)`)
-	reNonGoFunc       = regexp.MustCompile(`(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)|(?:const|let)\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?\(`)
+	reNonGoFunc       = regexp.MustCompile(`(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)|(?:const|let)\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?\(|\b(?:it|test|describe)\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]|\b(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(|\b(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)\s*\(`)
 )
 
 // @relation(SPEC-010)
@@ -350,11 +355,10 @@ func findNextNonGoFunc(lines []string, idx int) string {
 	}
 	for i := idx; i < end; i++ {
 		if m := reNonGoFunc.FindStringSubmatch(lines[i]); m != nil {
-			if m[1] != "" {
-				return m[1]
-			}
-			if m[2] != "" {
-				return m[2]
+			for _, capGroup := range m[1:] {
+				if capGroup != "" {
+					return capGroup
+				}
 			}
 		}
 	}
@@ -454,8 +458,28 @@ func ParseGoTestJSON(data []byte) map[string]LiveTestResult {
 	return results
 }
 
+// LiveProgressEvent describes an incremental status or test event during live verification.
+type LiveProgressEvent struct {
+	Type       string  `json:"type"`             // start | static_done | test | done | error
+	Action     string  `json:"action,omitempty"` // run | pass | fail | skip
+	Package    string  `json:"package,omitempty"`
+	Test       string  `json:"test,omitempty"`
+	DurationMS float64 `json:"duration_ms,omitempty"`
+	Message    string  `json:"message,omitempty"`
+	Passed     int     `json:"passed,omitempty"`
+	Failed     int     `json:"failed,omitempty"`
+	Skipped    int     `json:"skipped,omitempty"`
+	Total      int     `json:"total,omitempty"`
+}
+
 // RunLiveGoTests executes `go test -json -count=1 ./...` in repoRoot and returns parsed results.
 func RunLiveGoTests(ctx context.Context, repoRoot string) (map[string]LiveTestResult, float64, bool, error) {
+	return RunLiveGoTestsWithProgress(ctx, repoRoot, nil)
+}
+
+// @relation(SPEC-010)
+// RunLiveGoTestsWithProgress executes `go test -json -count=1 ./...` and streams parsed test events via onEvent as they arrive.
+func RunLiveGoTestsWithProgress(ctx context.Context, repoRoot string, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, float64, bool, error) {
 	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err != nil {
 		return nil, 0, false, fmt.Errorf("go.mod not found in %s", repoRoot)
 	}
@@ -470,28 +494,101 @@ func RunLiveGoTests(ctx context.Context, repoRoot string) (map[string]LiveTestRe
 	start := time.Now()
 	cmd := exec.CommandContext(runCtx, goBin, "test", "-json", "-count=1", "./...")
 	cmd.Dir = repoRoot
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	stdoutPipe, pipeErr := cmd.StdoutPipe()
+	if pipeErr != nil {
+		return nil, 0, false, pipeErr
+	}
+	if startErr := cmd.Start(); startErr != nil {
+		return nil, 0, false, startErr
+	}
+
+	results := make(map[string]LiveTestResult)
+	outputs := make(map[string]*strings.Builder)
+	passedCount := 0
+	failedCount := 0
+	skippedCount := 0
+
+	sc := bufio.NewScanner(stdoutPipe)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var ev goTestEvent
+		if unmarshalErr := json.Unmarshal(line, &ev); unmarshalErr != nil {
+			continue
+		}
+		if ev.Test == "" {
+			continue
+		}
+		k := ev.Package + "::" + ev.Test
+		switch ev.Action {
+		case "output":
+			b, ok := outputs[k]
+			if !ok {
+				b = &strings.Builder{}
+				outputs[k] = b
+			}
+			if b.Len() < 1500 {
+				b.WriteString(ev.Output)
+			}
+		case "pass", "fail", "skip":
+			outStr := ""
+			if b, ok := outputs[k]; ok {
+				outStr = strings.TrimSpace(b.String())
+			}
+			durMS := math.Round(ev.Elapsed*10000) / 10
+			results[k] = LiveTestResult{
+				Package:    ev.Package,
+				Test:       ev.Test,
+				Status:     ev.Action,
+				DurationMS: durMS,
+				Output:     outStr,
+			}
+			switch ev.Action {
+			case "pass":
+				passedCount++
+			case "fail":
+				failedCount++
+			case "skip":
+				skippedCount++
+			}
+			if onEvent != nil {
+				onEvent(LiveProgressEvent{
+					Type:       "test",
+					Action:     ev.Action,
+					Package:    ev.Package,
+					Test:       ev.Test,
+					DurationMS: durMS,
+					Passed:     passedCount,
+					Failed:     failedCount,
+					Skipped:    skippedCount,
+					Total:      passedCount + failedCount + skippedCount,
+				})
+			}
+		}
+	}
+	runErr := cmd.Wait()
 	elapsedMS := math.Round(float64(time.Since(start).Microseconds())/100) / 10
 
-	parsed := ParseGoTestJSON(stdout.Bytes())
 	allPassed := runErr == nil
-	for _, r := range parsed {
+	for _, r := range results {
 		if r.Status == "fail" {
 			allPassed = false
 			break
 		}
 	}
-	if runErr != nil && len(parsed) == 0 {
+	if runErr != nil && len(results) == 0 {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		return parsed, elapsedMS, false, errors.New(msg)
+		return results, elapsedMS, false, errors.New(msg)
 	}
-	return parsed, elapsedMS, allPassed, nil
+	return results, elapsedMS, allPassed, nil
 }
 
 // AssuranceEngine caches Product Charter, static code evidence, and live Go test results.
@@ -505,7 +602,9 @@ type AssuranceEngine struct {
 	product           ProductCharter
 	implByKey         map[string][]CodeEvidence
 	testByKey         map[string][]CodeEvidence
+	runners           []TestRunnerSpec
 	liveResults       map[string]LiveTestResult
+	runnerSummaries   []RunnerRunSummary
 	lastStaticScanAt  time.Time
 	lastLiveRunAt     time.Time
 	liveRunStatus     string
@@ -523,6 +622,13 @@ func NewAssuranceEngine(store *db.Store, specsDir, repoRoot string) *AssuranceEn
 		liveResults:   make(map[string]LiveTestResult),
 		liveRunStatus: "idle",
 	}
+}
+
+// SetTestRunners configures explicit multi-language test runner suites for live verification.
+func (e *AssuranceEngine) SetTestRunners(runners []TestRunnerSpec) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.runners = append([]TestRunnerSpec(nil), runners...)
 }
 
 // ScanStatic reloads specs/product.md and rescans local repository @relation annotations.
@@ -547,24 +653,47 @@ func (e *AssuranceEngine) ScanStatic() error {
 
 // RunLiveVerification runs static rescan + `go test -json ./...` and caches live test outcomes.
 func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
+	return e.RunLiveVerificationStream(ctx, nil)
+}
+
+// @relation(SPEC-010)
+// RunLiveVerificationStream runs static rescan + `go test -json ./...` while streaming progress events via onEvent.
+func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent func(LiveProgressEvent)) error {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
+
+	if onEvent != nil {
+		onEvent(LiveProgressEvent{
+			Type:    "start",
+			Message: "静的スキャンと go test -json を開始しています...",
+		})
+	}
 
 	if err := e.ScanStatic(); err != nil {
 		return err
 	}
 
+	if onEvent != nil {
+		onEvent(LiveProgressEvent{
+			Type:    "static_done",
+			Message: "静的スキャン完了。go test -json を実行中...",
+		})
+	}
+
 	e.mu.Lock()
 	e.liveRunStatus = "running"
 	e.liveRunError = ""
+	configured := append([]TestRunnerSpec(nil), e.runners...)
 	e.mu.Unlock()
 
-	results, durMS, allPassed, err := RunLiveGoTests(ctx, e.RepoRoot)
+	runnerSpecs := DiscoverTestRunners(e.RepoRoot, configured)
+	results, summaries, durMS, allPassed, err := RunAllTestRunnersWithProgress(ctx, e.RepoRoot, runnerSpecs, onEvent)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.lastLiveRunAt = time.Now().UTC()
 	e.liveRunDurationMS = durMS
+	e.runnerSummaries = summaries
 	if err != nil && len(results) == 0 {
 		e.liveRunStatus = "unavailable"
 		e.liveRunError = err.Error()
@@ -600,17 +729,27 @@ func (e *AssuranceEngine) attachLiveResultsLocked(raw []CodeEvidence) []CodeEvid
 		if copied.Status == "" {
 			copied.Status = "not_run"
 		}
-		if res, ok := e.findLiveResultLocked(copied.Package, copied.Symbol); ok {
+		if res, ok := e.findLiveResultLocked(copied.Package, copied.File, copied.Symbol); ok {
 			copied.Status = res.Status
 			copied.DurationMS = res.DurationMS
 			copied.Output = res.Output
+			copied.Runner = res.Runner
 		}
 		out = append(out, copied)
 	}
 	return out
 }
 
-func (e *AssuranceEngine) findLiveResultLocked(pkg, sym string) (LiveTestResult, bool) {
+func sameTestFilePath(evidenceFile, resultFile string) bool {
+	if evidenceFile == "" || resultFile == "" {
+		return false
+	}
+	a := strings.TrimPrefix(filepath.ToSlash(evidenceFile), "./")
+	b := strings.TrimPrefix(filepath.ToSlash(resultFile), "./")
+	return a == b || strings.HasSuffix(a, "/"+b) || strings.HasSuffix(b, "/"+a)
+}
+
+func (e *AssuranceEngine) findLiveResultLocked(pkg, file, sym string) (LiveTestResult, bool) {
 	if r, ok := e.liveResults[pkg+"::"+sym]; ok {
 		return r, true
 	}
@@ -619,7 +758,54 @@ func (e *AssuranceEngine) findLiveResultLocked(pkg, sym string) (LiveTestResult,
 			return r, true
 		}
 	}
-	return LiveTestResult{}, false
+	// Match non-Go tests by file + exact/nested test name.
+	for _, r := range e.liveResults {
+		if sameTestFilePath(file, r.File) || sameTestFilePath(file, r.Package) {
+			if r.Test == sym || r.FullName == sym || strings.HasSuffix(r.FullName, " "+sym) || strings.HasSuffix(r.FullName, "> "+sym) {
+				return r, true
+			}
+		}
+	}
+	// File-level aggregate match when @relation is placed at the top of a test file (symbol == basename)
+	// or on a describe block that encloses multiple test cases.
+	var matched []LiveTestResult
+	for _, r := range e.liveResults {
+		if !sameTestFilePath(file, r.File) && !sameTestFilePath(file, r.Package) {
+			continue
+		}
+		if sym == filepath.Base(file) || strings.Contains(r.FullName, sym) {
+			matched = append(matched, r)
+		}
+	}
+	if len(matched) == 0 {
+		return LiveTestResult{}, false
+	}
+	agg := LiveTestResult{
+		Runner:  matched[0].Runner,
+		Package: matched[0].Package,
+		File:    matched[0].File,
+		Test:    sym,
+		Status:  "pass",
+	}
+	allSkip := true
+	for _, r := range matched {
+		agg.DurationMS += r.DurationMS
+		switch r.Status {
+		case "fail":
+			agg.Status = "fail"
+			if agg.Output == "" {
+				agg.Output = r.Output
+			}
+			allSkip = false
+		case "pass":
+			allSkip = false
+		}
+	}
+	if allSkip && agg.Status != "fail" {
+		agg.Status = "skip"
+	}
+	agg.DurationMS = math.Round(agg.DurationMS*10) / 10
+	return agg, true
 }
 
 // BuildReport constructs the complete Product -> REQ -> EARS SPEC -> Impl -> Test AssuranceReport.
@@ -656,6 +842,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	liveStatus := e.liveRunStatus
 	liveDur := e.liveRunDurationMS
 	liveErr := e.liveRunError
+	runnerSummaries := append([]RunnerRunSummary(nil), e.runnerSummaries...)
 
 	implSnap := make(map[string][]CodeEvidence, len(e.implByKey))
 	for k, v := range e.implByKey {
@@ -904,6 +1091,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		LiveRunStatus:      liveStatus,
 		LiveRunDurationMS:  liveDur,
 		LiveRunError:       liveErr,
+		RunnerSummaries:    runnerSummaries,
 	}
 	if !lastStatic.IsZero() {
 		rep.LastStaticScanAt = lastStatic.Format(time.RFC3339)
