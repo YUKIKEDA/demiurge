@@ -127,6 +127,21 @@ type ConsistencyCheck struct {
 	CheckedAt   time.Time `json:"checked_at"`
 }
 
+// SpecDrift represents automated spec-staleness / drift detection signals for a SPEC.
+type SpecDrift struct {
+	Status               string   `json:"status"` // ok | warning | unavailable
+	Reasons              []string `json:"reasons,omitempty"`
+	SpecFile             string   `json:"spec_file,omitempty"`
+	SpecLastUpdatedAt    string   `json:"spec_last_updated_at,omitempty"`
+	ImplLastUpdatedAt    string   `json:"impl_last_updated_at,omitempty"`
+	ImplCommitsSinceSpec int      `json:"impl_commits_since_spec"`
+	DriftedFiles         []string `json:"drifted_files,omitempty"`
+	UndocumentedChanges  []string `json:"undocumented_changes,omitempty"`
+	GitAvailable         bool     `json:"git_available"`
+	ShallowClone         bool     `json:"shallow_clone,omitempty"`
+	Note                 string   `json:"note,omitempty"`
+}
+
 type TraceMatrixRow struct {
 	ReqKey      string            `json:"req_key"`
 	ReqTitle    string            `json:"req_title"`
@@ -140,6 +155,7 @@ type TraceMatrixRow struct {
 	PRURL       string            `json:"pr_url,omitempty"`
 	CIStatus    string            `json:"ci_status,omitempty"`
 	LatestCheck *ConsistencyCheck `json:"latest_check,omitempty"`
+	Drift       *SpecDrift        `json:"drift,omitempty"`
 }
 
 type ComponentStat struct {
@@ -377,6 +393,24 @@ func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, statu
 		return Item{}, err
 	}
 	return cur, nil
+}
+
+// LatestManualRevisionAt returns the timestamp of the latest post-creation item_revisions entry (version > 1).
+func (s *Store) LatestManualRevisionAt(ctx context.Context, itemID string) (time.Time, bool, error) {
+	var createdAt time.Time
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT created_at
+		FROM item_revisions
+		WHERE item_id = ? AND version > 1
+		ORDER BY version DESC
+		LIMIT 1`, itemID).Scan(&createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return createdAt.UTC(), true, nil
 }
 
 // ListItemRevisions は指定アイテムのリビジョン履歴を新しい順 (version DESC) で返す。

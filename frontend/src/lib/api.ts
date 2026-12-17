@@ -271,7 +271,22 @@ export interface SpecAssurance {
   implementations: CodeEvidence[];
   tests: CodeEvidence[];
   latest_pr_check?: ConsistencyCheck;
+  drift?: SpecDrift;
   assurance_status: 'verified' | 'static_ok' | 'warning' | 'failed';
+}
+
+export interface SpecDrift {
+  status: 'ok' | 'warning' | 'unavailable';
+  reasons?: string[];
+  spec_file?: string;
+  spec_last_updated_at?: string;
+  impl_last_updated_at?: string;
+  impl_commits_since_spec: number;
+  drifted_files?: string[];
+  undocumented_changes?: string[];
+  git_available: boolean;
+  shallow_clone?: boolean;
+  note?: string;
 }
 
 export interface ReqAssurance {
@@ -303,6 +318,7 @@ export interface AssuranceSummary {
   live_tests_total: number;
   live_tests_passed: number;
   live_tests_failed: number;
+  drift_warning_specs?: number;
   assurance_score: number;
 }
 
@@ -322,6 +338,8 @@ export interface AssuranceReport {
   live_run_duration_ms: number;
   live_run_error?: string;
   runner_summaries?: RunnerRunSummary[];
+  drift_git_available?: boolean;
+  drift_note?: string;
 }
 
 export interface RunnerRunSummary {
@@ -425,6 +443,7 @@ export interface TraceMatrixRow {
   pr_url?: string;
   ci_status?: string;
   latest_check?: ConsistencyCheck;
+  drift?: SpecDrift;
 }
 
 export interface ComponentStat {

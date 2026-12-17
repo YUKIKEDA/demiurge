@@ -166,6 +166,7 @@ type SpecAssurance struct {
 	Implementations []CodeEvidence       `json:"implementations"`
 	Tests           []CodeEvidence       `json:"tests"`
 	LatestPRCheck   *db.ConsistencyCheck `json:"latest_pr_check,omitempty"`
+	Drift           *db.SpecDrift        `json:"drift,omitempty"`
 	AssuranceStatus string               `json:"assurance_status"` // verified | static_ok | warning | failed
 }
 
@@ -191,17 +192,18 @@ type StoryAssurance struct {
 
 // AssuranceSummary holds top-level commercial KPI metrics for the landing dashboard.
 type AssuranceSummary struct {
-	TotalStories    int     `json:"total_stories"`
-	TotalReqs       int     `json:"total_reqs"`
-	TotalSpecs      int     `json:"total_specs"`
-	TotalADRs       int     `json:"total_adrs"`
-	EARSValidSpecs  int     `json:"ears_valid_specs"`
-	ImplCovered     int     `json:"impl_covered"`
-	TestCovered     int     `json:"test_covered"`
-	LiveTestsTotal  int     `json:"live_tests_total"`
-	LiveTestsPassed int     `json:"live_tests_passed"`
-	LiveTestsFailed int     `json:"live_tests_failed"`
-	AssuranceScore  float64 `json:"assurance_score"`
+	TotalStories      int     `json:"total_stories"`
+	TotalReqs         int     `json:"total_reqs"`
+	TotalSpecs        int     `json:"total_specs"`
+	TotalADRs         int     `json:"total_adrs"`
+	EARSValidSpecs    int     `json:"ears_valid_specs"`
+	ImplCovered       int     `json:"impl_covered"`
+	TestCovered       int     `json:"test_covered"`
+	LiveTestsTotal    int     `json:"live_tests_total"`
+	LiveTestsPassed   int     `json:"live_tests_passed"`
+	LiveTestsFailed   int     `json:"live_tests_failed"`
+	DriftWarningSpecs int     `json:"drift_warning_specs"`
+	AssuranceScore    float64 `json:"assurance_score"`
 }
 
 // AssuranceReport is the complete hybrid 6-layer Product -> Story -> REQ -> EARS SPEC -> Impl -> Test payload.
@@ -221,6 +223,8 @@ type AssuranceReport struct {
 	LiveRunDurationMS  float64            `json:"live_run_duration_ms"`
 	LiveRunError       string             `json:"live_run_error,omitempty"`
 	RunnerSummaries    []RunnerRunSummary `json:"runner_summaries,omitempty"`
+	DriftGitAvailable  bool               `json:"drift_git_available"`
+	DriftNote          string             `json:"drift_note,omitempty"`
 }
 
 var (
@@ -939,6 +943,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	summary.TotalSpecs = len(specs)
 	summary.TotalADRs = len(adrs)
 	livePassedSpecs := 0
+	driftState := prepareGitRepoState(ctx, e.RepoRoot, e.SpecsDir)
 
 	for _, sp := range specs {
 		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
@@ -1016,6 +1021,15 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			status = "static_ok"
 		}
 
+		var latestRevPtr *time.Time
+		if revAt, ok, revErr := e.Store.LatestManualRevisionAt(ctx, sp.ID); revErr == nil && ok {
+			latestRevPtr = &revAt
+		}
+		drift := detectSpecDriftWithState(ctx, e.RepoRoot, driftState, sp, impls, latestPR, latestRevPtr, DriftOptions{})
+		if drift != nil && drift.Status == "warning" {
+			summary.DriftWarningSpecs++
+		}
+
 		sa := SpecAssurance{
 			Spec:            sp,
 			REQKeys:         reqKeys,
@@ -1025,6 +1039,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			Implementations: impls,
 			Tests:           tests,
 			LatestPRCheck:   latestPR,
+			Drift:           drift,
 			AssuranceStatus: status,
 		}
 		specAssuranceMap[sp.Key] = sa
@@ -1152,6 +1167,8 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		LiveRunDurationMS:  liveDur,
 		LiveRunError:       liveErr,
 		RunnerSummaries:    runnerSummaries,
+		DriftGitAvailable:  driftState.available,
+		DriftNote:          driftState.note,
 	}
 	if !lastStatic.IsZero() {
 		rep.LastStaticScanAt = lastStatic.Format(time.RFC3339)
@@ -1281,11 +1298,11 @@ func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.Trace
 	out := make([]db.TraceMatrixRow, len(rows))
 	for i, r := range rows {
 		out[i] = r
-		if r.LatestCheck != nil {
-			continue
-		}
 		sa, ok := specMap[r.SpecKey]
-		if !ok {
+		if ok {
+			out[i].Drift = sa.Drift
+		}
+		if r.LatestCheck != nil || !ok {
 			continue
 		}
 
