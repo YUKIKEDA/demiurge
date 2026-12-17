@@ -347,3 +347,22 @@ CREATE TABLE IF NOT EXISTS value_diagnosis_reports (
 );
 
 CREATE INDEX IF NOT EXISTS idx_value_diagnosis_created ON value_diagnosis_reports(created_at DESC);
+
+-- 開発フロー・ボトルネック計測イベント & スナップショット (Issue #51)
+CREATE TABLE IF NOT EXISTS flow_stage_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL CHECK (entity_type IN ('item', 'issue', 'pr', 'release')),
+    entity_ref  TEXT NOT NULL,
+    component   TEXT NOT NULL DEFAULT '',
+    stage       TEXT NOT NULL,
+    occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(entity_type, entity_ref, stage)
+);
+
+CREATE TABLE IF NOT EXISTS flow_snapshots (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo_owner   TEXT NOT NULL DEFAULT '',
+    repo_name    TEXT NOT NULL DEFAULT '',
+    metrics_json TEXT NOT NULL,
+    captured_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -1074,3 +1074,45 @@ export interface ParsedDiagnosisReport {
   obsolescence_risks: string[];
   non_goal_boundaries: string[];
 }
+
+export interface FlowStageMetric {
+  stage_key: string;
+  label: string;
+  description: string;
+  median_hours: number;
+  p75_hours: number;
+  sample_count: number;
+  status: 'ok' | 'warn' | 'bottleneck' | string;
+}
+
+export interface FlowBottleneckItem {
+  kind: 'issue' | 'pr' | string;
+  ref: string;
+  title: string;
+  component: string;
+  stage: string;
+  stalled_days: number;
+  reason: string;
+  html_url?: string;
+}
+
+export interface ComponentFlowMetric {
+  component: string;
+  label: string;
+  spec_count: number;
+  avg_lead_hours: number;
+  rework_count: number;
+  ng_rate_pct: number;
+  status: 'ok' | 'warn' | 'bottleneck' | string;
+}
+
+export interface FlowBottleneckReport {
+  mock_mode: boolean;
+  repo_full_name: string;
+  stages: FlowStageMetric[];
+  bottlenecks: FlowBottleneckItem[];
+  by_component: ComponentFlowMetric[];
+  quality_rework_summary: string;
+  focus_stage: string;
+  generated_at: string;
+}

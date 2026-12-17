@@ -4,6 +4,7 @@
   import {
     apiFetch,
     type ComponentStat,
+    type FlowBottleneckReport,
     type MarketSignal,
     type MarketWatchlist,
     type ParsedDiagnosisReport,
@@ -164,6 +165,7 @@
 
   let stats = $state<ComponentStat[]>([]);
   let diagnostics = $state<StrategyCoverageDiagnostics | null>(null);
+  let flow = $state<FlowBottleneckReport | null>(null);
 
   onMount(() => {
     loadStats();
@@ -171,12 +173,14 @@
 
   export async function loadStats() {
     try {
-      const [compStats, diag] = await Promise.all([
+      const [compStats, diag, fData] = await Promise.all([
         apiFetch<ComponentStat[]>('/api/stats/components'),
         apiFetch<StrategyCoverageDiagnostics>('/api/strategy/coverage-diagnostics').catch(() => null),
+        apiFetch<FlowBottleneckReport>('/api/analytics/flow').catch(() => null),
       ]);
       stats = compStats;
       diagnostics = diag;
+      flow = fData;
     } catch (e) {
       onNotify('統計取得失敗: ' + (e as Error).message, 'error');
     }
@@ -392,6 +396,112 @@
                 {/each}
               </ul>
             {/if}
+          </div>
+        </div>
+      </div>
+    {/if}
+
+    {#if flow}
+      <div class="card flow-section" data-testid="flow-bottleneck-section">
+        <div class="flow-head">
+          <div>
+            <h3 class="mt-0 mb-0 section-h3">
+              <Icon name="clock" size={15} class="ico-blue" />
+              開発フロー・ボトルネック分析
+            </h3>
+            <p class="muted mt-4 mb-0" style="font-size:12px;">
+              プロセス段階・機能領域単位のリードタイムと手戻り傾向（個人単位の査定指標は含みません）
+            </p>
+          </div>
+          <div class="flow-badges">
+            {#if flow.mock_mode}
+              <span class="badge warn">モックデータ</span>
+            {/if}
+            <span class="badge info">最重点ボトルネック: {flow.focus_stage}</span>
+          </div>
+        </div>
+
+        <div class="stage-grid mt-12">
+          {#each flow.stages as st (st.stage_key)}
+            <div class="stage-card stage-{st.status}">
+              <div class="stage-top">
+                <strong>{st.label}</strong>
+                <span class="badge {st.status === 'bottleneck' ? 'ng' : st.status === 'warn' ? 'warn' : 'ok'}">
+                  {st.status === 'bottleneck' ? '滞留' : st.status === 'warn' ? '注意' : '順調'}
+                </span>
+              </div>
+              <div class="muted" style="font-size:11px;">{st.description}</div>
+              <div class="stage-metrics">
+                <span>中央値 <strong>{st.median_hours}h</strong></span>
+                <span class="muted">P75: {st.p75_hours}h (n={st.sample_count})</span>
+              </div>
+            </div>
+          {/each}
+        </div>
+
+        <div class="flow-two-col mt-12">
+          <div class="flow-subcard">
+            <h4 class="mt-0 mb-8">現在のボトルネック Top 3</h4>
+            {#if flow.bottlenecks.length === 0}
+              <p class="muted mb-0">3日以上滞留している Issue / PR はありません。</p>
+            {:else}
+              <div class="bn-list">
+                {#each flow.bottlenecks as bn (bn.ref)}
+                  <div class="bn-row">
+                    <div class="bn-top">
+                      <span class="badge {bn.kind === 'pr' ? 'warn' : 'info'}">{bn.ref}</span>
+                      <span class="badge ng">滞留 {bn.stalled_days}日</span>
+                      <span class="badge neutral">{featureLabel(bn.component)}</span>
+                      <span class="badge neutral">{bn.stage}</span>
+                    </div>
+                    <div class="bn-title">
+                      {#if bn.html_url}
+                        <a href={bn.html_url} target="_blank" rel="noopener noreferrer">{bn.title}</a>
+                      {:else}
+                        {bn.title}
+                      {/if}
+                    </div>
+                    <div class="muted" style="font-size:12px;">{bn.reason}</div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <div class="flow-subcard">
+            <h4 class="mt-0 mb-8">機能領域別ボトルネック & 手戻り分析</h4>
+            <table class="flow-table">
+              <thead>
+                <tr>
+                  <th>機能領域</th>
+                  <th>仕様数</th>
+                  <th>平均リード</th>
+                  <th>手戻り</th>
+                  <th>検証NG率</th>
+                  <th>状態</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each flow.by_component as cm (cm.component)}
+                  <tr class="flow-tr" onclick={() => onSelectComponent(cm.component)}>
+                    <td><strong>{cm.label}</strong></td>
+                    <td>{cm.spec_count}</td>
+                    <td>{cm.avg_lead_hours}h</td>
+                    <td>{cm.rework_count}回</td>
+                    <td>{cm.ng_rate_pct}%</td>
+                    <td>
+                      <span class="badge {cm.status === 'bottleneck' ? 'ng' : cm.status === 'warn' ? 'warn' : 'ok'}">
+                        {cm.status === 'bottleneck' ? '要改善' : cm.status === 'warn' ? '注意' : '良好'}
+                      </span>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+            <div class="rework-insight mt-8">
+              <Icon name="info" size={13} class="ico-blue" />
+              <span>{flow.quality_rework_summary}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -800,5 +910,122 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
+  }
+
+  .flow-section {
+    margin-top: 14px;
+  }
+  .flow-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .flow-badges {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .stage-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .stage-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+  }
+  .stage-card.stage-bottleneck {
+    border-color: color-mix(in srgb, var(--red) 60%, var(--border));
+  }
+  .stage-card.stage-warn {
+    border-color: color-mix(in srgb, var(--amber) 60%, var(--border));
+  }
+  .stage-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+  .stage-metrics {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .flow-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .flow-subcard {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .bn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .bn-row {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+  .bn-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .bn-top {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .bn-title {
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .flow-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .flow-table th,
+  .flow-table td {
+    text-align: left;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .flow-tr {
+    cursor: pointer;
+  }
+  .flow-tr:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .rework-insight {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  @media (max-width: 960px) {
+    .stage-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .flow-two-col {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

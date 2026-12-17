@@ -170,6 +170,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// Traceability Matrix, Verification & GitHub Polling
 	mux.HandleFunc("GET /api/matrix", s.handleMatrix)
 	mux.HandleFunc("GET /api/stats/components", s.handleComponentStats)
+	mux.HandleFunc("GET /api/analytics/flow", s.handleFlowAnalytics)
 
 	// Market & Customer Discovery Insights (Issue #45)
 	mux.HandleFunc("GET /api/discovery/insights", s.handleListDiscoveryInsights)
