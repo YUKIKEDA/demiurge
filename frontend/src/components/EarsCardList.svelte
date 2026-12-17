@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { EARSPattern, EARSSpecLint } from '../lib/api';
+  import type { ACCoverage, ACCoverageSummary, EARSPattern, EARSSpecLint } from '../lib/api';
   import { patternLabel } from '../lib/ears';
   import { renderInline } from '../lib/markdown';
   import { GLOSSARY } from '../lib/glossary';
@@ -8,10 +8,19 @@
 
   interface Props {
     lint: EARSSpecLint;
+    acCoverage?: ACCoverageSummary | null;
     compact?: boolean;
   }
 
-  let { lint, compact = false }: Props = $props();
+  let { lint, acCoverage = null, compact = false }: Props = $props();
+
+  let acMap = $derived.by(() => {
+    const m = new Map<string, ACCoverage>();
+    for (const c of acCoverage?.clauses ?? []) {
+      m.set(c.ac_id.toUpperCase(), c);
+    }
+    return m;
+  });
 
   function patternIcon(p: EARSPattern): IconName {
     switch (p) {
@@ -41,10 +50,24 @@
     <span class="ears-heading">{GLOSSARY.acceptanceCriteria.label}</span>
     <HelpTooltip text={GLOSSARY.acceptanceCriteria.help} label="受け入れ条件の説明" align="left" />
     <span class="muted ears-summary">{lint.summary}</span>
+    {#if acCoverage && acCoverage.total_ac > 0}
+      {#if acCoverage.partial_coverage}
+        <span class="badge warn" data-testid="ac-partial-coverage-badge">
+          <Icon name="alert-triangle" size={11} />
+          部分カバー ({acCoverage.verified_test_ac}/{acCoverage.total_ac} AC 証明済・未検証あり)
+        </span>
+      {:else if acCoverage.has_ac_level_tags && acCoverage.verified_test_ac === acCoverage.total_ac}
+        <span class="badge ok" data-testid="ac-full-coverage-badge">
+          <Icon name="check-circle" size={11} />
+          全 AC テスト証明済 ({acCoverage.verified_test_ac}/{acCoverage.total_ac})
+        </span>
+      {/if}
+    {/if}
   </div>
 
   <div class="ears-list">
     {#each lint.clauses as clause, idx (`${clause.id}-${idx}`)}
+      {@const acCov = acMap.get(clause.id.toUpperCase())}
       <div class="ears-clause" class:invalid={!clause.valid}>
         <div class="ears-clause-head">
           <div class="ears-head-left">
@@ -54,12 +77,37 @@
               {patternLabel(clause.pattern)}
             </span>
           </div>
-          {#if !clause.valid || clause.issues.length > 0}
-            <span class="badge {clause.valid ? 'warn' : 'ng'}">
-              <Icon name={clause.valid ? 'alert-triangle' : 'x-circle'} size={11} />
-              {clause.valid ? 'WARN' : 'LINT FAIL'}
-            </span>
-          {/if}
+          <div class="ears-head-right">
+            {#if acCov && (acCov.has_direct_tag || acCoverage?.has_ac_level_tags)}
+              {#if acCov.status === 'verified'}
+                <span class="badge ok" data-testid="ac-clause-status">
+                  <Icon name="check-circle" size={11} />
+                  AC 検証済
+                </span>
+              {:else if acCov.status === 'failed'}
+                <span class="badge ng" data-testid="ac-clause-status">
+                  <Icon name="x-circle" size={11} />
+                  AC テスト失敗
+                </span>
+              {:else if acCov.status === 'static_ok'}
+                <span class="badge neutral" data-testid="ac-clause-status">
+                  <Icon name="flask" size={11} />
+                  テスト紐付済 ({acCov.test_count})
+                </span>
+              {:else}
+                <span class="badge warn" data-testid="ac-clause-status">
+                  <Icon name="alert-triangle" size={11} />
+                  未検証 AC
+                </span>
+              {/if}
+            {/if}
+            {#if !clause.valid || clause.issues.length > 0}
+              <span class="badge {clause.valid ? 'warn' : 'ng'}">
+                <Icon name={clause.valid ? 'alert-triangle' : 'x-circle'} size={11} />
+                {clause.valid ? 'WARN' : 'LINT FAIL'}
+              </span>
+            {/if}
+          </div>
         </div>
 
         <dl class="ears-fields">
@@ -161,10 +209,12 @@
     gap: 8px;
     margin-bottom: 7px;
   }
-  .ears-head-left {
+  .ears-head-left,
+  .ears-head-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    flex-wrap: wrap;
   }
   .ac-id {
     font-family: var(--mono);

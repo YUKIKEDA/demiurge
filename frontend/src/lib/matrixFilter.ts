@@ -5,6 +5,7 @@ import { featureLabel } from './features';
 export type MatrixVerdictFilter = '' | 'consistent' | 'warning' | 'inconsistent' | 'unverified';
 export type MatrixCIFilter = '' | 'success' | 'failure' | 'pending' | 'unknown';
 export type MatrixPRFilter = '' | 'has_pr' | 'local_only';
+export type MatrixDriftFilter = '' | 'warning' | 'ok';
 
 export interface MatrixFilterState {
   keyword: string;
@@ -13,6 +14,7 @@ export interface MatrixFilterState {
   verdict: MatrixVerdictFilter;
   ciStatus: MatrixCIFilter;
   prFilter: MatrixPRFilter;
+  driftFilter?: MatrixDriftFilter;
 }
 
 export const INITIAL_MATRIX_FILTER: MatrixFilterState = {
@@ -22,6 +24,7 @@ export const INITIAL_MATRIX_FILTER: MatrixFilterState = {
   verdict: '',
   ciStatus: '',
   prFilter: '',
+  driftFilter: '',
 };
 
 export interface ReqFilterOption {
@@ -105,7 +108,8 @@ export function hasActiveMatrixFilter(filter: MatrixFilterState): boolean {
     (filter.component ?? '') !== '' ||
     filter.verdict !== '' ||
     filter.ciStatus !== '' ||
-    filter.prFilter !== ''
+    filter.prFilter !== '' ||
+    (filter.driftFilter ?? '') !== ''
   );
 }
 
@@ -140,6 +144,13 @@ export function filterMatrixRows(
       return false;
     }
     if (filter.prFilter === 'local_only' && !!row.pr_number) {
+      return false;
+    }
+
+    if (filter.driftFilter === 'warning' && row.drift?.status !== 'warning') {
+      return false;
+    }
+    if (filter.driftFilter === 'ok' && row.drift?.status === 'warning') {
       return false;
     }
 

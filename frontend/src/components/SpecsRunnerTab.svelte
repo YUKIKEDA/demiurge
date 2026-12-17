@@ -2,23 +2,32 @@
   // @relation(SPEC-017)
   import {
     apiFetch,
+    type ACCoverageSummary,
     type AssuranceReport,
     type CodeEvidence,
     type EARSSpecLint,
     type ImplJob,
     type Item,
     type ItemDetailResponse,
+    type ItemImpactResponse,
     type ItemLink,
+    type ItemRevision,
+    type RollbackItemResponse,
   } from '../lib/api';
   import { confirmDiscardIfDirty, handleBeforeUnloadGuard, isItemEditDirty } from '../lib/editGuard';
   import { renderMarkdown } from '../lib/markdown';
+  import { parseSSEJson, readSSEStream } from '../lib/sse';
   import DagGraph from './DagGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
+  import ImpactAnalysisPanel from './ImpactAnalysisPanel.svelte';
+  import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
+  import SpecsExportModal from './SpecsExportModal.svelte';
   import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
+  import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -71,6 +80,7 @@
   let taskItems = $derived(items.filter((it) => it.item_type === 'task'));
   let jobs = $state<ImplJob[]>([]);
   let jobsExpanded = $state(false);
+  let exportModalOpen = $state(false);
   let searchQuery = $state('');
   let filterType = $state('');
   let filterStatus = $state('');
@@ -84,6 +94,7 @@
   let selectedItem = $state<Item | null>(null);
   let selectedLinks = $state<ItemLink[]>([]);
   let selectedEARS = $state<EARSSpecLint | null>(null);
+  let selectedACCoverage = $state<ACCoverageSummary | null>(null);
   let selectedImpls = $state<CodeEvidence[]>([]);
   let selectedTests = $state<CodeEvidence[]>([]);
 
@@ -115,9 +126,21 @@
   let editBody = $state('');
   let editStatus = $state('');
   let editComponent = $state('');
+  let editChangeNote = $state('');
   let liveLintPreview = $state<EARSSpecLint | null>(null);
   let promptPreview = $state('');
+  let runnerRunning = $state(false);
+  let runnerStreamLines = $state<string[]>([]);
+  let runnerAbort: AbortController | null = null;
+  let showImpact = $state(false);
+  let impactData = $state<ItemImpactResponse | null>(null);
+  let impactLoading = $state(false);
+  let showRevisions = $state(false);
+  let revisions = $state<ItemRevision[]>([]);
+  let revisionsLoading = $state(false);
+  let rollingBackRevision = $state(false);
 
+  let deletingLinkId = $state<number | null>(null);
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
   let lastLoadedKey = '';
@@ -218,12 +241,19 @@
       selectedItem = null;
       selectedLinks = [];
       selectedEARS = null;
+      selectedACCoverage = null;
       selectedImpls = [];
       selectedTests = [];
+      showImpact = false;
+      impactData = null;
+      showRevisions = false;
+      revisions = [];
       editMode = false;
     }
     return () => {
       clearTimeout(editLintTimer);
+      runnerAbort?.abort();
+      runnerAbort = null;
       stopJobsPolling();
     };
   });
@@ -293,6 +323,7 @@
       selectedItem = res.item;
       selectedLinks = res.links || [];
       selectedEARS = res.ears || null;
+      selectedACCoverage = res.ac_coverage || null;
       selectedImpls = res.implementations || [];
       selectedTests = res.tests || [];
       editMode = false;
@@ -301,7 +332,18 @@
       editBody = res.item.body_md;
       editStatus = res.item.status;
       editComponent = res.item.component;
+      editChangeNote = '';
       liveLintPreview = res.ears || null;
+      if (showImpact) {
+        loadImpact(res.item.key);
+      } else {
+        impactData = null;
+      }
+      if (showRevisions) {
+        loadRevisions(res.item.key);
+      } else {
+        revisions = [];
+      }
     } catch (e) {
       onNotify('詳細取得エラー: ' + (e as Error).message, 'error');
     }
@@ -343,7 +385,7 @@
           body_md: editBody,
           status: editStatus,
           component: editComponent,
-          change_note: 'UIから更新',
+          change_note: editChangeNote.trim() || 'UIから更新',
         }),
       });
       onNotify(`${updated.key} を更新しました`, 'success');
@@ -355,6 +397,47 @@
     }
   }
 
+  async function loadRevisions(key: string) {
+    revisionsLoading = true;
+    try {
+      revisions = await apiFetch<ItemRevision[]>(`/api/items/${encodeURIComponent(key)}/revisions`);
+    } catch (e) {
+      onNotify('リビジョン履歴取得エラー: ' + (e as Error).message, 'error');
+    } finally {
+      revisionsLoading = false;
+    }
+  }
+
+  async function toggleRevisions() {
+    if (!selectedItem) return;
+    showRevisions = !showRevisions;
+    if (showRevisions) {
+      await loadRevisions(selectedItem.key);
+    }
+  }
+
+  async function rollbackRevision(version: number, changeNote: string) {
+    if (!selectedItem) return;
+    rollingBackRevision = true;
+    try {
+      const res = await apiFetch<RollbackItemResponse>(
+        `/api/items/${encodeURIComponent(selectedItem.key)}/revisions/${version}/rollback`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ change_note: changeNote }),
+        },
+      );
+      onNotify(`${res.item.key} を v${res.restored_from_version} へ復元しました（新リビジョン v${res.new_version}）`, 'success');
+      await selectItem(res.item.key, false, true);
+      loadItems();
+      loadTree();
+    } catch (e) {
+      onNotify('ロールバックエラー: ' + (e as Error).message, 'error');
+    } finally {
+      rollingBackRevision = false;
+    }
+  }
+
   async function deleteSelected() {
     if (!selectedItem || !confirm(`${selectedItem.key} を削除しますか？`)) return;
     try {
@@ -363,6 +446,7 @@
       lastLoadedKey = '';
       selectedItem = null;
       selectedEARS = null;
+      selectedACCoverage = null;
       editMode = false;
       loadItems();
       loadTree();
@@ -373,23 +457,88 @@
 
 
 
-  async function startRunner(mode: 'local' | 'github') {
+  // @relation(SPEC-002)
+  async function deleteLink(link: ItemLink) {
     if (!selectedItem) return;
+    if (!confirm(`リンク「${link.source_key} → ${link.target_key} (${link.link_type})」を解除しますか？`)) {
+      return;
+    }
+    deletingLinkId = link.id;
     try {
-      const job = await apiFetch<ImplJob>('/api/runner/start', {
-        method: 'POST',
-        body: JSON.stringify({ spec_key: selectedItem.key, mode }),
-      });
-      if (job.status === 'queued' || job.status === 'running') {
-        onNotify(`実装ジョブを開始しました (${mode}): ${job.status}`, 'info');
+      await apiFetch(`/api/links/${link.id}`, { method: 'DELETE' });
+      onNotify(`リンク (${link.source_key} → ${link.target_key}) を解除しました`, 'success');
+      if (editMode) {
+        selectedLinks = selectedLinks.filter((l) => l.id !== link.id);
       } else {
-        onNotify(`実装ジョブ完了 (${mode}): ${job.status}`, 'success');
+        await selectItem(selectedItem.key, false, true);
       }
+      loadTree();
+    } catch (e) {
+      onNotify('リンク解除エラー: ' + (e as Error).message, 'error');
+    } finally {
+      deletingLinkId = null;
+    }
+  }
+
+  async function startRunner(mode: 'local' | 'github') {
+    if (!selectedItem || runnerRunning) return;
+    runnerRunning = true;
+    runnerStreamLines = [`[${mode}] 実装ジョブを開始しています...`];
+    const controller = new AbortController();
+    runnerAbort = controller;
+
+    try {
+      const res = await fetch('/api/runner/start/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ spec_key: selectedItem.key, mode }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+      }
+
+      let finishedJob: ImplJob | null = null;
+      let streamErr: string | null = null;
+
+      await readSSEStream(res, (ev) => {
+        if (ev.event === 'status' || ev.event === 'log') {
+          const msg = parseSSEJson<{ message?: string }>(ev.data);
+          if (msg?.message) {
+            runnerStreamLines = [...runnerStreamLines.slice(-7), msg.message];
+          }
+        } else if (ev.event === 'done') {
+          const job = parseSSEJson<ImplJob>(ev.data);
+          if (job) {
+            finishedJob = job;
+          }
+        } else if (ev.event === 'error') {
+          const errPayload = parseSSEJson<{ error?: string }>(ev.data);
+          streamErr = errPayload?.error || '実装ジョブエラー';
+        }
+      });
+
+      if (streamErr) {
+        throw new Error(streamErr);
+      }
+      const statusText = finishedJob ? (finishedJob as ImplJob).status : 'succeeded';
+      onNotify(`実装ジョブ完了 (${mode}): ${statusText}`, 'success');
       jobsExpanded = true;
       await loadJobs();
       void loadItems();
     } catch (e) {
-      onNotify('実装ジョブエラー: ' + (e as Error).message, 'error');
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        onNotify('実装ジョブを中断しました', 'info');
+      } else {
+        onNotify('実装ジョブエラー: ' + err.message, 'error');
+      }
+    } finally {
+      if (runnerAbort === controller) {
+        runnerAbort = null;
+      }
+      runnerRunning = false;
     }
   }
 
@@ -400,6 +549,25 @@
       await loadJobs();
     } catch (e) {
       onNotify('ジョブキャンセルエラー: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function loadImpact(key: string) {
+    impactLoading = true;
+    try {
+      impactData = await apiFetch<ItemImpactResponse>(`/api/items/${encodeURIComponent(key)}/impact`);
+    } catch (e) {
+      onNotify('影響範囲取得エラー: ' + (e as Error).message, 'error');
+    } finally {
+      impactLoading = false;
+    }
+  }
+
+  async function toggleImpact() {
+    if (!selectedItem) return;
+    showImpact = !showImpact;
+    if (showImpact) {
+      await loadImpact(selectedItem.key);
     }
   }
 
@@ -421,10 +589,22 @@
       {GLOSSARY.navSpecs.label}
       <HelpTooltip text={GLOSSARY.navSpecs.help} label="仕様一覧の説明" align="left" />
     </h2>
-    <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
-      <Icon name="plus" size={14} />
-      新規作成
-    </button>
+    <div class="specs-header-actions">
+      <button
+        type="button"
+        class="btn secondary"
+        onclick={() => (exportModalOpen = true)}
+        data-testid="specs-export-btn"
+        title="SQLite の仕様と specs/*.md の差分を確認して書き出し・PR 作成を行います"
+      >
+        <Icon name="git-branch" size={14} />
+        GitOps 同期
+      </button>
+      <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
+        <Icon name="plus" size={14} />
+        新規作成
+      </button>
+    </div>
   </div>
 
   <div class="card filter-bar">
@@ -437,27 +617,41 @@
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
-    <select bind:value={filterType} onchange={loadItems} aria-label="種別フィルタ">
-      <option value="">全種別</option>
-      <option value="story">story (ユーザーストーリー)</option>
-      <option value="req">req (要件)</option>
-      <option value="spec">spec (外部仕様)</option>
-      <option value="adr">adr (意思決定)</option>
-      <option value="task">task</option>
-    </select>
-    <select bind:value={filterStatus} onchange={loadItems} aria-label="ステータスフィルタ">
-      <option value="">全ステータス</option>
-      <option value="draft">draft</option>
-      <option value="approved">approved</option>
-      <option value="in_progress">in_progress</option>
-      <option value="done">done</option>
-    </select>
-    <select bind:value={filterComponent} onchange={loadItems} aria-label="機能領域フィルタ" data-testid="specs-feature-filter">
-      <option value="">すべての機能領域</option>
-      {#each FEATURE_CATALOG as fc (fc.id)}
-        <option value={fc.id}>{fc.label}</option>
-      {/each}
-    </select>
+    <DarkSelect
+      bind:value={filterType}
+      onchange={loadItems}
+      ariaLabel="種別フィルタ"
+      options={[
+        { value: '', label: '全種別' },
+        { value: 'story', label: 'story (ユーザーストーリー)' },
+        { value: 'req', label: 'req (要件)' },
+        { value: 'spec', label: 'spec (外部仕様)' },
+        { value: 'adr', label: 'adr (意思決定)' },
+        { value: 'task', label: 'task' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterStatus}
+      onchange={loadItems}
+      ariaLabel="ステータスフィルタ"
+      options={[
+        { value: '', label: '全ステータス' },
+        { value: 'draft', label: 'draft' },
+        { value: 'approved', label: 'approved' },
+        { value: 'in_progress', label: 'in_progress' },
+        { value: 'done', label: 'done' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={filterComponent}
+      onchange={loadItems}
+      ariaLabel="機能領域フィルタ"
+      testId="specs-feature-filter"
+      options={[
+        { value: '', label: 'すべての機能領域' },
+        ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+      ]}
+    />
     <button class="btn secondary" onclick={loadItems}>
       <Icon name="search" size={14} />
       検索
@@ -715,6 +909,26 @@
             <button
               type="button"
               class="btn secondary small"
+              onclick={toggleImpact}
+              data-testid="toggle-impact-btn"
+              aria-expanded={showImpact}
+            >
+              <Icon name="network" size={13} />
+              影響範囲
+            </button>
+            <button
+              type="button"
+              class="btn secondary small"
+              onclick={toggleRevisions}
+              data-testid="toggle-revisions-btn"
+              aria-expanded={showRevisions}
+            >
+              <Icon name="clock" size={13} />
+              履歴
+            </button>
+            <button
+              type="button"
+              class="btn secondary small"
               onclick={toggleEditMode}
             >
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
@@ -745,7 +959,29 @@
           />
         </div>
 
-        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} />
+        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} onDeleteLink={deleteLink} {deletingLinkId} />
+
+        {#if showRevisions}
+          <RevisionHistoryPanel
+            itemKey={selectedItem.key}
+            {revisions}
+            loading={revisionsLoading}
+            rollingBack={rollingBackRevision}
+            hasUnsavedChanges={isDirty}
+            onClose={() => (showRevisions = false)}
+            onRollback={rollbackRevision}
+          />
+        {/if}
+
+        {#if showImpact}
+          <ImpactAnalysisPanel
+            impact={impactData}
+            loading={impactLoading}
+            onClose={() => (showImpact = false)}
+            onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
+            onSelectKey={selectItem}
+          />
+        {/if}
 
         {#if editMode}
           <div class="grid-3">
@@ -776,13 +1012,21 @@
             {/if}
           </div>
           <div class="row-actions">
+            <input
+              type="text"
+              bind:value={editChangeNote}
+              placeholder="変更メモ（例: EARS条件を追記）"
+              aria-label="変更メモ"
+              style="flex:1; min-width:200px;"
+              data-testid="edit-change-note-input"
+            />
             <button class="btn" onclick={saveEdit}>
               <Icon name="check-circle" size={14} />
               変更を保存（リビジョン記録）
             </button>
           </div>
         {:else if selectedItem.item_type === 'spec' && selectedEARS}
-          <EarsCardList lint={selectedEARS} />
+          <EarsCardList lint={selectedEARS} acCoverage={selectedACCoverage ?? selectedSpecAssurance?.ac_coverage} />
           <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
         {:else}
           <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
@@ -801,7 +1045,7 @@
                 type="button"
                 class="btn"
                 data-testid="runner-start-local-btn"
-                disabled={!canManage}
+                disabled={!canManage || runnerRunning}
                 onclick={() => startRunner('local')}
                 title={canManage
                   ? 'このPC上のAIエージェントで実装ブランチ作成・コード生成・テスト実行まで行います'
@@ -814,7 +1058,7 @@
                 type="button"
                 class="btn secondary"
                 data-testid="runner-start-github-btn"
-                disabled={!canManage}
+                disabled={!canManage || runnerRunning}
                 onclick={() => startRunner('github')}
                 title={canManage
                   ? 'GitHub に Issue を起票し、Copilot Coding Agent 等へ実装を割り当てます'
@@ -846,6 +1090,17 @@
                 </button>
               {/if}
             </div>
+            {#if runnerRunning && runnerStreamLines.length > 0}
+              <div class="runner-stream-box" data-testid="runner-stream-box">
+                <div class="runner-stream-head">
+                  <Icon name="loader" size={12} class="spin" />
+                  <span>実装ジョブ実行ログ（リアルタイム）</span>
+                </div>
+                {#each runnerStreamLines as line, idx (idx)}
+                  <div class="runner-stream-line">{line}</div>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/if}
 
@@ -956,7 +1211,22 @@
   </div>
 </div>
 
+<SpecsExportModal
+  open={exportModalOpen}
+  onClose={() => (exportModalOpen = false)}
+  {onNotify}
+  onSynced={() => {
+    loadItems();
+    loadTree();
+  }}
+/>
+
 <style>
+  .specs-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
   .specs-shell {
     display: flex;
     flex-direction: column;
@@ -1338,5 +1608,34 @@
     white-space: pre-wrap;
     word-break: break-word;
     margin: 0;
+  }
+
+  .runner-stream-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .runner-stream-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+  .runner-stream-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

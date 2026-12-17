@@ -5,7 +5,14 @@
  * Body prose uses 「仕様」; SPEC-xxx format is reserved strictly for item identifiers.
  */
 
-export type NavTabId = 'discovery' | 'assurance' | 'specs' | 'matrix' | 'tasks' | 'intake' | 'stats';
+export type NavTabId =
+  | 'discovery'
+  | 'assurance'
+  | 'specs'
+  | 'matrix'
+  | 'tasks'
+  | 'intake'
+  | 'stats';
 
 export interface GlossaryEntry {
   /** Canonical Japanese UI label. */

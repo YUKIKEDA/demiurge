@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"demiurge/internal/ai"
 	"demiurge/internal/db"
+	"demiurge/internal/verify"
 )
 
 // @relation(SPEC-016)
@@ -296,5 +299,332 @@ func TestTwoTierAISessionAndFallbackIsolation(t *testing.T) {
 	_ = json.Unmarshal(recDevAfter.Body.Bytes(), &afterStatus)
 	if afterStatus.Connected || afterStatus.EffectiveScope != "mock" {
 		t.Fatalf("expected session disconnected, got %+v", afterStatus)
+	}
+}
+
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+func TestAssuranceTrendsAPI(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	_, err = st.CreateItem(ctx, db.Item{
+		Key:      "SPEC-001",
+		ItemType: "spec",
+		Title:    "トレンドAPIテスト仕様",
+		BodyMD:   "曖昧な仕様テキスト",
+		Status:   "approved",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = st.RecordAssuranceSnapshot(ctx, db.AssuranceSnapshot{
+		CommitSHA:      "1111111",
+		Source:         "live_verify",
+		AssuranceScore: 60.0,
+		TotalSpecs:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = st.RecordAssuranceSnapshot(ctx, db.AssuranceSnapshot{
+		CommitSHA:      "2222222",
+		Source:         "live_verify",
+		AssuranceScore: 75.0,
+		TotalSpecs:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eng := verify.NewAssuranceEngine(st, t.TempDir(), t.TempDir())
+	_ = eng.ScanStatic()
+
+	srv := &Server{Store: st, Assurance: eng}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/assurance/trends?limit=10", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var trends verify.AssuranceTrends
+	if err := json.Unmarshal(rec.Body.Bytes(), &trends); err != nil {
+		t.Fatalf("unmarshal trends: %v", err)
+	}
+	if len(trends.Snapshots) != 2 || trends.Delta != 15.0 {
+		t.Fatalf("unexpected trends payload: snaps=%d delta=%.1f", len(trends.Snapshots), trends.Delta)
+	}
+	if trends.Healthy || len(trends.NextBestActions) == 0 {
+		t.Fatalf("expected non-healthy with next best actions, got healthy=%v actions=%d", trends.Healthy, len(trends.NextBestActions))
+	}
+}
+
+// @relation(SPEC-002)
+func TestDeleteLinkAPI(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	reqItem, err := store.CreateItem(ctx, db.Item{ItemType: "req", Title: "上位要件", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create req: %v", err)
+	}
+	specItem, err := store.CreateItem(ctx, db.Item{ItemType: "spec", Title: "外部仕様", Status: "approved", CreatedBy: "tester"})
+	if err != nil {
+		t.Fatalf("create spec: %v", err)
+	}
+
+	srv := &Server{
+		Store: store,
+		AI:    ai.NewDefaultClient(),
+		Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Create link via POST /api/links
+	createBody := `{"source_key":"` + specItem.Key + `","target_key":"` + reqItem.Key + `","link_type":"derives_from"}`
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/links", strings.NewReader(createBody))
+	recCreate := httptest.NewRecorder()
+	mux.ServeHTTP(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("POST /api/links status=%d body=%s", recCreate.Code, recCreate.Body.String())
+	}
+
+	links, err := store.ListLinksForItem(ctx, specItem.ID)
+	if err != nil || len(links) != 1 {
+		t.Fatalf("expected 1 link, got %d (err=%v)", len(links), err)
+	}
+	linkID := links[0].ID
+
+	// 2. Invalid ID -> 400
+	for _, bad := range []string{"abc", "0", "-5"} {
+		reqBad := httptest.NewRequest(http.MethodDelete, "/api/links/"+bad, nil)
+		recBad := httptest.NewRecorder()
+		mux.ServeHTTP(recBad, reqBad)
+		if recBad.Code != http.StatusBadRequest {
+			t.Fatalf("DELETE /api/links/%s expected 400, got %d", bad, recBad.Code)
+		}
+	}
+
+	// 3. Non-existent ID -> 404
+	reqMiss := httptest.NewRequest(http.MethodDelete, "/api/links/999999", nil)
+	recMiss := httptest.NewRecorder()
+	mux.ServeHTTP(recMiss, reqMiss)
+	if recMiss.Code != http.StatusNotFound {
+		t.Fatalf("DELETE /api/links/999999 expected 404, got %d", recMiss.Code)
+	}
+
+	// 4. Valid ID -> 200 OK
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/links/"+strconv.FormatInt(linkID, 10), nil)
+	recDel := httptest.NewRecorder()
+	mux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/links/%d expected 200, got %d body=%s", linkID, recDel.Code, recDel.Body.String())
+	}
+
+	// 5. Deleting again -> 404 Not Found
+	reqDel2 := httptest.NewRequest(http.MethodDelete, "/api/links/"+strconv.FormatInt(linkID, 10), nil)
+	recDel2 := httptest.NewRecorder()
+	mux.ServeHTTP(recDel2, reqDel2)
+	if recDel2.Code != http.StatusNotFound {
+		t.Fatalf("second DELETE /api/links/%d expected 404, got %d", linkID, recDel2.Code)
+	}
+
+	linksAfter, err := store.ListLinksForItem(ctx, specItem.ID)
+	if err != nil || len(linksAfter) != 0 {
+		t.Fatalf("expected 0 links after DELETE, got %d (err=%v)", len(linksAfter), err)
+	}
+}
+
+func TestItemRevisionsAndRollbackAPI(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "revisions_api.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	srv := &Server{
+		Store: store,
+		AI:    ai.NewDefaultClient(),
+		Admin: NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	ctx := context.Background()
+	created, err := store.CreateItem(ctx, db.Item{
+		ItemType:  "spec",
+		Title:     "仕様 v1",
+		BodyMD:    "line-1\nline-2",
+		Status:    "draft",
+		Component: "specs",
+		CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	if _, updateErr := store.UpdateItem(ctx, created.Key, "仕様 v2", "line-1\nline-2-edited\nline-3", "approved", "", 0, "bob", "条件追加"); updateErr != nil {
+		t.Fatalf("update item: %v", updateErr)
+	}
+
+	// GET /api/items/{key}/revisions returns newest-first
+	listReq := httptest.NewRequest(http.MethodGet, "/api/items/"+created.Key+"/revisions", nil)
+	listRec := httptest.NewRecorder()
+	mux.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET revisions status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var revs []db.ItemRevision
+	if decErr := json.Unmarshal(listRec.Body.Bytes(), &revs); decErr != nil {
+		t.Fatalf("decode revisions: %v", decErr)
+	}
+	if len(revs) != 2 || revs[0].Version != 2 || revs[1].Version != 1 {
+		t.Fatalf("expected descending [2, 1], got %+v", revs)
+	}
+
+	// 404 for unknown item key
+	notFoundReq := httptest.NewRequest(http.MethodGet, "/api/items/SPEC-999/revisions", nil)
+	notFoundRec := httptest.NewRecorder()
+	mux.ServeHTTP(notFoundRec, notFoundReq)
+	if notFoundRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown key, got %d", notFoundRec.Code)
+	}
+
+	// 400 for invalid version
+	badVerReq := httptest.NewRequest(http.MethodPost, "/api/items/"+created.Key+"/revisions/abc/rollback", nil)
+	badVerRec := httptest.NewRecorder()
+	mux.ServeHTTP(badVerRec, badVerReq)
+	if badVerRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid version, got %d", badVerRec.Code)
+	}
+
+	// POST /api/items/{key}/revisions/1/rollback restores v1 as v3
+	rbReq := httptest.NewRequest(http.MethodPost, "/api/items/"+created.Key+"/revisions/1/rollback", bytes.NewBufferString(`{"change_note":"初版へ戻す"}`))
+	rbReq.Header.Set("X-Demi-User", "carol")
+	rbRec := httptest.NewRecorder()
+	mux.ServeHTTP(rbRec, rbReq)
+	if rbRec.Code != http.StatusOK {
+		t.Fatalf("POST rollback status=%d body=%s", rbRec.Code, rbRec.Body.String())
+	}
+	var rbResp struct {
+		Item                db.Item `json:"item"`
+		RestoredFromVersion int     `json:"restored_from_version"`
+		NewVersion          int     `json:"new_version"`
+	}
+	if decErr := json.Unmarshal(rbRec.Body.Bytes(), &rbResp); decErr != nil {
+		t.Fatalf("decode rollback resp: %v", decErr)
+	}
+	if rbResp.RestoredFromVersion != 1 || rbResp.NewVersion != 3 {
+		t.Fatalf("unexpected rollback versions: %+v", rbResp)
+	}
+	if rbResp.Item.Title != "仕様 v1" || rbResp.Item.BodyMD != "line-1\nline-2" {
+		t.Fatalf("unexpected restored item: %+v", rbResp.Item)
+	}
+
+	// Verify new v3 revision is recorded in history
+	listReq2 := httptest.NewRequest(http.MethodGet, "/api/items/"+created.Key+"/revisions", nil)
+	listRec2 := httptest.NewRecorder()
+	mux.ServeHTTP(listRec2, listReq2)
+	var revs2 []db.ItemRevision
+	if decErr := json.Unmarshal(listRec2.Body.Bytes(), &revs2); decErr != nil {
+		t.Fatalf("decode revisions after rollback: %v", decErr)
+	}
+	if len(revs2) != 3 || revs2[0].Version != 3 || revs2[0].ChangeNote != "初版へ戻す" || revs2[0].ChangedBy != "carol" {
+		t.Fatalf("unexpected revisions after rollback: %+v", revs2)
+	}
+}
+
+// @relation(SPEC-003)
+// @relation(SPEC-004)
+// @relation(SPEC-010)
+func TestReverseOnboardingAPI(t *testing.T) {
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	sampleRepo := t.TempDir()
+	if err = os.WriteFile(filepath.Join(sampleRepo, "README.md"), []byte("# Demo\nSample service"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(sampleRepo, "service.go"), []byte("package demo\nfunc ComputeTotal(v int) int { return v }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(sampleRepo, "service_test.go"), []byte(`package demo
+import "testing"
+func TestComputeTotal(t *testing.T) {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{
+		Store:    st,
+		RepoRoot: sampleRepo,
+		AI:       ai.NewDefaultClient(),
+		Admin:    NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Analyze (read-only)
+	anRec := httptest.NewRecorder()
+	anReq := httptest.NewRequest(http.MethodPost, "/api/onboard/analyze", bytes.NewBufferString(`{"use_ai":false}`))
+	mux.ServeHTTP(anRec, anReq)
+	if anRec.Code != http.StatusOK {
+		t.Fatalf("analyze expected 200, got %d: %s", anRec.Code, anRec.Body.String())
+	}
+	var rep verify.OnboardReport
+	if err = json.Unmarshal(anRec.Body.Bytes(), &rep); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if len(rep.Stories) == 0 || len(rep.Requirements) == 0 || len(rep.Specs) == 0 || !rep.Summary.AllEARSValid {
+		t.Fatalf("unexpected onboard report summary: %+v", rep.Summary)
+	}
+
+	// 2. Save drafts requires admin auth
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/api/onboard/save-drafts", bytes.NewReader(anRec.Body.Bytes())))
+	if unauthRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without admin token, got %d", unauthRec.Code)
+	}
+
+	// 3. Save drafts with admin token persists strictly draft items
+	saveRec := httptest.NewRecorder()
+	saveReq := httptest.NewRequest(http.MethodPost, "/api/onboard/save-drafts", bytes.NewReader(anRec.Body.Bytes()))
+	saveReq.Header.Set("X-Demi-Admin-Token", "test-admin-token")
+	mux.ServeHTTP(saveRec, saveReq)
+	if saveRec.Code != http.StatusCreated {
+		t.Fatalf("save-drafts expected 201, got %d: %s", saveRec.Code, saveRec.Body.String())
+	}
+	items, err := st.ListItems(context.Background(), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) < 3 {
+		t.Fatalf("expected >=3 saved draft items, got %d", len(items))
+	}
+	for _, it := range items {
+		if it.Status != "draft" {
+			t.Fatalf("saved item %s must be draft, got %q", it.Key, it.Status)
+		}
+	}
+
+	// 4. Reject repo_root escaping configured server RepoRoot
+	escRec := httptest.NewRecorder()
+	escReq := httptest.NewRequest(http.MethodPost, "/api/onboard/analyze", bytes.NewBufferString(`{"repo_root":"..","use_ai":false}`))
+	mux.ServeHTTP(escRec, escReq)
+	if escRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for escaping repo_root, got %d: %s", escRec.Code, escRec.Body.String())
 	}
 }

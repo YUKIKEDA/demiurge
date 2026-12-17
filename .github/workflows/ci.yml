@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -68,11 +70,16 @@ jobs:
       - name: Go vet
         run: go vet ./...
 
-      - name: Go test
-        run: go test -v ./...
+      - name: Go test (with race detector)
+        run: go test -race -count=1 -v ./...
 
       - name: Demiurge self-check (Dogfooding specs/ @relation verification)
         run: go run ./cmd/demi -db /tmp/ci-selfcheck.db -bootstrap specs -self-check -repo-root .
+
+      - name: Demiurge CI report (Dogfooding GitHub Step Summary)
+        run: |
+          BASE_REF="origin/${GITHUB_BASE_REF:-main}"
+          go run ./cmd/demi -db /tmp/ci-selfcheck.db -ci-report -base "$BASE_REF" -format markdown -repo-root . >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Linux binary
         run: CGO_ENABLED=0 go build -trimpath -o demi ./cmd/demi
@@ -144,3 +151,14 @@ jobs:
           done
           cd frontend
           DEMI_BASE_URL=http://127.0.0.1:18080 npm run test:e2e
+
+      - name: Upload Playwright report and test results on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: warn
+          retention-days: 7

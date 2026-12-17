@@ -6,11 +6,13 @@
     type DiscoverySyncDiffReport,
     type Item,
   } from '../lib/api';
+  import { focusTrap } from '../lib/focusTrap';
   import { renderMarkdown } from '../lib/markdown';
+  import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
 
   interface Props {
-    onNotify: (msg: string) => void;
+    onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
     canManage?: boolean;
     onRequestAdminLogin?: () => void;
@@ -66,7 +68,7 @@
         selectedKey = '';
       }
     } catch (e) {
-      onNotify('市場・顧客分析データの取得に失敗しました: ' + (e as Error).message);
+      onNotify('市場・顧客分析データの取得に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       loading = false;
     }
@@ -120,7 +122,7 @@
 
   async function saveInsight() {
     if (!formTitle.trim() || !formPersona.trim() || !formEvidence.trim()) {
-      onNotify('タイトル・対象ペルソナ・根拠出典はすべて必須です');
+      onNotify('タイトル・対象ペルソナ・根拠出典はすべて必須です', 'info');
       return;
     }
     saving = true;
@@ -142,19 +144,19 @@
           body: JSON.stringify(payload),
         });
         selectedKey = updated.key;
-        onNotify(`${updated.key} を更新しました`);
+        onNotify(`${updated.key} を更新しました`, 'success');
       } else {
         const created = await apiFetch<DiscoveryInsight>('/api/discovery/insights', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
         selectedKey = created.key;
-        onNotify(`${created.key} を登録しました`);
+        onNotify(`${created.key} を登録しました`, 'success');
       }
       showEditorModal = false;
       await loadDiscovery();
     } catch (e) {
-      onNotify('保存に失敗しました: ' + (e as Error).message);
+      onNotify('保存に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       saving = false;
     }
@@ -172,11 +174,11 @@
         method: 'POST',
         body: JSON.stringify({ story_key: linkStoryKey }),
       });
-      onNotify(`${selectedInsight.key} に ${linkStoryKey} を紐づけました`);
+      onNotify(`${selectedInsight.key} に ${linkStoryKey} を紐づけました`, 'success');
       linkStoryKey = '';
       await loadDiscovery();
     } catch (e) {
-      onNotify('STORY 紐づけに失敗しました: ' + (e as Error).message);
+      onNotify('STORY 紐づけに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       linking = false;
     }
@@ -192,10 +194,10 @@
       await apiFetch(`/api/discovery/insights/${selectedInsight.key}/link-story/${storyKey}`, {
         method: 'DELETE',
       });
-      onNotify(`${storyKey} の紐づけを解除しました`);
+      onNotify(`${storyKey} の紐づけを解除しました`, 'success');
       await loadDiscovery();
     } catch (e) {
-      onNotify('紐づけ解除に失敗しました: ' + (e as Error).message);
+      onNotify('紐づけ解除に失敗しました: ' + (e as Error).message, 'error');
     }
   }
 
@@ -214,10 +216,10 @@
           body: JSON.stringify({}),
         },
       );
-      onNotify(`${selectedInsight.key} から ${res.story.key} を起票し紐づけました`);
+      onNotify(`${selectedInsight.key} から ${res.story.key} を起票し紐づけました`, 'success');
       await loadDiscovery();
     } catch (e) {
-      onNotify('STORY 起票に失敗しました: ' + (e as Error).message);
+      onNotify('STORY 起票に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       creatingStory = false;
     }
@@ -229,7 +231,7 @@
     try {
       syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
     } catch (e) {
-      onNotify('GitOps 差分確認に失敗しました: ' + (e as Error).message);
+      onNotify('GitOps 差分確認に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       syncing = false;
     }
@@ -243,10 +245,10 @@
     syncing = true;
     try {
       const res = await apiFetch<{ exported: number }>('/api/discovery/sync/export', { method: 'POST' });
-      onNotify(`specs/discovery へ ${res.exported} 件エクスポートしました`);
+      onNotify(`specs/discovery へ ${res.exported} 件エクスポートしました`, 'success');
       syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
     } catch (e) {
-      onNotify('エクスポートに失敗しました: ' + (e as Error).message);
+      onNotify('エクスポートに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       syncing = false;
     }
@@ -260,11 +262,11 @@
     syncing = true;
     try {
       const res = await apiFetch<{ imported: number }>('/api/discovery/sync/import', { method: 'POST' });
-      onNotify(`specs/discovery から取り込みを完了しました（新規 ${res.imported} 件）`);
+      onNotify(`specs/discovery から取り込みを完了しました（新規 ${res.imported} 件）`, 'success');
       await loadDiscovery();
       syncDiff = await apiFetch<DiscoverySyncDiffReport>('/api/discovery/sync/diff');
     } catch (e) {
-      onNotify('インポートに失敗しました: ' + (e as Error).message);
+      onNotify('インポートに失敗しました: ' + (e as Error).message, 'error');
     } finally {
       syncing = false;
     }
@@ -547,7 +549,7 @@
 
 {#if showEditorModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (showEditorModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label="インサイト登録・編集">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="インサイト登録・編集" use:focusTrap={{ onEscape: () => (showEditorModal = false) }}>
     <div class="modal-head">
       <h3>{editingKey ? `${editingKey} を編集` : '新規インサイト登録'}</h3>
       <button type="button" class="btn ghost small" onclick={() => (showEditorModal = false)}>
@@ -630,7 +632,7 @@
 
 {#if showSyncModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (showSyncModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitOps 同期・差分確認">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitOps 同期・差分確認" use:focusTrap={{ onEscape: () => (showSyncModal = false) }}>
     <div class="modal-head">
       <h3>specs/discovery GitOps 同期・差分確認</h3>
       <button type="button" class="btn ghost small" onclick={() => (showSyncModal = false)}>

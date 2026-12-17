@@ -1174,4 +1174,146 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('15. アイテム間トレースリンクの削除 (DELETE /api/links/{id}) と SpecsRunnerTab UI 解除操作', async ({ page, request }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    // 1. テスト用の仮リンク (SPEC-001 -> relates_to -> SPEC-002) を作成
+    const createRes = await request.post('/api/links', {
+      data: { source_key: 'SPEC-001', target_key: 'SPEC-002', link_type: 'relates_to' },
+    });
+    expect(createRes.status()).toBe(201);
+
+    // 2. SpecsRunnerTab で SPEC-001 を開き、作成したリンクが表示されること
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    const linksList = page.getByTestId('item-links-list');
+    await expect(linksList).toBeVisible();
+    const targetRow = linksList.locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' });
+    await expect(targetRow).toHaveCount(1);
+
+    // 3. 解除ボタンをクリックして confirm を承認すると即座に削除されスナックバーが表示されること
+    page.once('dialog', async (dialog) => {
+      expect(dialog.message()).toContain('SPEC-001 → SPEC-002');
+      await dialog.accept();
+    });
+    await targetRow.getByRole('button', { name: '解除' }).click();
+    await expect(targetRow).toHaveCount(0);
+    await expect(page.getByTestId('app-snackbar')).toContainText('リンク (SPEC-001 → SPEC-002) を解除しました');
+    await expect(page.getByTestId('app-snackbar')).toHaveAttribute('data-toast-tone', 'success');
+
+    // 4. リロードしても削除が永続化されていること
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('item-links-list')).toBeVisible();
+    await expect(
+      page.getByTestId('item-links-list').locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' }),
+    ).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('16. Ctrl+K グローバル検索・コマンドパレットと Ctrl+Shift+L AI チャットショートカット分離', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/API: ok/)).toBeVisible();
+
+    // 1. Ctrl+K でコマンドパレットが開き、日本語キーワードで FTS5 検索 → Enter で該当仕様へ遷移できること
+    await page.keyboard.press('Control+k');
+    const palette = page.getByTestId('command-palette');
+    await expect(palette).toBeVisible();
+    const input = page.getByTestId('command-palette-input');
+    await expect(input).toBeFocused();
+
+    await input.fill('記号込み検索');
+    const specOpt = palette.getByTestId('cp-option-item-SPEC-001');
+    await expect(specOpt).toBeVisible();
+    await page.keyboard.press('Enter');
+
+    await expect(palette).toHaveCount(0);
+    await expect(page.locator('.detail-title')).toContainText('SPEC-001');
+
+    // 2. キーボード操作 (ArrowDown / ArrowUp / Tab / Escape) で1項目ずつ選択し閉じられること
+    await page.keyboard.press('Control+k');
+    await expect(palette).toBeVisible();
+    const firstOpt = palette.locator('[role="option"]').nth(0);
+    const secondOpt = palette.locator('[role="option"]').nth(1);
+    await expect(firstOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(secondOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowUp');
+    await expect(secondOpt).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    // 3. Ctrl+Shift+L で AI チャットパネルを開閉できること
+    await expect(page.locator('aside.ai-dock')).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+L');
+    await expect(page.locator('aside.ai-dock')).toBeVisible();
+    await page.keyboard.press('Control+Shift+L');
+    await expect(page.locator('aside.ai-dock')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('17. モーダルのフォーカストラップ・フォーカス復帰とダークテーマ選択UI (DarkSelect / color-scheme)', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    // 1. サイドバーから設定モーダルを開き、Tab / Shift+Tab がモーダル内に閉じ込められ、Escape で元ボタンへフォーカス復帰すること
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/API: ok/)).toBeVisible();
+
+    const triggerBtn = page.locator('.sidebar-footer button.gh-setup-btn').first();
+    await triggerBtn.focus();
+    await triggerBtn.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+
+    // 初期フォーカスがモーダル内に移動していること
+    await expect
+      .poll(async () => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))))
+      .toBe(true);
+
+    // Shift+Tab / Tab を複数回押してもフォーカスがダイアログ外へ抜けないこと
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+
+    // Escape でモーダルを閉じると元のトリガーボタンへフォーカスが戻ること
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(triggerBtn).toBeFocused();
+
+    // 2. SpecsRunnerTab でカスタム DarkSelect (role="combobox" + role="listbox") がキーボード操作で選択できること
+    await page.goto('/?tab=specs', { waitUntil: 'domcontentloaded' });
+    const featureCombo = page.getByTestId('specs-feature-filter');
+    await expect(featureCombo).toBeVisible();
+    await expect(featureCombo).toHaveAttribute('role', 'combobox');
+    await featureCombo.focus();
+    await page.keyboard.press('Enter');
+    const listbox = page.getByRole('listbox', { name: '機能領域フィルタ' });
+    await expect(listbox).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(listbox).toHaveCount(0);
+
+    // 3. :root の color-scheme が dark であること
+    const colorScheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+    expect(colorScheme).toContain('dark');
+
+    expect(errors).toEqual([]);
+  });
 });
