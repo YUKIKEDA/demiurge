@@ -42,6 +42,10 @@ func main() {
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
+	ciReport := flag.Bool("ci-report", false, "Generate CI/PR assurance report (markdown, json, or sarif) and exit")
+	baseRef := flag.String("base", "origin/main", "Base git ref for -ci-report diff calculation")
+	formatFlag := flag.String("format", "markdown", "Output format for -ci-report: markdown, json, or sarif")
+	outFlag := flag.String("out", "", "Optional output file path for -ci-report (defaults to stdout)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
 	mcpMode := flag.Bool("mcp", false, "Start built-in read-only MCP server over stdio for AI coding agents")
 	flag.Parse()
@@ -74,15 +78,15 @@ func main() {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
-	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.RepoRoot)
+	if *bootstrapPath != "" || *exportDir != "" || *selfCheck || *ciReport {
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *ciReport, cfg.SpecsDir, cfg.RepoRoot, *baseRef, *formatFlag, *outFlag)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
 		if code != 0 {
 			os.Exit(code)
 		}
-		if *exportDir != "" || *selfCheck {
+		if *exportDir != "" || *selfCheck || *ciReport {
 			return
 		}
 	}
@@ -355,7 +359,7 @@ func buildAIClient(cfg config.Config) ai.Client {
 	}
 }
 
-func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoot string) (int, error) {
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport bool, specsDir, repoRoot, baseRef, format, outPath string) (int, error) {
 	st, err := db.Open(dbPath)
 	if err != nil {
 		return 1, fmt.Errorf("failed to open db: %w", err)
@@ -376,7 +380,7 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 			return 1, fmt.Errorf("export failed: %w", err)
 		}
 		fmt.Printf("[export] wrote %d markdown specs to %s\n", n, exportDir)
-		if !selfCheck {
+		if !selfCheck && !ciReport {
 			return 0, nil
 		}
 	}
@@ -405,6 +409,45 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 			return 1, nil
 		}
 		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
+	}
+	if ciReport {
+		rep, repErr := verify.BuildCIReport(ctx, st, verify.CIReportOptions{
+			RepoRoot: repoRoot,
+			SpecsDir: specsDir,
+			BaseRef:  baseRef,
+		})
+		if repErr != nil {
+			return 1, fmt.Errorf("ci-report failed: %w", repErr)
+		}
+		var outBytes []byte
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "", "markdown", "md":
+			outBytes = []byte(verify.FormatCIReportMarkdown(rep))
+		case "json":
+			var fmtErr error
+			outBytes, fmtErr = verify.FormatCIReportJSON(rep)
+			if fmtErr != nil {
+				return 1, fmtErr
+			}
+		case "sarif":
+			var fmtErr error
+			outBytes, fmtErr = verify.FormatCIReportSARIF(rep)
+			if fmtErr != nil {
+				return 1, fmtErr
+			}
+		default:
+			return 1, fmt.Errorf("unsupported -format %q (use markdown, json, or sarif)", format)
+		}
+		if strings.TrimSpace(outPath) != "" {
+			if wErr := os.WriteFile(outPath, outBytes, 0o600); wErr != nil {
+				return 1, fmt.Errorf("write ci-report to %s: %w", outPath, wErr)
+			}
+		} else {
+			_, _ = os.Stdout.Write(outBytes)
+		}
+		if !rep.Passed {
+			return 1, nil
+		}
 	}
 	return 0, nil
 }
