@@ -60,7 +60,7 @@
             <div class="ev-item" data-testid="evidence-impl-row">
               <div class="ev-item-top">
                 <div class="ev-meta">
-                  <code class="ev-symbol">{ev.symbol}</code>
+                  <div class="ev-test-row"><code class="ev-symbol">{ev.symbol}</code>{#if ev.ac_id}<span class="badge neutral" data-testid="evidence-ac-tag">#{ev.ac_id}</span>{/if}</div>
                   <span class="ev-loc">{ev.file}:{ev.line}</span>
                 </div>
                 {#if ev.snippet}
@@ -129,6 +129,7 @@
                       <Icon name="clock" size={14} class="ico-muted" />
                     {/if}
                     <code class="ev-symbol">{ev.symbol}</code>
+                    {#if ev.ac_id}<span class="badge neutral" data-testid="evidence-ac-tag">#{ev.ac_id}</span>{/if}
                     {#if ev.status === 'pass'}
                       <span class="dur-tag ico-ok">{formatDurationMS(ev.duration_ms)}</span>
                     {:else if ev.status === 'fail'}

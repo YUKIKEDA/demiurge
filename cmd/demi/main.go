@@ -22,6 +22,7 @@ import (
 	"demiurge/internal/db"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
+	"demiurge/internal/mcp"
 	"demiurge/internal/runner"
 	"demiurge/internal/verify"
 )
@@ -41,7 +42,12 @@ func main() {
 	exportDir := flag.String("export", "", "Export SQLite items back to specs/{req,spec,adr}/*.md and exit")
 	selfCheck := flag.Bool("self-check", false, "Run structural @relation and strict EARS self-verification against local repo and exit")
 	repoRoot := flag.String("repo-root", "", "Repository root directory for self-check and live evidence scanning (default .)")
+	ciReport := flag.Bool("ci-report", false, "Generate CI/PR assurance report (markdown, json, or sarif) and exit")
+	baseRef := flag.String("base", "origin/main", "Base git ref for -ci-report diff calculation")
+	formatFlag := flag.String("format", "markdown", "Output format for -ci-report: markdown, json, or sarif")
+	outFlag := flag.String("out", "", "Optional output file path for -ci-report (defaults to stdout)")
 	githubMock := flag.Bool("github-mock", false, "Start in stateful in-memory GitHub mock mode for offline verification")
+	mcpMode := flag.Bool("mcp", false, "Start built-in read-only MCP server over stdio for AI coding agents")
 	flag.Parse()
 
 	if *svcCmd != "" {
@@ -72,17 +78,28 @@ func main() {
 		cfg.PollIntervalSec = *pollFlag
 	}
 
-	if *bootstrapPath != "" || *exportDir != "" || *selfCheck {
-		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, cfg.RepoRoot)
+	if *bootstrapPath != "" || *exportDir != "" || *selfCheck || *ciReport {
+		code, err := runCLIMode(cfg.DBPath, *bootstrapPath, *exportDir, *selfCheck, *ciReport, cfg.SpecsDir, cfg.RepoRoot, *baseRef, *formatFlag, *outFlag)
 		if err != nil {
 			log.Fatalf("%v", err)
 		}
 		if code != 0 {
 			os.Exit(code)
 		}
-		if *exportDir != "" || *selfCheck {
+		if *exportDir != "" || *selfCheck || *ciReport {
 			return
 		}
+	}
+
+	if *mcpMode {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		mcpErr := runMCPMode(ctx, cfg)
+		cancel()
+		if mcpErr != nil {
+			log.SetOutput(os.Stderr)
+			log.Fatalf("mcp server error: %v", mcpErr)
+		}
+		return
 	}
 
 	enableGHMock := *githubMock || strings.EqualFold(strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")), "true") || strings.TrimSpace(os.Getenv("DEMI_GITHUB_MOCK")) == "1"
@@ -128,6 +145,20 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	// Product Charter + 厳格EARS + ローカルコード証跡の初回静的検証を実行
 	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	if len(cfg.Verify.Runners) > 0 {
+		runners := make([]verify.TestRunnerSpec, 0, len(cfg.Verify.Runners))
+		for _, rc := range cfg.Verify.Runners {
+			runners = append(runners, verify.TestRunnerSpec{
+				Name:       rc.Name,
+				Kind:       rc.Kind,
+				Dir:        rc.Dir,
+				Command:    rc.Command,
+				ReportFile: rc.ReportFile,
+				TimeoutSec: rc.TimeoutSec,
+			})
+		}
+		assurance.SetTestRunners(runners)
+	}
 	if scanErr := assurance.ScanStatic(); scanErr != nil {
 		log.Printf("[assurance] initial static scan warning: %v", scanErr)
 	} else {
@@ -169,6 +200,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	go poller.Start(ctx)
 
 	implRunner := runner.NewHybridRunner(store, ghClient)
+	defer implRunner.Wait()
 	implRunner.LocalAgentCmd = cfg.Runner.AgentCmd
 	implRunner.LocalTestCmd = cfg.Runner.TestCmd
 	if cfg.Runner.CopilotAssignee != "" {
@@ -193,6 +225,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 
 	srvApp := &Server{
 		Store:       store,
+		BaseCtx:     ctx,
 		AI:          aiClient,
 		aiMgr:       aiMgr,
 		aiMgrSeed:   aiClient,
@@ -326,7 +359,7 @@ func buildAIClient(cfg config.Config) ai.Client {
 	}
 }
 
-func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoot string) (int, error) {
+func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck, ciReport bool, specsDir, repoRoot, baseRef, format, outPath string) (int, error) {
 	st, err := db.Open(dbPath)
 	if err != nil {
 		return 1, fmt.Errorf("failed to open db: %w", err)
@@ -347,7 +380,7 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 			return 1, fmt.Errorf("export failed: %w", err)
 		}
 		fmt.Printf("[export] wrote %d markdown specs to %s\n", n, exportDir)
-		if !selfCheck {
+		if !selfCheck && !ciReport {
 			return 0, nil
 		}
 	}
@@ -366,6 +399,9 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		if len(rep.OrphanKeys) > 0 {
 			fmt.Printf("[FAIL] orphan @relation tags: %v\n", rep.OrphanKeys)
 		}
+		if len(rep.OrphanACTags) > 0 {
+			fmt.Printf("[FAIL] orphan AC @relation tags: %v\n", rep.OrphanACTags)
+		}
 		for _, gv := range rep.GlossaryViolations {
 			fmt.Printf("[FAIL] glossary: %s\n", gv.Message)
 		}
@@ -374,5 +410,88 @@ func runCLIMode(dbPath, bootstrapPath, exportDir string, selfCheck bool, repoRoo
 		}
 		fmt.Printf("Self-check passed: %d/%d specs verified (strict EARS + @relation).\n", len(rep.Specs), len(rep.Specs))
 	}
+	if ciReport {
+		rep, repErr := verify.BuildCIReport(ctx, st, verify.CIReportOptions{
+			RepoRoot: repoRoot,
+			SpecsDir: specsDir,
+			BaseRef:  baseRef,
+		})
+		if repErr != nil {
+			return 1, fmt.Errorf("ci-report failed: %w", repErr)
+		}
+		var outBytes []byte
+		switch strings.ToLower(strings.TrimSpace(format)) {
+		case "", "markdown", "md":
+			outBytes = []byte(verify.FormatCIReportMarkdown(rep))
+		case "json":
+			var fmtErr error
+			outBytes, fmtErr = verify.FormatCIReportJSON(rep)
+			if fmtErr != nil {
+				return 1, fmtErr
+			}
+		case "sarif":
+			var fmtErr error
+			outBytes, fmtErr = verify.FormatCIReportSARIF(rep)
+			if fmtErr != nil {
+				return 1, fmtErr
+			}
+		default:
+			return 1, fmt.Errorf("unsupported -format %q (use markdown, json, or sarif)", format)
+		}
+		if strings.TrimSpace(outPath) != "" {
+			if wErr := os.WriteFile(outPath, outBytes, 0o600); wErr != nil {
+				return 1, fmt.Errorf("write ci-report to %s: %w", outPath, wErr)
+			}
+		} else {
+			_, _ = os.Stdout.Write(outBytes)
+		}
+		if !rep.Passed {
+			return 1, nil
+		}
+	}
 	return 0, nil
+}
+
+// @relation(SPEC-008)
+// runMCPMode starts the built-in read-only MCP server over stdio without mutating SQLite or workspace files.
+func runMCPMode(ctx context.Context, cfg config.Config) error {
+	// Ensure diagnostic logs never corrupt stdout JSON-RPC frames.
+	log.SetOutput(os.Stderr)
+
+	var store *db.Store
+	var openErr error
+
+	if cfg.DBPath != "" {
+		if st, statErr := os.Stat(cfg.DBPath); statErr == nil && !st.IsDir() {
+			store, openErr = db.OpenReadOnly(cfg.DBPath)
+			if openErr == nil {
+				// If the on-disk DB exists but has no items yet, prefer an in-memory bootstrap from specs/.
+				if items, listErr := store.ListItems(ctx, "", "", ""); listErr == nil && len(items) == 0 && cfg.SpecsDir != "" {
+					_ = store.Close()
+					store = nil
+				}
+			}
+		}
+	}
+
+	if store == nil {
+		store, openErr = db.Open(":memory:")
+		if openErr != nil {
+			return fmt.Errorf("open in-memory db for mcp: %w", openErr)
+		}
+		if cfg.SpecsDir != "" {
+			if st, statErr := os.Stat(cfg.SpecsDir); statErr == nil && st.IsDir() {
+				if _, bootErr := verify.BootstrapFromDir(ctx, store, cfg.SpecsDir); bootErr != nil {
+					log.Printf("[mcp] in-memory specs bootstrap warning: %v", bootErr)
+				}
+			}
+		}
+	}
+	defer func() { _ = store.Close() }()
+
+	assurance := verify.NewAssuranceEngine(store, cfg.SpecsDir, cfg.RepoRoot)
+	_ = assurance.ScanStatic()
+
+	mcpSrv := mcp.NewServer(store, assurance, cfg.SpecsDir, cfg.RepoRoot)
+	return mcpSrv.ServeStdio(ctx, os.Stdin, os.Stdout)
 }

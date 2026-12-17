@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,8 +19,13 @@ import (
 )
 
 const (
-	adminSessionCookieName = "demi_admin_session"
-	adminSessionTTL        = 12 * time.Hour
+	adminSessionCookieName   = "demi_admin_session"
+	adminSessionTTL          = 12 * time.Hour
+	defaultMaxAdminSessions  = 256
+	defaultLoginMaxFailures  = 5
+	defaultLoginWindow       = 5 * time.Minute
+	defaultLoginCooldown     = 5 * time.Minute
+	maxLoginRateLimitEntries = 1024
 )
 
 // AdminStatus describes the caller's authentication and administrative authorization state.
@@ -43,6 +50,12 @@ type ProxyAuthConfig struct {
 	TrustedProxyCIDRs []string
 }
 
+type loginAttemptState struct {
+	failures     int
+	windowStart  time.Time
+	blockedUntil time.Time
+}
+
 // AdminAuth manages runtime RBAC for server-wide mutating operations (watched repositories, team AI config).
 // By default, even on localhost, callers start in general-user view (CanManage=false) until authenticated via
 // Trusted Proxy SSO admin role or DEMI_ADMIN_TOKEN.
@@ -52,8 +65,15 @@ type AdminAuth struct {
 	ListenAddr         string
 	Proxy              ProxyAuthConfig
 
-	mu       sync.RWMutex
-	sessions map[string]time.Time
+	mu               sync.RWMutex
+	sessions         map[string]time.Time
+	maxSessions      int
+	loginAttempts    map[string]loginAttemptState
+	loginMaxEntries  int
+	loginMaxFailures int
+	loginWindow      time.Duration
+	loginCooldown    time.Duration
+	nowFunc          func() time.Time
 }
 
 func NewAdminAuth(adminToken, listenAddr string) *AdminAuth {
@@ -65,7 +85,14 @@ func NewAdminAuth(adminToken, listenAddr string) *AdminAuth {
 			GroupsHeader:      "X-Forwarded-Groups",
 			TrustedProxyCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		},
-		sessions: make(map[string]time.Time),
+		sessions:         make(map[string]time.Time),
+		maxSessions:      defaultMaxAdminSessions,
+		loginAttempts:    make(map[string]loginAttemptState),
+		loginMaxEntries:  maxLoginRateLimitEntries,
+		loginMaxFailures: defaultLoginMaxFailures,
+		loginWindow:      defaultLoginWindow,
+		loginCooldown:    defaultLoginCooldown,
+		nowFunc:          time.Now,
 	}
 }
 
@@ -86,6 +113,13 @@ func NewAdminAuthFromConfig(cfg config.Config) *AdminAuth {
 	return a
 }
 
+func (a *AdminAuth) now() time.Time {
+	if a != nil && a.nowFunc != nil {
+		return a.nowFunc()
+	}
+	return time.Now()
+}
+
 // EnsureBootstrapToken generates a random per-process bootstrap admin token when neither
 // DEMI_ADMIN_TOKEN nor reverse-proxy SSO is configured, so local operators can log into
 // Admin Mode immediately using the token printed at server startup.
@@ -101,20 +135,8 @@ func (a *AdminAuth) EnsureBootstrapToken() (string, bool) {
 	return tok, true
 }
 
-func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
-	if a == nil || !a.Proxy.Enabled {
-		return false
-	}
-	addr := strings.TrimSpace(remoteAddr)
-	if addr == "" {
-		return true
-	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		host = addr
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip == nil {
+func (a *AdminAuth) isTrustedProxyIP(ip net.IP) bool {
+	if a == nil || !a.Proxy.Enabled || ip == nil {
 		return false
 	}
 	cidrs := a.Proxy.TrustedProxyCIDRs
@@ -135,6 +157,211 @@ func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
 		}
 	}
 	return false
+}
+
+// @relation(SPEC-019)
+func (a *AdminAuth) isTrustedProxyRemote(remoteAddr string) bool {
+	if a == nil || !a.Proxy.Enabled {
+		return false
+	}
+	addr := strings.TrimSpace(remoteAddr)
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return a.isTrustedProxyIP(ip)
+}
+
+// @relation(SPEC-019)
+// isSecureRequest returns true when the connection uses TLS directly or arrives over HTTPS via a trusted reverse proxy.
+func (a *AdminAuth) isSecureRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	if a != nil && a.isTrustedProxyRemote(r.RemoteAddr) {
+		proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+		if idx := strings.Index(proto, ","); idx >= 0 {
+			proto = strings.TrimSpace(proto[:idx])
+		}
+		if strings.EqualFold(proto, "https") {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *AdminAuth) clientKey(r *http.Request) string {
+	if r == nil {
+		return "unknown"
+	}
+	if a != nil && a.isTrustedProxyRemote(r.RemoteAddr) {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			var fallbackIP net.IP
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+				ip := net.ParseIP(cand)
+				if ip == nil {
+					continue
+				}
+				if fallbackIP == nil {
+					fallbackIP = ip
+				}
+				if !a.isTrustedProxyIP(ip) {
+					return ip.String()
+				}
+			}
+			if fallbackIP != nil {
+				return fallbackIP.String()
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if ip := net.ParseIP(strings.Trim(xri, "[]")); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	addr := strings.TrimSpace(r.RemoteAddr)
+	if addr == "" {
+		return "unknown"
+	}
+	if host, _, err := net.SplitHostPort(addr); err == nil && host != "" {
+		return host
+	}
+	return addr
+}
+
+func (a *AdminAuth) loginLimits() (maxFail int, window, cooldown time.Duration) {
+	maxFail = a.loginMaxFailures
+	if maxFail <= 0 {
+		maxFail = defaultLoginMaxFailures
+	}
+	window = a.loginWindow
+	if window <= 0 {
+		window = defaultLoginWindow
+	}
+	cooldown = a.loginCooldown
+	if cooldown <= 0 {
+		cooldown = defaultLoginCooldown
+	}
+	return maxFail, window, cooldown
+}
+
+func (a *AdminAuth) loginMaxEntryCap() int {
+	if a != nil && a.loginMaxEntries > 0 {
+		return a.loginMaxEntries
+	}
+	return maxLoginRateLimitEntries
+}
+
+func (a *AdminAuth) pruneLoginAttemptsLocked(now time.Time, window time.Duration, incomingKey string) {
+	maxCap := a.loginMaxEntryCap()
+	_, exists := a.loginAttempts[incomingKey]
+	if len(a.loginAttempts) < maxCap || (exists && len(a.loginAttempts) <= maxCap) {
+		return
+	}
+	for k, st := range a.loginAttempts {
+		if now.After(st.blockedUntil) && now.Sub(st.windowStart) > window {
+			delete(a.loginAttempts, k)
+		}
+	}
+	target := maxCap
+	if !exists {
+		target = maxCap - 1
+	}
+	for len(a.loginAttempts) > target {
+		var evictKey string
+		var evictTime time.Time
+		evictBlocked := true
+		first := true
+		for k, st := range a.loginAttempts {
+			if k == incomingKey {
+				continue
+			}
+			isBlocked := now.Before(st.blockedUntil)
+			candTime := st.windowStart
+			if isBlocked {
+				candTime = st.blockedUntil
+			}
+			// Prefer evicting non-blocked entries over actively blocked ones, oldest first.
+			if first || (evictBlocked && !isBlocked) || (evictBlocked == isBlocked && candTime.Before(evictTime)) {
+				evictKey = k
+				evictTime = candTime
+				evictBlocked = isBlocked
+				first = false
+			}
+		}
+		if evictKey == "" {
+			break
+		}
+		delete(a.loginAttempts, evictKey)
+	}
+}
+
+// @relation(SPEC-019)
+func (a *AdminAuth) checkLoginRateLimit(key string) (time.Duration, bool) {
+	if a == nil {
+		return 0, false
+	}
+	now := a.now()
+	_, window, _ := a.loginLimits()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.loginAttempts == nil {
+		return 0, false
+	}
+	st, ok := a.loginAttempts[key]
+	if !ok {
+		return 0, false
+	}
+	if now.Before(st.blockedUntil) {
+		return st.blockedUntil.Sub(now), true
+	}
+	if now.Sub(st.windowStart) > window {
+		delete(a.loginAttempts, key)
+	}
+	return 0, false
+}
+
+// @relation(SPEC-019)
+func (a *AdminAuth) recordLoginFailure(key string) {
+	if a == nil {
+		return
+	}
+	now := a.now()
+	maxFail, window, cooldown := a.loginLimits()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.loginAttempts == nil {
+		a.loginAttempts = make(map[string]loginAttemptState)
+	}
+	a.pruneLoginAttemptsLocked(now, window, key)
+
+	st := a.loginAttempts[key]
+	if st.windowStart.IsZero() || now.Sub(st.windowStart) > window || (!st.blockedUntil.IsZero() && now.After(st.blockedUntil)) {
+		st = loginAttemptState{windowStart: now}
+	}
+	st.failures++
+	if st.failures >= maxFail {
+		st.blockedUntil = now.Add(cooldown)
+	}
+	a.loginAttempts[key] = st
+}
+
+func (a *AdminAuth) clearLoginFailures(key string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	delete(a.loginAttempts, key)
+	a.mu.Unlock()
 }
 
 func containsFold(list []string, target string) bool {
@@ -220,7 +447,7 @@ func (a *AdminAuth) hasValidSession(r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	if time.Now().After(exp) {
+	if a.now().After(exp) {
 		a.mu.Lock()
 		delete(a.sessions, c.Value)
 		a.mu.Unlock()
@@ -270,12 +497,47 @@ func (a *AdminAuth) Status(r *http.Request) AdminStatus {
 	return st
 }
 
+func (a *AdminAuth) pruneExpiredSessionsLocked(now time.Time) {
+	for sid, exp := range a.sessions {
+		if now.After(exp) {
+			delete(a.sessions, sid)
+		}
+	}
+}
+
+// @relation(SPEC-019)
 func (a *AdminAuth) createSession() string {
 	var b [32]byte
 	_, _ = rand.Read(b[:])
 	sid := hex.EncodeToString(b[:])
+	now := a.now()
+	maxCap := a.maxSessions
+	if maxCap <= 0 {
+		maxCap = defaultMaxAdminSessions
+	}
+
 	a.mu.Lock()
-	a.sessions[sid] = time.Now().Add(adminSessionTTL)
+	if a.sessions == nil {
+		a.sessions = make(map[string]time.Time)
+	}
+	a.pruneExpiredSessionsLocked(now)
+	for len(a.sessions) >= maxCap {
+		var oldestKey string
+		var oldestExp time.Time
+		first := true
+		for k, exp := range a.sessions {
+			if first || exp.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = exp
+				first = false
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(a.sessions, oldestKey)
+	}
+	a.sessions[sid] = now.Add(adminSessionTTL)
 	a.mu.Unlock()
 	return sid
 }
@@ -350,6 +612,21 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("DEMI_ADMIN_TOKEN がサーバーに設定されていません"))
 		return
 	}
+	clientKey := auth.clientKey(r)
+	if retryAfter, blocked := auth.checkLoginRateLimit(clientKey); blocked {
+		secs := int(math.Ceil(retryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		logging.Audit(r.Context(), "anonymous", "admin.login", "admin_session", "rate_limited",
+			"remote_addr", r.RemoteAddr,
+			"client_key", clientKey,
+			"retry_after_sec", secs,
+		)
+		writeErr(w, http.StatusTooManyRequests, errors.New("ログイン試行回数が上限に達しました。しばらく待ってから再試行してください"))
+		return
+	}
 	var req struct {
 		Token string `json:"token"`
 	}
@@ -358,10 +635,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.verifyToken(strings.TrimSpace(req.Token)) {
-		logging.Audit(r.Context(), "anonymous", "admin.login", "admin_session", "denied", "remote_addr", r.RemoteAddr)
+		auth.recordLoginFailure(clientKey)
+		logging.Audit(r.Context(), "anonymous", "admin.login", "admin_session", "denied", "remote_addr", r.RemoteAddr, "client_key", clientKey)
 		writeErr(w, http.StatusUnauthorized, errors.New("管理者トークンが一致しません"))
 		return
 	}
+	auth.clearLoginFailures(clientKey)
 	sid := auth.createSession()
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminSessionCookieName,
@@ -369,7 +648,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   auth.isSecureRequest(r),
 		MaxAge:   int(adminSessionTTL.Seconds()),
 	})
 	logging.Audit(r.Context(), "admin", "admin.login", "admin_session", "success", "remote_addr", r.RemoteAddr)
@@ -398,7 +677,7 @@ func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   auth.isSecureRequest(r),
 		MaxAge:   -1,
 	})
 	logging.Audit(r.Context(), "admin", "admin.logout", "admin_session", "success", "remote_addr", r.RemoteAddr)
