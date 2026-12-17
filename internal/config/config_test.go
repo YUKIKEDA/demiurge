@@ -56,3 +56,35 @@ ai:
 		t.Fatalf("expected 1 repo from yaml, got %+v", cfg.GitHub.Repos)
 	}
 }
+
+func TestLoadVerifyRunnersFromYAML(t *testing.T) {
+	dir := t.TempDir()
+	yamlFile := filepath.Join(dir, "demi.yaml")
+	yamlBody := `
+verify:
+  runners:
+    - name: "go-backend"
+      kind: "go_test"
+      dir: "."
+    - name: "frontend-vitest"
+      kind: "vitest"
+      dir: "frontend"
+      timeout_sec: 60
+    - name: "python-junit"
+      kind: "junit"
+      report_file: "reports/junit.xml"
+`
+	if err := os.WriteFile(yamlFile, []byte(yamlBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(yamlFile, "")
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if len(cfg.Verify.Runners) != 3 {
+		t.Fatalf("expected 3 runners, got %d", len(cfg.Verify.Runners))
+	}
+	if cfg.Verify.Runners[0].Name != "go-backend" || cfg.Verify.Runners[1].Kind != "vitest" || cfg.Verify.Runners[1].TimeoutSec != 60 || cfg.Verify.Runners[2].ReportFile != "reports/junit.xml" {
+		t.Fatalf("unexpected runners parsed: %+v", cfg.Verify.Runners)
+	}
+}
