@@ -1,3 +1,6 @@
+-- Baseline Schema (Migration v1 — managed via PRAGMA user_version in internal/db/migrate.go)
+-- 今後のスキーマ変更は schema.sql を直接書き換えず、migrate.go の defaultMigrations に連番マイグレーションを追加すること。
+
 -- コアグラフ: ユーザーストーリー(story) / 要件(req) / 仕様(spec) / ADR(adr) / タスク(task) / 任意要求(need)
 CREATE TABLE IF NOT EXISTS items (
     id            TEXT PRIMARY KEY,
@@ -180,6 +183,56 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 品質保証スコアの時系列スナップショット（トレンド推移・重複記録抑止）
+CREATE TABLE IF NOT EXISTS assurance_snapshots (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_sha        TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL DEFAULT 'live_verify',
+    assurance_score   REAL NOT NULL DEFAULT 0,
+    ears_valid_specs  INTEGER NOT NULL DEFAULT 0,
+    total_specs       INTEGER NOT NULL DEFAULT 0,
+    impl_covered      INTEGER NOT NULL DEFAULT 0,
+    test_covered      INTEGER NOT NULL DEFAULT 0,
+    live_tests_total  INTEGER NOT NULL DEFAULT 0,
+    live_tests_passed INTEGER NOT NULL DEFAULT 0,
+    live_tests_failed INTEGER NOT NULL DEFAULT 0,
+    recorded_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_assurance_snapshots_recorded ON assurance_snapshots(recorded_at DESC, id DESC);
+
+-- 市場・顧客分析（ディスカバリーインサイト・生の現場の声 & AI 市場シグナル）
+CREATE TABLE IF NOT EXISTS discovery_insights (
+    id              TEXT PRIMARY KEY,
+    key             TEXT NOT NULL UNIQUE,
+    title           TEXT NOT NULL,
+    source_type     TEXT NOT NULL CHECK (source_type IN ('manual_voice', 'auto_market_signal')),
+    insight_kind    TEXT NOT NULL DEFAULT 'pain_point' CHECK (insight_kind IN ('pain_point', 'opportunity', 'competitor', 'market_trend', 'customer_voice')),
+    target_persona  TEXT NOT NULL,
+    evidence_source TEXT NOT NULL,
+    competitor_name TEXT NOT NULL DEFAULT '',
+    severity        INTEGER NOT NULL DEFAULT 3 CHECK (severity BETWEEN 1 AND 5),
+    summary_md      TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'addressed', 'archived')),
+    created_by      TEXT NOT NULL DEFAULT 'user',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_insights_source ON discovery_insights(source_type, status);
+CREATE INDEX IF NOT EXISTS idx_discovery_insights_severity ON discovery_insights(severity, status);
+
+-- インサイトと STORY の根拠トレースリンク
+CREATE TABLE IF NOT EXISTS discovery_story_links (
+    insight_id TEXT NOT NULL REFERENCES discovery_insights(id) ON DELETE CASCADE,
+    story_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    created_by TEXT NOT NULL DEFAULT 'user',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (insight_id, story_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_story_links_story ON discovery_story_links(story_id);
 
 -- プロダクト戦略テーマ & 成功指標 KPI (Issue #46)
 CREATE TABLE IF NOT EXISTS strategy_themes (

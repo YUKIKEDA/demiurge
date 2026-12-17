@@ -102,6 +102,7 @@ links:
 		Store:     st,
 		Assurance: assurance,
 		SpecsDir:  specsDir,
+		Admin:     NewAdminAuth("test-admin-token", "127.0.0.1:8080"),
 	}
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
@@ -130,7 +131,15 @@ links:
 		t.Fatalf("expected has_changes=true, err=%v resp=%+v", err, diffResp)
 	}
 
+	reqPutAnon := httptest.NewRequest(http.MethodPut, "/api/strategy/product", bytes.NewReader(chBody))
+	recPutAnon := httptest.NewRecorder()
+	mux.ServeHTTP(recPutAnon, reqPutAnon)
+	if recPutAnon.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unauthenticated PUT /api/strategy/product, got %d", recPutAnon.Code)
+	}
+
 	reqPut := httptest.NewRequest(http.MethodPut, "/api/strategy/product", bytes.NewReader(chBody))
+	reqPut.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	recPut := httptest.NewRecorder()
 	mux.ServeHTTP(recPut, reqPut)
 	if recPut.Code != http.StatusOK {
@@ -144,6 +153,7 @@ links:
 	// 2. Guardrail: reject strategy theme without target_persona / KPI
 	reqBad := httptest.NewRequest(http.MethodPost, "/api/strategy/themes", strings.NewReader(`{"title":"Only title"}`))
 	recBad := httptest.NewRecorder()
+	reqBad.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	mux.ServeHTTP(recBad, reqBad)
 	if recBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on invalid strategy theme, got %d", recBad.Code)
@@ -163,6 +173,7 @@ links:
 		"linked_stories": ["STORY-001"]
 	}`))
 	recCreate := httptest.NewRecorder()
+	reqCreate.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	mux.ServeHTTP(recCreate, reqCreate)
 	if recCreate.Code != http.StatusCreated {
 		t.Fatalf("POST /api/strategy/themes status=%d body=%s", recCreate.Code, recCreate.Body.String())
@@ -188,6 +199,7 @@ links:
 	// 5. GitOps export -> diff in_sync
 	reqExp := httptest.NewRequest(http.MethodPost, "/api/strategy/sync/export", nil)
 	recExp := httptest.NewRecorder()
+	reqExp.Header.Set("X-Demi-Admin-Token", "test-admin-token")
 	mux.ServeHTTP(recExp, reqExp)
 	if recExp.Code != http.StatusOK {
 		t.Fatalf("POST /api/strategy/sync/export status=%d body=%s", recExp.Code, recExp.Body.String())
