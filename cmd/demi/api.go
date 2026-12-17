@@ -195,6 +195,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/github/releases", s.handleCreateGitHubRelease)
 	mux.HandleFunc("GET /api/evidence-pack", s.handleExportEvidencePack)
 
+	// Release Strategy Metadata & Coverage Diagnostics (Issue #47)
+	mux.HandleFunc("GET /api/release-strategies", s.handleListReleaseStrategies)
+	mux.HandleFunc("PUT /api/release-strategies/{number}", s.handleUpsertReleaseStrategy)
+	mux.HandleFunc("DELETE /api/release-strategies/{number}", s.handleDeleteReleaseStrategy)
+	mux.HandleFunc("GET /api/strategy/coverage-diagnostics", s.handleStrategyCoverageDiagnostics)
+
 	// Hybrid Implementation Runner
 	mux.HandleFunc("GET /api/runner/jobs", s.handleListImplJobs)
 	mux.HandleFunc("GET /api/runner/jobs/{id}", s.handleGetImplJob)

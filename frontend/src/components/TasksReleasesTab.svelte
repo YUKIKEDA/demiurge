@@ -9,6 +9,9 @@
     type GitHubWorkspaceIssue,
     type GitHubWorkspaceOverview,
     type Item,
+    type ReleaseDeferredItem,
+    type ReleaseStrategy,
+    type StrategyCoverageDiagnostics,
   } from '../lib/api';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
@@ -22,6 +25,7 @@
   import ProjectBoardView from './tasks/ProjectBoardView.svelte';
   import ReleasesPlanView from './tasks/ReleasesPlanView.svelte';
   import EmptyState from './ui/EmptyState.svelte';
+  import Modal from './ui/Modal.svelte';
 
   interface Props {
     onNotify: NotifyFn;
@@ -69,6 +73,19 @@
   let releaseInitMilestone = $state<number | undefined>(undefined);
   let releaseInitTitle = $state('');
 
+  let releaseStrategies = $state<Record<number, ReleaseStrategy>>({});
+  let coverageDiagnostics = $state<StrategyCoverageDiagnostics | null>(null);
+  let showStrategyModal = $state(false);
+  let savingStrategy = $state(false);
+  let strategyForm = $state({
+    milestone_number: 0,
+    milestone_title: '',
+    strategy_key: '',
+    planning_mode: 'time_boxed' as 'time_boxed' | 'scope_boxed',
+    planning_rationale: '',
+    deferred_items: [] as ReleaseDeferredItem[],
+  });
+
   let activeTarget = $derived.by<{ owner: string; repo: string } | null>(() => {
     if (selectedRepoKey && selectedRepoKey.includes('/')) {
       const [owner, repo] = selectedRepoKey.split('/');
@@ -90,6 +107,12 @@
         apiFetch<Item[]>('/api/items').catch(() => [] as Item[]),
       ]);
       overview = ov;
+      if (ov.configured) {
+        void loadReleaseStrategies(ov.active_repo?.owner, ov.active_repo?.repo);
+      } else {
+        releaseStrategies = {};
+        coverageDiagnostics = null;
+      }
       demiItems = items.filter((it) => it.item_type === 'spec' || it.item_type === 'story' || it.item_type === 'req');
       if (!selectedRepoKey && ov.active_repo) {
         selectedRepoKey = `${ov.active_repo.owner}/${ov.active_repo.repo}`;
@@ -207,6 +230,65 @@
     releaseInitMilestone = milestoneNum;
     releaseInitTitle = suggestedTitle || '';
     showReleaseModal = true;
+  }
+
+  async function loadReleaseStrategies(owner?: string, repo?: string) {
+    try {
+      const qs = owner && repo ? `?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}` : '';
+      const [list, diag] = await Promise.all([
+        apiFetch<ReleaseStrategy[]>(`/api/release-strategies${qs}`),
+        apiFetch<StrategyCoverageDiagnostics>(`/api/strategy/coverage-diagnostics${qs}`),
+      ]);
+      const map: Record<number, ReleaseStrategy> = {};
+      for (const item of list || []) {
+        map[item.milestone_number] = item;
+      }
+      releaseStrategies = map;
+      coverageDiagnostics = diag;
+    } catch {
+      // Non-fatal: keep overview usable
+    }
+  }
+
+  function openReleaseStrategyModal(r: { milestone_number: number; title: string; planning_mode: string }) {
+    const existing = releaseStrategies[r.milestone_number];
+    strategyForm = {
+      milestone_number: r.milestone_number,
+      milestone_title: r.title,
+      strategy_key: existing?.strategy_key || '',
+      planning_mode: (existing?.planning_mode || r.planning_mode || 'time_boxed') as 'time_boxed' | 'scope_boxed',
+      planning_rationale: existing?.planning_rationale || '',
+      deferred_items: (existing?.deferred_items || []).map((d) => ({ ...d })),
+    };
+    showStrategyModal = true;
+  }
+
+  async function saveReleaseStrategy() {
+    savingStrategy = true;
+    try {
+      const owner = activeTarget?.owner || overview?.active_repo?.owner || '';
+      const repo = activeTarget?.repo || overview?.active_repo?.repo || '';
+      const qs = owner && repo ? `?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}` : '';
+      await apiFetch(`/api/release-strategies/${strategyForm.milestone_number}${qs}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          repo_owner: owner,
+          repo_name: repo,
+          milestone_title: strategyForm.milestone_title,
+          strategy_key: strategyForm.strategy_key,
+          planning_mode: strategyForm.planning_mode,
+          planning_rationale: strategyForm.planning_rationale,
+          deferred_items: strategyForm.deferred_items,
+        }),
+      });
+      showStrategyModal = false;
+      onNotify(`マイルストーン #${strategyForm.milestone_number} のリリース戦略・スコープ外記録を保存しました`, 'success');
+      await loadReleaseStrategies(owner, repo);
+    } catch (e) {
+      onNotify('リリース戦略保存失敗: ' + (e as Error).message, 'error');
+    } finally {
+      savingStrategy = false;
+    }
   }
 
   async function reopenIssue(iss: GitHubWorkspaceIssue) {
@@ -637,8 +719,11 @@
     <ReleasesPlanView
       {overview}
       {canManage}
+      {releaseStrategies}
+      {coverageDiagnostics}
       {onOpenSpec}
       onOpenReleaseModal={openReleaseModal}
+      onOpenStrategyModal={openReleaseStrategyModal}
       onEditMilestone={openEditMilestoneModal}
       onToggleMilestoneState={toggleMilestoneState}
       onDeleteMilestone={deleteMilestone}
@@ -692,6 +777,90 @@
     {onNotify}
     onDownloadEvidencePack={downloadEvidencePack}
   />
+{/if}
+
+{#if showStrategyModal}
+  <Modal ariaLabel="リリース戦略とスコープ外判断" size="lg" onClose={() => (showStrategyModal = false)}>
+    {#snippet header()}
+      <h3 class="strategy-modal-title">
+        <Icon name="target" size={16} />
+        #{strategyForm.milestone_number} {strategyForm.milestone_title} — 戦略・スコープ外記録
+      </h3>
+    {/snippet}
+
+    <div class="field-row two">
+      <label class="strategy-field">
+        紐づく戦略テーマ / ストーリー
+        <select class="dark-select" bind:value={strategyForm.strategy_key}>
+          <option value="">（未紐づけ）</option>
+          {#each coverageDiagnostics?.strategy_sources || [] as srcNode (srcNode.key)}
+            <option value={srcNode.key}>{srcNode.key}: {srcNode.title}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="strategy-field">
+        計画方式
+        <select class="dark-select" bind:value={strategyForm.planning_mode}>
+          <option value="time_boxed">計画線先行（期日固定・スコープ調整）</option>
+          <option value="scope_boxed">機能先行（機能固定・期日調整）</option>
+        </select>
+      </label>
+    </div>
+    <label class="strategy-field">
+      計画線先行 / 機能先行の採用理由
+      <textarea
+        rows="2"
+        placeholder="例: 展示デモ期日に合わせて必須機能のみに絞るため計画線先行を採用"
+        bind:value={strategyForm.planning_rationale}
+      ></textarea>
+    </label>
+    <div class="sub-box">
+      <div class="sub-box-head">
+        <span>スコープ外判断ログ (Deferred / Won't)</span>
+        <button
+          type="button"
+          class="btn ghost small"
+          onclick={() =>
+            (strategyForm.deferred_items = [
+              ...strategyForm.deferred_items,
+              { title: '', category: 'deferred', reason: '', spec_key: '' },
+            ])}
+        >
+          + 追加
+        </button>
+      </div>
+      {#if strategyForm.deferred_items.length === 0}
+        <p class="muted" style="font-size:12px;margin:0;">スコープ外項目はまだ登録されていません。</p>
+      {:else}
+        {#each strategyForm.deferred_items as item, idx (idx)}
+          <div class="deferred-edit-row">
+            <select class="dark-select" bind:value={item.category}>
+              <option value="deferred">Deferred (延期)</option>
+              <option value="wont">Won't (非対象)</option>
+            </select>
+            <input type="text" placeholder="対象機能・項目名 *" bind:value={item.title} />
+            <input type="text" placeholder="見送り理由 *" bind:value={item.reason} />
+            <button
+              type="button"
+              class="btn ghost small"
+              aria-label="スコープ外項目を削除"
+              onclick={() =>
+                (strategyForm.deferred_items = strategyForm.deferred_items.filter((_, i) => i !== idx))}
+            >
+              <Icon name="trash" size={12} />
+            </button>
+          </div>
+        {/each}
+      {/if}
+    </div>
+
+    {#snippet footer()}
+      <button type="button" class="btn ghost" onclick={() => (showStrategyModal = false)}>キャンセル</button>
+      <button type="button" class="btn primary" disabled={savingStrategy} onclick={saveReleaseStrategy}>
+        {savingStrategy ? '保存中...' : '保存'}
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 <style>
@@ -901,5 +1070,54 @@
     border: 1px solid var(--border);
     font-size: 12px;
     color: var(--text);
+  }
+  .strategy-modal-title {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14.5px;
+  }
+  .field-row.two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .strategy-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .deferred-edit-row {
+    display: grid;
+    grid-template-columns: 140px 1fr 1.4fr auto;
+    gap: 6px;
+    align-items: center;
+  }
+  .dark-select {
+    background: #141923;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .sub-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sub-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
   }
 </style>

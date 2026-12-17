@@ -860,3 +860,65 @@ export interface StrategySyncDiffResponse {
   product_diff: ProductCharterDiff;
   themes: StrategySyncDiffEntry[];
 }
+
+export interface ReleaseDeferredItem {
+  title: string;
+  category: 'deferred' | 'wont';
+  reason: string;
+  spec_key?: string;
+}
+
+export interface ReleaseStrategy {
+  id: string;
+  repo_owner: string;
+  repo_name: string;
+  milestone_number: number;
+  milestone_title: string;
+  strategy_key: string;
+  planning_mode: 'time_boxed' | 'scope_boxed';
+  planning_rationale: string;
+  deferred_items: ReleaseDeferredItem[];
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StrategySourceNode {
+  key: string;
+  title: string;
+  source_kind: 'strategy_theme' | 'story';
+  linked_stories: string[];
+  linked_specs_count: number;
+  linked_milestones: number[];
+  missing_stories: boolean;
+  missing_specs: boolean;
+  missing_milestones: boolean;
+}
+
+export interface UnlinkedMilestoneGap {
+  number: number;
+  title: string;
+  state: string;
+  planning_mode: string;
+  open_issues: number;
+  closed_issues: number;
+}
+
+export interface StrategyCoverageSummary {
+  total_strategies: number;
+  unstarted_strategies: number;
+  total_milestones: number;
+  unlinked_milestones_count: number;
+  deferred_items_count: number;
+}
+
+export interface StrategyCoverageDiagnostics {
+  github_configured: boolean;
+  mock_mode: boolean;
+  repo_owner?: string;
+  repo_name?: string;
+  strategy_sources: StrategySourceNode[];
+  unstarted_strategies: StrategySourceNode[];
+  unlinked_milestones: UnlinkedMilestoneGap[];
+  summary: StrategyCoverageSummary;
+}

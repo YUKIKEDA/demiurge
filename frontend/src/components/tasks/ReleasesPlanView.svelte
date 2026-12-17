@@ -1,7 +1,12 @@
 <script lang="ts">
   // @relation(SPEC-022)
   // @relation(SPEC-017)
-  import type { GitHubMilestone, GitHubWorkspaceOverview } from '../../lib/api';
+  import type {
+    GitHubMilestone,
+    GitHubWorkspaceOverview,
+    ReleaseStrategy,
+    StrategyCoverageDiagnostics,
+  } from '../../lib/api';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
@@ -9,8 +14,11 @@
   interface Props {
     overview: GitHubWorkspaceOverview;
     canManage?: boolean;
+    releaseStrategies?: Record<number, ReleaseStrategy>;
+    coverageDiagnostics?: StrategyCoverageDiagnostics | null;
     onOpenSpec?: (key: string) => void;
     onOpenReleaseModal: (milestoneNum?: number, suggestedTitle?: string) => void;
+    onOpenStrategyModal?: (r: { milestone_number: number; title: string; planning_mode: string }) => void;
     onEditMilestone: (m: GitHubMilestone) => void;
     onToggleMilestoneState: (m: GitHubMilestone) => void;
     onDeleteMilestone: (m: GitHubMilestone) => void;
@@ -20,8 +28,11 @@
   let {
     overview,
     canManage = false,
+    releaseStrategies = {},
+    coverageDiagnostics = null,
     onOpenSpec,
     onOpenReleaseModal,
+    onOpenStrategyModal,
     onEditMilestone,
     onToggleMilestoneState,
     onDeleteMilestone,
@@ -39,12 +50,26 @@
       <span class="muted section-sub">期日あり＝計画線先行 / 期日なし＝機能先行 の両運用に対応</span>
     </div>
 
+    {#if coverageDiagnostics && (coverageDiagnostics.summary.unlinked_milestones_count > 0 || coverageDiagnostics.summary.unstarted_strategies > 0)}
+      <div class="strategy-diag-banner" data-testid="release-strategy-gap-banner">
+        <Icon name="alert-triangle" size={14} class="ico-warn" />
+        <span>
+          戦略ギャップ診断: 戦略未紐づけマイルストーン
+          <strong>{coverageDiagnostics.summary.unlinked_milestones_count}件</strong>
+          ／ 仕様・マイルストーン未着手
+          <strong>{coverageDiagnostics.summary.unstarted_strategies}件</strong>
+          （スコープ外記録 {coverageDiagnostics.summary.deferred_items_count}件）
+        </span>
+      </div>
+    {/if}
+
     {#if overview.readiness.length === 0}
       <EmptyState message="マイルストーンがまだありません。「新規マイルストーン」から作成してください。" />
     {:else}
       <div class="ms-grid">
         {#each overview.readiness as r (r.milestone_number)}
           {@const rawMs = overview.milestones.find((m) => m.number === r.milestone_number)}
+          {@const relStrat = releaseStrategies[r.milestone_number]}
           <article class="card ms-card" data-testid="milestone-card">
             <div class="ms-card-head">
               <div class="ms-title-row">
@@ -69,6 +94,35 @@
             {#if r.description}
               <p class="ms-desc">{r.description}</p>
             {/if}
+
+            <div class="ms-strategy-box">
+              <div class="ms-strategy-head">
+                {#if relStrat?.strategy_key}
+                  <StatusBadge tone="info">戦略: {relStrat.strategy_key}</StatusBadge>
+                {:else}
+                  <StatusBadge tone="warn">戦略未紐づけ</StatusBadge>
+                {/if}
+                <StatusBadge tone="neutral">
+                  スコープ外記録: {relStrat?.deferred_items?.length || 0}件
+                </StatusBadge>
+              </div>
+              {#if relStrat?.planning_rationale}
+                <p class="ms-rationale">判断根拠: {relStrat.planning_rationale}</p>
+              {/if}
+              {#if relStrat?.deferred_items && relStrat.deferred_items.length > 0}
+                <ul class="deferred-mini-list">
+                  {#each relStrat.deferred_items as d, idx (idx)}
+                    <li>
+                      <StatusBadge tone={d.category === 'wont' ? 'neutral' : 'warn'}>
+                        {d.category === 'wont' ? "Won't" : 'Deferred'}
+                      </StatusBadge>
+                      <strong>{d.title}</strong>
+                      <span class="muted">— {d.reason}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
 
             <div class="readiness-bars">
               <div class="bar-block">
@@ -122,6 +176,20 @@
                 <Icon name="sparkles" size={12} />
                 リリースノート生成・Draft作成
               </button>
+              {#if onOpenStrategyModal}
+                <button
+                  type="button"
+                  class="btn secondary small"
+                  disabled={!canManage}
+                  title={canManage
+                    ? '戦略紐づけ・計画方式の根拠・スコープ外判断を記録します'
+                    : '編集には管理者ログインが必要です'}
+                  onclick={() => onOpenStrategyModal(r)}
+                >
+                  <Icon name="target" size={12} />
+                  戦略・スコープ外
+                </button>
+              {/if}
               {#if onDownloadEvidencePack}
                 <button
                   type="button"
@@ -435,5 +503,51 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+  }
+  .strategy-diag-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 12.5px;
+  }
+  .ms-strategy-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.02);
+    font-size: 12px;
+  }
+  .ms-strategy-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ms-rationale {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .deferred-mini-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .deferred-mini-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 </style>
