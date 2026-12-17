@@ -13,6 +13,7 @@ import (
 	"demiurge/internal/db"
 	"demiurge/internal/github"
 	"demiurge/internal/logging"
+	"demiurge/internal/verify"
 )
 
 // @relation(SPEC-021)
@@ -1033,4 +1034,130 @@ func (s *Server) handleCreateGitHubRelease(w http.ResponseWriter, r *http.Reques
 	}
 	logging.Audit(ctx, actor, "github.release.create", fmt.Sprintf("%s/%s@%s", owner, repo, created.TagName), "success", "draft", draft, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// @relation(SPEC-008)
+// @relation(SPEC-010)
+// @relation(SPEC-014)
+// @relation(SPEC-022)
+func (s *Server) handleExportEvidencePack(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	fmtName := strings.ToLower(strings.TrimSpace(q.Get("format")))
+	if fmtName == "" {
+		fmtName = "html"
+	}
+	var contentType, ext string
+	switch fmtName {
+	case "html":
+		contentType = "text/html; charset=utf-8"
+		ext = "html"
+	case "markdown", "md":
+		fmtName = "markdown"
+		contentType = "text/markdown; charset=utf-8"
+		ext = "md"
+	case "json":
+		contentType = "application/json; charset=utf-8"
+		ext = "json"
+	default:
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("unsupported format %q (expected html, markdown, or json)", fmtName))
+		return
+	}
+
+	opts := verify.EvidencePackOptions{
+		Title:        strings.TrimSpace(q.Get("title")),
+		RunLiveTests: strings.EqualFold(strings.TrimSpace(q.Get("live_tests")), "true") || strings.TrimSpace(q.Get("live_tests")) == "1",
+	}
+
+	if msRaw := strings.TrimSpace(q.Get("milestone")); msRaw != "" {
+		msNum, err := strconv.Atoi(msRaw)
+		if err != nil || msNum <= 0 {
+			writeErr(w, http.StatusBadRequest, errors.New("milestone must be a positive integer"))
+			return
+		}
+		opts.MilestoneNumber = msNum
+		owner, repo, _, _, configured, _ := s.resolveTargetRepo(ctx, q.Get("owner"), q.Get("repo"))
+		if configured {
+			cl := s.ghWorkspaceClient()
+			if issues, listErr := cl.ListIssues(ctx, owner, repo, "all", strconv.Itoa(msNum)); listErr == nil {
+				itemMap, verdictMap := s.buildSpecIndex(ctx)
+				enriched := enrichIssues(issues, nil, itemMap, verdictMap)
+				keySet := make(map[string]struct{})
+				for _, iss := range enriched {
+					if iss.Milestone == nil || iss.Milestone.Number != msNum {
+						continue
+					}
+					if opts.MilestoneTitle == "" && iss.Milestone.Title != "" {
+						opts.MilestoneTitle = iss.Milestone.Title
+					}
+					for _, ls := range iss.LinkedSpecs {
+						keySet[ls.Key] = struct{}{}
+					}
+				}
+				if len(keySet) > 0 {
+					keys := make([]string, 0, len(keySet))
+					for k := range keySet {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					opts.FilterKeys = keys
+				}
+			}
+			if opts.MilestoneTitle == "" {
+				if msList, msErr := cl.ListMilestones(ctx, owner, repo, "all"); msErr == nil {
+					for _, m := range msList {
+						if m.Number == msNum {
+							opts.MilestoneTitle = m.Title
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
+	engine := s.Assurance
+	if engine == nil {
+		engine = verify.NewAssuranceEngine(s.Store, s.SpecsDir, s.RepoRoot)
+	}
+	pack, err := verify.BuildEvidencePack(ctx, engine, opts)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	var payload []byte
+	switch fmtName {
+	case "html":
+		var htmlStr string
+		htmlStr, err = verify.FormatEvidencePackHTML(pack)
+		payload = []byte(htmlStr)
+	case "markdown":
+		payload = []byte(verify.FormatEvidencePackMarkdown(pack))
+	case "json":
+		payload, err = verify.FormatEvidencePackJSON(pack)
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	if strings.EqualFold(strings.TrimSpace(q.Get("download")), "true") || strings.TrimSpace(q.Get("download")) == "1" {
+		slug := "workspace"
+		if opts.MilestoneNumber > 0 {
+			slug = fmt.Sprintf("milestone-%d", opts.MilestoneNumber)
+		}
+		if pack.CommitSHA != "" && pack.CommitSHA != "unknown" {
+			shortSHA := pack.CommitSHA
+			if len(shortSHA) > 7 {
+				shortSHA = shortSHA[:7]
+			}
+			slug = slug + "-" + shortSHA
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="evidence-pack-%s.%s"`, slug, ext))
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }

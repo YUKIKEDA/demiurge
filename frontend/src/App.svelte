@@ -5,8 +5,13 @@
   // @relation(SPEC-017)
   // @relation(SPEC-018)
   import { onMount } from 'svelte';
-  import { apiFetch, type AdminStatus, type HealthInfo } from './lib/api';
+  import { apiFetch, type AdminStatus, type AssuranceReport, type HealthInfo } from './lib/api';
+  import { isAiChatShortcut, isCommandPaletteShortcut, type PaletteActionId } from './lib/commandPalette';
+  import { formatDurationMS } from './lib/ears';
+  import { confirmDiscardIfDirty } from './lib/editGuard';
+  import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
+  import { focusTrap } from './lib/focusTrap';
   import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
@@ -32,6 +37,7 @@
   import StatsTreemapTab from './components/StatsTreemapTab.svelte';
   import GitHubSetupModal from './components/GitHubSetupModal.svelte';
   import AiChatPanel from './components/AiChatPanel.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -78,16 +84,18 @@
   let focusAdminLogin = $state(false);
   let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
+  let showCommandPalette = $state(false);
   let prefillIssueSpecKey = $state('');
+  let hasUnsavedSpecEdit = $state(false);
 
   function openIssueCreatorForSpec(key: string) {
     if (!adminStatus?.can_manage) {
       openSettingsModal('github', true);
-      notify('Issue の起票には管理者ログインが必要です');
+      notify('Issue の起票には管理者ログインが必要です', 'info');
       return;
     }
+    if (!navigate({ tab: 'tasks', item: '', component: '' })) return;
     prefillIssueSpecKey = key;
-    navigate({ tab: 'tasks', item: '', component: '' });
   }
 
   function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
@@ -119,14 +127,20 @@
     });
   }
 
-  function navigate(next: Partial<RouteState>, replace = false) {
+  function navigate(next: Partial<RouteState>, replace = false, skipDirtyCheck = false): boolean {
     const target = normalizeRoute({
       tab: next.tab ?? activeTab,
       item: next.item ?? '',
       component: next.component ?? '',
     });
     if (!replace && routesEqual(currentRoute(), target)) {
-      return;
+      return true;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) {
+      return false;
+    }
+    if (!skipDirtyCheck && hasUnsavedSpecEdit) {
+      hasUnsavedSpecEdit = false;
     }
     applyRoute(target);
     const search = buildSearchFromRoute(target);
@@ -140,20 +154,30 @@
       const entry: HistoryEntryState = { ...target, historyIndex };
       window.history.pushState(entry, '', nextUrl);
     }
+    return true;
   }
 
   function goBack() {
     if (historyIndex <= 0) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.back();
   }
 
   function goForward() {
     if (historyIndex >= historyMaxIndex) return;
+    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
+    hasUnsavedSpecEdit = false;
     window.history.forward();
   }
 
   function onGlobalKeyDown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if (isCommandPaletteShortcut(e)) {
+      e.preventDefault();
+      showCommandPalette = !showCommandPalette;
+      return;
+    }
+    if (isAiChatShortcut(e)) {
       e.preventDefault();
       showAiChat = !showAiChat;
     }
@@ -168,9 +192,31 @@
     const nextUrl = `${window.location.pathname}${buildSearchFromRoute(initialRoute)}${window.location.hash}`;
     window.history.replaceState(entry, '', nextUrl);
 
+    let ignoreNextPopState = false;
     const onPopState = (e: PopStateEvent) => {
+      if (ignoreNextPopState) {
+        ignoreNextPopState = false;
+        return;
+      }
       const state = e.state as Partial<HistoryEntryState> | null;
       const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
+      if (hasUnsavedSpecEdit && !routesEqual(currentRoute(), restored)) {
+        if (!confirmDiscardIfDirty(true)) {
+          const targetIdx = typeof state?.historyIndex === 'number' ? state.historyIndex : 0;
+          const delta = historyIndex - targetIdx;
+          if (delta !== 0) {
+            ignoreNextPopState = true;
+            window.history.go(delta);
+          } else {
+            const cur = currentRoute();
+            const curEntry: HistoryEntryState = { ...cur, historyIndex };
+            const curUrl = `${window.location.pathname}${buildSearchFromRoute(cur)}${window.location.hash}`;
+            window.history.pushState(curEntry, '', curUrl);
+          }
+          return;
+        }
+        hasUnsavedSpecEdit = false;
+      }
       applyRoute(restored);
       if (typeof state?.historyIndex === 'number') {
         historyIndex = state.historyIndex;
@@ -181,6 +227,7 @@
         historyIndex = 0;
       }
     };
+    loadHealth();
     window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => {
@@ -251,21 +298,12 @@
     }
   }
 
-  type ToastTone = 'success' | 'error' | 'info';
   let toastTone = $state<ToastTone>('info');
   let toastTimer: number | undefined;
 
-  function detectToastTone(msg: string): ToastTone {
-    if (/失敗|エラー|不可|無効|できません/.test(msg)) return 'error';
-    if (/完了|作成|更新|クローズ|再オープン|削除|追加|除外|有効|終了|戻しました|登録|認証|承認|生成/.test(msg)) {
-      return 'success';
-    }
-    return 'info';
-  }
-
-  function notify(msg: string) {
+  function notify(msg: string, tone: ToastTone = 'info') {
     toast = msg;
-    toastTone = detectToastTone(msg);
+    toastTone = resolveToastTone(tone);
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => (toast = ''), 3800);
   }
@@ -288,23 +326,22 @@
     }
   }
 
-  $effect(() => {
-    loadHealth();
-  });
-
   async function syncGithub() {
     try {
       await apiFetch('/api/github/sync', { method: 'POST' });
-      notify(health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました');
+      notify(
+        health?.github_mock_mode ? 'GitHub モック状態を同期しました' : 'GitHub Polling 同期を開始しました',
+        health?.github_mock_mode ? 'success' : 'info',
+      );
     } catch (e) {
-      notify('同期エラー: ' + (e as Error).message);
+      notify('同期エラー: ' + (e as Error).message, 'error');
     }
   }
 
   async function enableGitHubMockQuick() {
     if (!adminStatus?.can_manage) {
       openSettingsModal('github', true);
-      notify('GitHub モックモードの切替には管理者ログインが必要です');
+      notify('GitHub モックモードの切替には管理者ログインが必要です', 'info');
       return;
     }
     try {
@@ -313,9 +350,9 @@
         body: JSON.stringify({ enabled: true }),
       });
       await loadHealth();
-      notify('GitHub モックモードを有効にしました（demo-org/demiurge）');
+      notify('GitHub モックモードを有効にしました（demo-org/demiurge）', 'success');
     } catch (e) {
-      notify('モックモード切替エラー: ' + (e as Error).message);
+      notify('モックモード切替エラー: ' + (e as Error).message, 'error');
     }
   }
 
@@ -324,11 +361,33 @@
   }
 
   function handleSelectSpecItem(key: string) {
-    navigate({ tab: 'specs', item: key, component: selectedComponent });
+    navigate({ tab: 'specs', item: key, component: selectedComponent }, false, true);
   }
 
   function handleSelectComponent(comp: string) {
     navigate({ tab: 'specs', item: '', component: comp });
+  }
+
+  async function runPaletteAction(action: PaletteActionId) {
+    if (action === 'create-spec') {
+      navigate({ tab: 'intake', item: '', component: '' });
+    } else if (action === 'open-settings') {
+      openSettingsModal('github');
+    } else if (action === 'toggle-ai-chat') {
+      showAiChat = !showAiChat;
+    } else if (action === 'run-live-verify') {
+      notify('ライブテスト検証を実行しています...', 'info');
+      try {
+        const rep = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
+        const s = rep.summary;
+        notify(
+          `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
+        );
+      } catch (e) {
+        notify('テスト再実行エラー: ' + (e as Error).message, 'error');
+      }
+    }
   }
 </script>
 
@@ -572,15 +631,26 @@
     <div class="history-right">
       <button
         type="button"
+        class="btn ghost small cp-trigger-btn"
+        onclick={() => (showCommandPalette = true)}
+        data-testid="command-palette-btn"
+        title="クイック検索・コマンドパレットを開く (Ctrl+K)"
+      >
+        <Icon name="search" size={13} class="ico-muted" />
+        <span>検索</span>
+        <kbd class="kbd-hint">Ctrl+K</kbd>
+      </button>
+      <button
+        type="button"
         class="btn {showAiChat ? 'secondary ai-btn-active' : 'ghost'} small ai-toggle-btn"
         onclick={() => (showAiChat = !showAiChat)}
         aria-pressed={showAiChat}
         data-testid="ai-chat-toggle-btn"
-        title="{GLOSSARY.aiChat.help} (Ctrl+K)"
+        title="{GLOSSARY.aiChat.help} (Ctrl+Shift+L)"
       >
         <Icon name="sparkles" size={13} class="ico-warn" />
         <span>{GLOSSARY.aiChat.label}</span>
-        <kbd class="kbd-hint">Ctrl+K</kbd>
+        <kbd class="kbd-hint">Ctrl+Shift+L</kbd>
       </button>
     </div>
   </div>
@@ -595,6 +665,7 @@
         onSelectItem={handleSelectSpecItem}
         onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
         onCreateIssue={openIssueCreatorForSpec}
+        onDirtyChange={(dirty) => (hasUnsavedSpecEdit = dirty)}
         onNotify={notify}
         onOpenLog={(title, text) => (logModal = { title, text })}
         canManage={adminStatus?.can_manage ?? false}
@@ -646,7 +717,7 @@
 
 {#if logModal}
   <div class="modal-backdrop" role="presentation" onclick={() => (logModal = null)}></div>
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label={logModal.title} use:focusTrap={{ onEscape: () => (logModal = null) }}>
     <div class="modal-header">
       <h3 class="mt-0 mb-0">{logModal.title}</h3>
       <button class="btn ghost small" onclick={() => (logModal = null)}>
@@ -676,8 +747,17 @@
   />
 {/if}
 
+{#if showCommandPalette}
+  <CommandPalette
+    onClose={() => (showCommandPalette = false)}
+    onSelectItem={openSpecFromAssurance}
+    onSelectTab={(tab) => navigate({ tab, item: '', component: '' })}
+    onRunAction={runPaletteAction}
+  />
+{/if}
+
 {#if toast}
-  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar">
+  <div class="toast toast-{toastTone}" role="status" aria-live="polite" data-testid="app-snackbar" data-toast-tone={toastTone}>
     <span class="toast-icon" aria-hidden="true">
       <Icon
         name={toastTone === 'error' ? 'alert-triangle' : toastTone === 'success' ? 'check-circle' : 'info'}
