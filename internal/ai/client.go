@@ -266,6 +266,79 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 		b, _ := json.Marshal(resp)
 		return string(b), nil
 
+	case strings.Contains(systemPrompt, "PHASE:UPSTREAM"):
+		comp := inferComponent(userPrompt)
+		topic := extractFirstLine(userPrompt, 42)
+		for _, line := range strings.Split(userPrompt, "\n") {
+			if strings.HasPrefix(line, "SOURCE_TEXT:") {
+				continue
+			}
+			t := strings.TrimSpace(line)
+			if t != "" && !strings.HasPrefix(t, "SOURCE_") && !strings.HasPrefix(t, "PRODUCT_") && !strings.HasPrefix(t, "EXISTING_") && !strings.HasPrefix(t, "SIMILAR_") && !strings.HasPrefix(t, "-") {
+				topic = t
+				if len([]rune(topic)) > 36 {
+					topic = string([]rune(topic)[:36])
+				}
+				break
+			}
+		}
+		if topic == "" {
+			topic = "上流価値診断からの改善提案"
+		}
+		resp := UpstreamCascadeOutput{
+			Summary: fmt.Sprintf("「%s」を起点に、戦略見直し案・STORY・REQ・厳格 EARS SPEC ドラフトを生成しました。", topic),
+			StrategyProposal: StrategyReviewProposal{
+				Action:            "update",
+				ThemeKey:          "THEME-CORE",
+				Title:             topic + " に関する価値提供強化",
+				Rationale:         "現場の声・価値診断ギャップに基づき、検証可能な受け入れ条件と段階的保証を強化する。",
+				SuggestedPriority: 2,
+				NonGoalConflicts:  []NonGoalConflict{},
+			},
+			Items: []UpstreamDraftItem{
+				{
+					TempID:    "T1",
+					ItemType:  "story",
+					Title:     topic + " を迷わず達成できる",
+					Component: comp,
+					Priority:  2,
+					BodyMD:    fmt.Sprintf("## ユーザーストーリー\n- **対象ユーザー:** プロダクトオーナー / 開発者\n- **達成したいこと:** %s\n- **提供価値:** 現場の課題と戦略テーマを直結させ、検証可能な品質保証へ繋げる", topic),
+				},
+				{
+					TempID:    "T2",
+					ItemType:  "req",
+					Title:     topic + " の業務要件",
+					Component: comp,
+					Priority:  2,
+					BodyMD:    fmt.Sprintf("## 業務要件\n%s に対して、根拠・受け入れ条件・権限境界を明確化する。", topic),
+				},
+				{
+					TempID:    "T3",
+					ItemType:  "spec",
+					Title:     topic + "（厳格 EARS 仕様）",
+					Component: comp,
+					Priority:  2,
+					BodyMD: "## 受け入れ条件 (EARS)\n\n" +
+						"### AC-1 (Event-driven)\n- **事前条件:** ユーザーが対象ワークフローを実行したとき\n- **対象:** 品質保証エンジン\n- **事後条件:** 検証結果を構造化 JSON で返却し履歴へ記録する\n\n" +
+						"### AC-2 (Unwanted behavior)\n- **事前条件:** 入力データに構文違反または必須項目不足があるとき\n- **対象:** 品質保証エンジン\n- **事後条件:** HTTP 400 と具体的な違反箇所を返却して登録を拒否する",
+				},
+			},
+			Links: []DraftLink{
+				{FromTempID: "T2", ToRef: "T1", LinkType: "derives_from"},
+				{FromTempID: "T3", ToRef: "T2", LinkType: "derives_from"},
+			},
+			GitHubIssues: []GitHubIssueProposal{
+				{
+					Title:        "[Upstream] " + topic,
+					Body:         "上流価値診断・現場の声パイプラインにより起票された実装タスク案です。",
+					Labels:       []string{"enhancement", comp},
+					LinkedTempID: "T3",
+				},
+			},
+		}
+		b, _ := json.Marshal(resp)
+		return string(b), nil
+
 	case strings.Contains(systemPrompt, "PHASE:MARKET_SIGNAL"):
 		wlTarget := ""
 		wlName := "競合ウォッチ"

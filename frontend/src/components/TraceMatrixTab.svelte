@@ -10,8 +10,10 @@
     verdictIcon,
     verdictJa,
   } from '../lib/features';
+  import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
+  import DarkSelect from './DarkSelect.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
   import SpecMetaStrip from './SpecMetaStrip.svelte';
   import {
@@ -24,6 +26,7 @@
     resolveRowCIStatus,
     resolveRowVerdict,
     type MatrixCIFilter,
+    type MatrixDriftFilter,
     type MatrixPRFilter,
     type MatrixVerdictFilter,
   } from '../lib/matrixFilter';
@@ -119,6 +122,7 @@
   let verdictFilter = $state<MatrixVerdictFilter>(INITIAL_MATRIX_FILTER.verdict);
   let ciFilter = $state<MatrixCIFilter>(INITIAL_MATRIX_FILTER.ciStatus);
   let prFilter = $state<MatrixPRFilter>(INITIAL_MATRIX_FILTER.prFilter);
+  let driftFilter = $state<MatrixDriftFilter>(INITIAL_MATRIX_FILTER.driftFilter ?? '');
 
   $effect(() => {
     void githubConfigured;
@@ -157,6 +161,7 @@
     verdictFilter = '';
     ciFilter = '';
     prFilter = '';
+    driftFilter = '';
   }
 
   let reqOptions = $derived(extractReqOptions(rows));
@@ -169,6 +174,7 @@
       verdict: verdictFilter,
       ciStatus: ciFilter,
       prFilter,
+      driftFilter,
     }),
   );
   let filteredRows = $derived(
@@ -179,6 +185,7 @@
       verdict: verdictFilter,
       ciStatus: ciFilter,
       prFilter,
+      driftFilter,
     }),
   );
 
@@ -221,12 +228,15 @@
         aria-label="キーワード検索"
       />
     </div>
-    <select bind:value={componentFilter} aria-label="機能領域絞り込み" data-testid="matrix-feature-filter">
-      <option value="">すべての機能領域</option>
-      {#each featureOptions as opt (opt.id)}
-        <option value={opt.id}>{opt.label}</option>
-      {/each}
-    </select>
+    <DarkSelect
+      bind:value={componentFilter}
+      ariaLabel="機能領域絞り込み"
+      testId="matrix-feature-filter"
+      options={[
+        { value: '', label: 'すべての機能領域' },
+        ...featureOptions.map((opt) => ({ value: opt.id, label: opt.label })),
+      ]}
+    />
     <select bind:value={reqKeyFilter} aria-label="要件絞り込み">
       <option value="">すべての要件 (REQ)</option>
       {#each reqOptions as opt (opt.key)}
@@ -234,25 +244,47 @@
       {/each}
       <option value="__unlinked__">REQ 未接続</option>
     </select>
-    <select bind:value={verdictFilter} aria-label="総合判定フィルタ">
-      <option value="">すべての総合判定</option>
-      <option value="consistent">整合済</option>
-      <option value="warning">要確認</option>
-      <option value="inconsistent">不整合</option>
-      <option value="unverified">未検証</option>
-    </select>
-    <select bind:value={ciFilter} aria-label="テスト検証ステータスフィルタ">
-      <option value="">すべてのテスト検証</option>
-      <option value="success">PASS</option>
-      <option value="failure">FAIL</option>
-      <option value="pending">実行中</option>
-      <option value="unknown">未実行</option>
-    </select>
-    <select bind:value={prFilter} aria-label="PR有無フィルタ">
-      <option value="">PR: すべて</option>
-      <option value="has_pr">PR あり</option>
-      <option value="local_only">ローカルのみ</option>
-    </select>
+    <DarkSelect
+      bind:value={verdictFilter}
+      ariaLabel="総合判定フィルタ"
+      options={[
+        { value: '', label: 'すべての総合判定' },
+        { value: 'consistent', label: '整合済' },
+        { value: 'warning', label: '要確認' },
+        { value: 'inconsistent', label: '不整合' },
+        { value: 'unverified', label: '未検証' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={ciFilter}
+      ariaLabel="テスト検証ステータスフィルタ"
+      options={[
+        { value: '', label: 'すべてのテスト検証' },
+        { value: 'success', label: 'PASS' },
+        { value: 'failure', label: 'FAIL' },
+        { value: 'pending', label: '実行中' },
+        { value: 'unknown', label: '未実行' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={prFilter}
+      ariaLabel="PR有無フィルタ"
+      options={[
+        { value: '', label: 'PR: すべて' },
+        { value: 'has_pr', label: 'PR あり' },
+        { value: 'local_only', label: 'ローカルのみ' },
+      ]}
+    />
+    <DarkSelect
+      bind:value={driftFilter}
+      ariaLabel="仕様ドリフトフィルタ"
+      testId="matrix-drift-filter"
+      options={[
+        { value: '', label: 'ドリフト: すべて' },
+        { value: 'warning', label: 'ドリフト疑いのみ' },
+        { value: 'ok', label: 'ドリフトなし' },
+      ]}
+    />
   </div>
   <div class="matrix-filter-meta">
     <span class="badge neutral count-badge" data-testid="matrix-count-badge">
@@ -440,10 +472,22 @@
                 {/if}
               </td>
               <td>
-                <span class="badge {verdictClass(v)}">
-                  <Icon name={verdictIcon(v)} size={12} />
-                  {verdictJa(v)}
-                </span>
+                <div class="overall-cell">
+                  <span class="badge {verdictClass(v)}">
+                    <Icon name={verdictIcon(v)} size={12} />
+                    {verdictJa(v)}
+                  </span>
+                  {#if r.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-pill"
+                      data-testid="matrix-drift-badge-{r.spec_key}"
+                      title={r.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い
+                    </span>
+                  {/if}
+                </div>
               </td>
             </tr>
           {/each}
@@ -485,6 +529,12 @@
             {/if}
             {#if r.component}
               <span class="badge neutral">{featureLabel(r.component)}</span>
+            {/if}
+            {#if r.drift?.status === 'warning'}
+              <span class="badge warn drift-pill" title={r.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}>
+                <Icon name="alert-triangle" size={11} />
+                ドリフト疑い
+              </span>
             {/if}
           </div>
           <span class="badge {v === 'consistent' ? 'ok' : v === 'inconsistent' ? 'ng' : v === 'warning' ? 'warn' : 'neutral'}">
@@ -546,7 +596,7 @@
   {@const implTotal = implList.length > 0 ? implList.length : implFiles.length}
   {@const testTotal = testList.length > 0 ? testList.length : testFiles.length}
   <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
-  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer">
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer" use:focusTrap={{ onEscape: () => (selectedRow = null) }}>
     <div class="drawer-header">
       <div class="drawer-title-group">
         <span class="drawer-key-chip">{selectedRow.spec_key}</span>
@@ -774,6 +824,33 @@
           {/if}
         </section>
       {/if}
+
+      {#if selectedRow.drift?.status === 'warning'}
+        <section class="stage-card stage-warn" data-testid="drawer-stage-drift">
+          <div class="stage-head">
+            <div class="stage-title">
+              <Icon name="alert-triangle" size={15} class="ico-warn" />
+              <span>仕様ドリフト検知</span>
+            </div>
+            <span class="badge warn">ドリフト疑い</span>
+          </div>
+          {#if selectedRow.drift.reasons?.length}
+            <ul class="undoc-list">
+              {#each selectedRow.drift.reasons as reason, idx (idx)}
+                <li>{reason}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if selectedRow.drift.drifted_files?.length}
+            <div class="drift-drawer-files">
+              <span class="muted">仕様更新後に変更された実装コード:</span>
+              {#each selectedRow.drift.drifted_files as f (f)}
+                <code>{f}</code>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
     </div>
   </div>
 {/if}
@@ -804,7 +881,7 @@
   }
   .matrix-filter-grid {
     display: grid;
-    grid-template-columns: minmax(180px, 1.5fr) repeat(5, minmax(0, 1fr));
+    grid-template-columns: minmax(180px, 1.5fr) repeat(6, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
     min-width: 0;
@@ -1370,6 +1447,32 @@
     font-size: 12px;
     line-height: 1.5;
     color: var(--text);
+  }
+  .overall-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .drift-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .drift-drawer-files {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    margin-top: 6px;
+  }
+  .drift-drawer-files code {
+    font-family: var(--mono);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
   }
   @media (max-width: 560px) {
     .drawer-kpi-row {

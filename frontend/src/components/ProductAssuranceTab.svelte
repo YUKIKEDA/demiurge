@@ -1,6 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { apiFetch, type AssuranceReport, type ReqAssurance, type SpecAssurance } from '../lib/api';
+  import {
+    apiFetch,
+    type AssuranceReport,
+    type AssuranceSnapshot,
+    type AssuranceTrendsResponse,
+    type Item,
+    type NextBestAction,
+    type ProductCharter,
+    type ProductCharterDiff,
+    type ReqAssurance,
+    type SpecAssurance,
+    type StrategySyncDiffResponse,
+    type StrategyTheme,
+    type StrategyThemesResponse,
+  } from '../lib/api';
+  import { parseSSEJson, readSSEStream } from '../lib/sse';
   import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
@@ -19,19 +34,303 @@
 
   let { onNotify, onOpenSpec }: Props = $props();
 
+  interface LiveProgressEvent {
+    type: string;
+    action?: string;
+    package?: string;
+    test?: string;
+    duration_ms?: number;
+    message?: string;
+    passed?: number;
+    failed?: number;
+    skipped?: number;
+    total?: number;
+  }
+
   let report = $state<AssuranceReport | null>(null);
+  let trends = $state<AssuranceTrendsResponse | null>(null);
   let loading = $state(true);
   let runningLive = $state(false);
-  let viewMode = $state<'graph' | 'list'>('graph');
-  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed'>('all');
+  let liveAbort: AbortController | null = null;
+  let liveStreamStatus = $state('');
+  let liveStreamCounts = $state({ passed: 0, failed: 0, skipped: 0, total: 0 });
+  let liveStreamLogs = $state<string[]>([]);
+
+  $effect(() => {
+    return () => {
+      liveAbort?.abort();
+      liveAbort = null;
+    };
+  });
+  let viewMode = $state<'graph' | 'list' | 'strategy'>('graph');
+  let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed' | 'drift'>('all');
   let searchText = $state('');
   let charterExpanded = $state(false);
   let expandedSpecs = $state<Record<string, boolean>>({});
   let initializedExpand = false;
 
+  // Strategy Themes & Product Charter Editor state (Issue #46)
+  let strategyThemes = $state<StrategyTheme[]>([]);
+  let unlinkedStories = $state<Item[]>([]);
+  let allStories = $state<Item[]>([]);
+  let strategyStatusFilter = $state<'all' | 'active' | 'achieved' | 'paused'>('all');
+  let loadingStrategy = $state(false);
+  let linkStoryChoice = $state<Record<string, string>>({});
+
+  let charterModalOpen = $state(false);
+  let charterDraft = $state<ProductCharter | null>(null);
+  let charterDiff = $state<ProductCharterDiff | null>(null);
+  let savingCharter = $state(false);
+  let diffingCharter = $state(false);
+
+  let themeModalOpen = $state(false);
+  let editingThemeKey = $state<string | null>(null);
+  let savingTheme = $state(false);
+  let themeForm = $state({
+    title: '',
+    objective: '',
+    target_persona: '',
+    kpi_name: '',
+    kpi_target: '',
+    kpi_current: '',
+    kpi_unit: '%',
+    priority_score: 80,
+    timeframe: '2026-Q4',
+    status: 'active' as 'active' | 'achieved' | 'paused' | 'archived',
+    linked_stories: [] as string[],
+  });
+
+  let syncModalOpen = $state(false);
+  let syncDiff = $state<StrategySyncDiffResponse | null>(null);
+  let syncingGitOps = $state(false);
+
   onMount(() => {
     loadAssurance(false);
+    loadStrategy(true);
   });
+
+  async function loadStrategy(silent = false) {
+    if (!silent) loadingStrategy = true;
+    try {
+      const data = await apiFetch<StrategyThemesResponse>(
+        `/api/strategy/themes?status=${encodeURIComponent(strategyStatusFilter)}`,
+      );
+      strategyThemes = data.themes || [];
+      unlinkedStories = data.unlinked_stories || [];
+      allStories = data.all_stories || [];
+    } catch (e) {
+      if (!silent) onNotify('戦略テーマ取得失敗: ' + (e as Error).message, 'error');
+    } finally {
+      if (!silent) loadingStrategy = false;
+    }
+  }
+
+  function openCharterModal() {
+    if (!report) return;
+    const p = report.product;
+    charterDraft = {
+      ...p,
+      personas: (p.personas || []).map((x) => ({ ...x })),
+      principles: [...(p.principles || [])],
+      non_goals: [...(p.non_goals || [])],
+    };
+    charterDiff = null;
+    charterModalOpen = true;
+    previewCharterDiff();
+  }
+
+  async function previewCharterDiff() {
+    if (!charterDraft) return;
+    diffingCharter = true;
+    try {
+      charterDiff = await apiFetch<ProductCharterDiff>('/api/strategy/product/diff', {
+        method: 'POST',
+        body: JSON.stringify(charterDraft),
+      });
+    } catch (e) {
+      onNotify('差分取得エラー: ' + (e as Error).message, 'error');
+    } finally {
+      diffingCharter = false;
+    }
+  }
+
+  async function saveCharter() {
+    if (!charterDraft) return;
+    savingCharter = true;
+    try {
+      const res = await apiFetch<{ product: ProductCharter; diff: ProductCharterDiff }>(
+        '/api/strategy/product',
+        {
+          method: 'PUT',
+          body: JSON.stringify(charterDraft),
+        },
+      );
+      if (report) {
+        report = { ...report, product: res.product };
+      }
+      charterDiff = res.diff;
+      onNotify('specs/product.md を保存しました。GitOps 差分確認・PR 作成へ進めます。', 'success');
+    } catch (e) {
+      onNotify('プロダクト方針の保存失敗: ' + (e as Error).message, 'error');
+    } finally {
+      savingCharter = false;
+    }
+  }
+
+  async function copyPrCommands() {
+    const cmd = [
+      'git checkout -b docs/update-product-strategy',
+      'git add specs/product.md specs/strategy/',
+      'git commit -m "docs(strategy): update product charter and strategic themes"',
+      'git push -u origin docs/update-product-strategy',
+      'gh pr create --fill',
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(cmd);
+      onNotify('PR 作成用 Git コマンドをクリップボードにコピーしました', 'success');
+    } catch {
+      onNotify('クリップボードへのコピーに失敗しました', 'error');
+    }
+  }
+
+  function openNewThemeModal() {
+    editingThemeKey = null;
+    themeForm = {
+      title: '',
+      objective: '',
+      target_persona: report?.product.personas[0]?.role || '',
+      kpi_name: '',
+      kpi_target: '',
+      kpi_current: '',
+      kpi_unit: '%',
+      priority_score: 80,
+      timeframe: '2026-Q4',
+      status: 'active',
+      linked_stories: [],
+    };
+    themeModalOpen = true;
+  }
+
+  function openEditThemeModal(th: StrategyTheme) {
+    editingThemeKey = th.key;
+    themeForm = {
+      title: th.title,
+      objective: th.objective,
+      target_persona: th.target_persona,
+      kpi_name: th.kpi_name,
+      kpi_target: th.kpi_target,
+      kpi_current: th.kpi_current,
+      kpi_unit: th.kpi_unit || '%',
+      priority_score: th.priority_score,
+      timeframe: th.timeframe,
+      status: th.status,
+      linked_stories: [...(th.linked_stories || [])],
+    };
+    themeModalOpen = true;
+  }
+
+  async function saveTheme() {
+    savingTheme = true;
+    try {
+      if (editingThemeKey) {
+        await apiFetch(`/api/strategy/themes/${encodeURIComponent(editingThemeKey)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(themeForm),
+        });
+        onNotify(`${editingThemeKey} を更新しました`, 'success');
+      } else {
+        const created = await apiFetch<StrategyTheme>('/api/strategy/themes', {
+          method: 'POST',
+          body: JSON.stringify(themeForm),
+        });
+        onNotify(`${created.key} を作成しました`, 'success');
+      }
+      themeModalOpen = false;
+      await loadStrategy(true);
+    } catch (e) {
+      onNotify('戦略テーマ保存失敗: ' + (e as Error).message, 'error');
+    } finally {
+      savingTheme = false;
+    }
+  }
+
+  async function deleteTheme(key: string) {
+    try {
+      await apiFetch(`/api/strategy/themes/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      onNotify(`${key} を削除しました`, 'info');
+      await loadStrategy(true);
+    } catch (e) {
+      onNotify('戦略テーマ削除失敗: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function linkStoryToTheme(themeKey: string) {
+    const storyKey = linkStoryChoice[themeKey];
+    if (!storyKey) return;
+    try {
+      await apiFetch(`/api/strategy/themes/${encodeURIComponent(themeKey)}/link-story`, {
+        method: 'POST',
+        body: JSON.stringify({ story_key: storyKey }),
+      });
+      linkStoryChoice = { ...linkStoryChoice, [themeKey]: '' };
+      onNotify(`${themeKey} に ${storyKey} を紐づけました`, 'success');
+      await loadStrategy(true);
+    } catch (e) {
+      onNotify('STORY 紐づけ失敗: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function unlinkStoryFromTheme(themeKey: string, storyKey: string) {
+    try {
+      await apiFetch(
+        `/api/strategy/themes/${encodeURIComponent(themeKey)}/link-story/${encodeURIComponent(storyKey)}`,
+        { method: 'DELETE' },
+      );
+      onNotify(`${themeKey} から ${storyKey} の紐づけを解除しました`, 'info');
+      await loadStrategy(true);
+    } catch (e) {
+      onNotify('紐づけ解除失敗: ' + (e as Error).message, 'error');
+    }
+  }
+
+  async function openSyncModal() {
+    syncModalOpen = true;
+    syncingGitOps = true;
+    try {
+      syncDiff = await apiFetch<StrategySyncDiffResponse>('/api/strategy/sync/diff');
+    } catch (e) {
+      onNotify('GitOps 差分取得失敗: ' + (e as Error).message, 'error');
+    } finally {
+      syncingGitOps = false;
+    }
+  }
+
+  async function runStrategyExport() {
+    syncingGitOps = true;
+    try {
+      const res = await apiFetch<{ exported: number }>('/api/strategy/sync/export', { method: 'POST' });
+      onNotify(`specs/strategy/ へ ${res.exported} 件を書き出しました`, 'success');
+      syncDiff = await apiFetch<StrategySyncDiffResponse>('/api/strategy/sync/diff');
+    } catch (e) {
+      onNotify('GitOps エクスポート失敗: ' + (e as Error).message, 'error');
+    } finally {
+      syncingGitOps = false;
+    }
+  }
+
+  async function runStrategyImport() {
+    syncingGitOps = true;
+    try {
+      const res = await apiFetch<{ imported: number }>('/api/strategy/sync/import', { method: 'POST' });
+      onNotify(`specs/strategy/ から ${res.imported} 件を取り込みました`, 'success');
+      await loadStrategy(true);
+      syncDiff = await apiFetch<StrategySyncDiffResponse>('/api/strategy/sync/diff');
+    } catch (e) {
+      onNotify('GitOps インポート失敗: ' + (e as Error).message, 'error');
+    } finally {
+      syncingGitOps = false;
+    }
+  }
 
   $effect(() => {
     if (report?.live_run_status !== 'running') return;
@@ -65,8 +364,12 @@
   async function loadAssurance(silent = false) {
     if (!silent) loading = true;
     try {
-      const data = await apiFetch<AssuranceReport>('/api/assurance');
+      const [data, trendData] = await Promise.all([
+        apiFetch<AssuranceReport>('/api/assurance'),
+        apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => null),
+      ]);
       report = data;
+      if (trendData) trends = trendData;
       initDefaultExpansion(data);
     } catch (e) {
       if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message, 'error');
@@ -75,18 +378,91 @@
     }
   }
 
+  function cancelLiveVerify() {
+    liveAbort?.abort();
+  }
+
   async function runLiveVerify() {
+    if (runningLive) return;
     runningLive = true;
+    liveStreamStatus = '静的スキャンと go test -json を開始しています...';
+    liveStreamCounts = { passed: 0, failed: 0, skipped: 0, total: 0 };
+    liveStreamLogs = [];
+
+    const controller = new AbortController();
+    liveAbort = controller;
+
     try {
-      report = await apiFetch<AssuranceReport>('/api/assurance/verify', { method: 'POST' });
-      const s = report.summary;
-      onNotify(
-        `テスト再実行完了 (${formatDurationMS(report.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
-        'success',
-      );
+      const res = await fetch('/api/assurance/verify/stream', {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+      }
+
+      let finalReport: AssuranceReport | null = null;
+      let streamErr: string | null = null;
+
+      await readSSEStream(res, (ev) => {
+        if (ev.event === 'progress') {
+          const p = parseSSEJson<LiveProgressEvent>(ev.data);
+          if (!p) return;
+          if (p.message) {
+            liveStreamStatus = p.message;
+          }
+          if (p.type === 'test' && p.test) {
+            liveStreamCounts = {
+              passed: p.passed ?? liveStreamCounts.passed,
+              failed: p.failed ?? liveStreamCounts.failed,
+              skipped: p.skipped ?? liveStreamCounts.skipped,
+              total: p.total ?? liveStreamCounts.total,
+            };
+            const tag = (p.action || 'run').toUpperCase();
+            const dur = p.duration_ms !== undefined ? ` (${formatDurationMS(p.duration_ms)})` : '';
+            const line = `[${tag}] ${p.test}${dur}`;
+            liveStreamLogs = [...liveStreamLogs.slice(-5), line];
+            liveStreamStatus = `${p.test} — ${tag}`;
+          }
+        } else if (ev.event === 'done') {
+          const rep = parseSSEJson<AssuranceReport>(ev.data);
+          if (rep) {
+            finalReport = rep;
+            report = rep;
+          }
+        } else if (ev.event === 'error') {
+          const errPayload = parseSSEJson<{ error?: string }>(ev.data);
+          streamErr = errPayload?.error || 'テスト実行ストリームエラー';
+        }
+      });
+
+      if (streamErr) {
+        throw new Error(streamErr);
+      }
+      if (finalReport) {
+        trends = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => trends);
+        const rep = finalReport as AssuranceReport;
+        const s = rep.summary;
+        onNotify(
+          `テスト再実行完了 (${formatDurationMS(rep.live_run_duration_ms)}): ${s.live_tests_passed}/${s.live_tests_total} PASS`,
+          'success',
+        );
+      } else {
+        await loadAssurance(true);
+      }
     } catch (e) {
-      onNotify('テスト再実行エラー: ' + (e as Error).message, 'error');
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        onNotify('テスト再実行を中断しました', 'info');
+      } else {
+        onNotify('テスト再実行エラー: ' + err.message, 'error');
+      }
     } finally {
+      if (liveAbort === controller) {
+        liveAbort = null;
+      }
       runningLive = false;
     }
   }
@@ -126,7 +502,11 @@
   }
 
   function specMatches(sp: SpecAssurance, reqKey: string, reqTitle: string, q: string): boolean {
-    if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) return false;
+    if (statusFilter === 'drift') {
+      if (sp.drift?.status !== 'warning') return false;
+    } else if (statusFilter !== 'all' && sp.assurance_status !== statusFilter) {
+      return false;
+    }
     if (!q) return true;
     return (
       sp.spec.key.toLowerCase().includes(q) ||
@@ -142,6 +522,12 @@
     const passed = sp.tests.filter((t) => t.status === 'pass').length;
     const failed = sp.tests.filter((t) => t.status === 'fail').length;
     if (failed > 0) return { text: `FAIL ${failed}/${sp.tests.length}`, cls: 'ico-ng' };
+    if (sp.ac_coverage?.partial_coverage) {
+      return {
+        text: `部分カバー (${sp.ac_coverage.verified_test_ac}/${sp.ac_coverage.total_ac} AC)`,
+        cls: 'ico-warn',
+      };
+    }
     if (passed === sp.tests.length) {
       const totalMS = sp.tests.reduce((acc, t) => acc + (t.duration_ms || 0), 0);
       return { text: `${passed}/${sp.tests.length} · ${formatDurationMS(totalMS)}`, cls: 'ico-ok' };
@@ -202,6 +588,57 @@
       }))
       .filter((rq) => rq.specs.length > 0 || (statusFilter === 'all' && !q));
   });
+
+  interface SparkPoint {
+    x: number;
+    y: number;
+    snap: AssuranceSnapshot;
+  }
+
+  let sparkPoints = $derived.by((): SparkPoint[] => {
+    const snaps = trends?.snapshots ?? [];
+    if (snaps.length === 0) return [];
+    const w = 240;
+    const h = 54;
+    const padX = 8;
+    const padY = 6;
+    const scores = snaps.map((s) => s.assurance_score);
+    const minScore = Math.max(0, Math.min(...scores) - 5);
+    const maxScore = Math.min(100, Math.max(...scores, minScore + 10));
+    const span = Math.max(1, maxScore - minScore);
+    return snaps.map((snap, i) => {
+      const x = snaps.length === 1 ? w / 2 : padX + (i / (snaps.length - 1)) * (w - padX * 2);
+      const norm = (snap.assurance_score - minScore) / span;
+      const y = h - padY - norm * (h - padY * 2);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), snap };
+    });
+  });
+
+  let sparkPolyline = $derived(sparkPoints.map((p) => `${p.x},${p.y}`).join(' '));
+  let sparkArea = $derived.by(() => {
+    if (sparkPoints.length < 2) return '';
+    const first = sparkPoints[0];
+    const last = sparkPoints[sparkPoints.length - 1];
+    return `${first.x},54 ${sparkPolyline} ${last.x},54`;
+  });
+
+  let nextActions = $derived<NextBestAction[]>(
+    report?.next_best_actions ?? trends?.next_best_actions ?? [],
+  );
+  let isHealthy = $derived<boolean>(
+    Boolean(report?.healthy ?? trends?.healthy ?? false),
+  );
+
+  function formatDelta(d: number): string {
+    if (d > 0) return `+${d.toFixed(1)}pt`;
+    if (d < 0) return `${d.toFixed(1)}pt`;
+    return '±0.0pt';
+  }
+
+  function shortDate(iso: string): string {
+    if (!iso) return '';
+    return iso.slice(5, 16).replace('T', ' ');
+  }
 </script>
 
 <div class="assurance-shell">
@@ -234,6 +671,37 @@
   </div>
 </div>
 
+{#if runningLive}
+  <div class="live-stream-panel" data-testid="live-verify-stream-panel">
+    <div class="live-stream-head">
+      <div class="live-stream-title">
+        <Icon name="loader" size={14} class="spin" />
+        <span>{liveStreamStatus || 'テストを実行中...'}</span>
+      </div>
+      <div class="live-stream-metrics">
+        <span class="badge ok">PASS {liveStreamCounts.passed}</span>
+        {#if liveStreamCounts.failed > 0}
+          <span class="badge ng">FAIL {liveStreamCounts.failed}</span>
+        {/if}
+        {#if liveStreamCounts.skipped > 0}
+          <span class="badge neutral">SKIP {liveStreamCounts.skipped}</span>
+        {/if}
+        <button type="button" class="btn ghost small" onclick={cancelLiveVerify} data-testid="live-verify-cancel-btn">
+          <Icon name="ban" size={12} />
+          中断
+        </button>
+      </div>
+    </div>
+    {#if liveStreamLogs.length > 0}
+      <div class="live-stream-log">
+        {#each liveStreamLogs as line, idx (idx)}
+          <div class="live-stream-line">{line}</div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/if}
+
 {#if loading && !report}
   <div class="card muted loading-row">
     <Icon name="loader" size={16} class="spin" />
@@ -265,6 +733,10 @@
         <button class="btn ghost small" onclick={() => (charterExpanded = !charterExpanded)}>
           <Icon name={charterExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
           {charterExpanded ? `${GLOSSARY.productCharter.label}を閉じる` : `${GLOSSARY.productCharter.label}（対象ユーザー・設計原則・非目標）`}
+        </button>
+        <button class="btn secondary small" onclick={openCharterModal}>
+          <Icon name="pencil" size={13} />
+          方針を編集 / 差分確認
         </button>
         {#if report.product.repo_url}
           <a class="btn ghost small" href={report.product.repo_url} target="_blank" rel="noreferrer">
@@ -410,10 +882,132 @@
     </div>
   </section>
 
+  <!-- Time-Series Score Trend & Top 3 High-ROI Next Best Actions (Issue #26) -->
+  <section class="trends-actions-grid" data-testid="assurance-trends-actions">
+    <div class="insight-card trend-card">
+      <div class="insight-head">
+        <span class="insight-title">
+          <Icon name="bar-chart" size={14} class="ico-muted" />
+          品質保証スコア推移
+        </span>
+        <div class="trend-meta">
+          {#if trends && trends.snapshots.length >= 2}
+            <span
+              class="delta-pill {trends.delta > 0 ? 'up' : trends.delta < 0 ? 'down' : 'flat'}"
+              title="直近スナップショットとの差分"
+            >
+              {formatDelta(trends.delta)}
+            </span>
+          {/if}
+          <span class="muted tiny-txt">{trends?.snapshots.length ?? 0} 件記録</span>
+        </div>
+      </div>
+
+      {#if sparkPoints.length >= 2}
+        <div class="spark-wrap">
+          <svg viewBox="0 0 240 54" class="spark-svg" role="img" aria-label="品質保証スコア時系列グラフ">
+            <polygon points={sparkArea} class="spark-area" />
+            <polyline points={sparkPolyline} class="spark-line" />
+            {#each sparkPoints as pt (pt.snap.id)}
+              <circle cx={pt.x} cy={pt.y} r="3" class="spark-dot">
+                <title>{pt.snap.assurance_score.toFixed(1)}% ({pt.snap.commit_sha || 'local'} · {shortDate(pt.snap.recorded_at)})</title>
+              </circle>
+            {/each}
+          </svg>
+          <div class="spark-foot">
+            <span class="muted tiny-txt">
+              最古: {sparkPoints[0].snap.assurance_score.toFixed(1)}% ({sparkPoints[0].snap.commit_sha ? sparkPoints[0].snap.commit_sha.slice(0, 7) : shortDate(sparkPoints[0].snap.recorded_at)})
+            </span>
+            <span class="muted tiny-txt">
+              最新: <strong>{sparkPoints[sparkPoints.length - 1].snap.assurance_score.toFixed(1)}%</strong> ({sparkPoints[sparkPoints.length - 1].snap.commit_sha ? sparkPoints[sparkPoints.length - 1].snap.commit_sha.slice(0, 7) : shortDate(sparkPoints[sparkPoints.length - 1].snap.recorded_at)})
+            </span>
+          </div>
+        </div>
+      {:else if sparkPoints.length === 1}
+        <div class="trend-empty muted">
+          初回スナップショット（{sparkPoints[0].snap.assurance_score.toFixed(1)}%）を記録済です。次回のテスト再実行または <code>-self-check</code> で推移グラフが表示されます。
+        </div>
+      {:else}
+        <div class="trend-empty muted">
+          テスト再実行または <code>-self-check</code> を実行すると、コミットごとの品質スコア推移が自動で蓄積されます。
+        </div>
+      {/if}
+    </div>
+
+    <div class="insight-card actions-card">
+      <div class="insight-head">
+        <span class="insight-title">
+          <Icon name="zap" size={14} class={isHealthy ? 'ico-ok' : 'ico-warn'} />
+          高 ROI「次の一手」改善アクション
+        </span>
+        <span class="muted tiny-txt">{isHealthy ? '100% 達成' : `Top ${nextActions.length}`}</span>
+      </div>
+
+      {#if isHealthy && nextActions.length === 0}
+        <div class="healthy-banner" data-testid="assurance-healthy-banner">
+          <Icon name="check-circle" size={16} class="ico-ok" />
+          <div>
+            <strong>全仕様 100% 品質保証を達成中</strong>
+            <div class="muted tiny-txt">優先対応が必要な未カバー・EARS 違反・失敗テストはありません。</div>
+          </div>
+        </div>
+      {:else if nextActions.length === 0}
+        <div class="trend-empty muted">改善候補となる仕様がまだ登録されていません。</div>
+      {:else}
+        <div class="action-list">
+          {#each nextActions as act (act.spec_key + ':' + act.category)}
+            <button
+              type="button"
+              class="action-item"
+              data-testid="next-best-action"
+              onclick={() => onOpenSpec(act.spec_key)}
+            >
+              <span class="rank-badge">#{act.rank}</span>
+              <div class="action-body">
+                <div class="action-top">
+                  <code class="action-key">{act.spec_key}</code>
+                  <span class="action-title">{act.title}</span>
+                  <span class="impact-pill">+{act.impact_points.toFixed(1)}pt</span>
+                  {#if act.unlocks_full_req}
+                    <span class="unlock-pill">REQ 100%</span>
+                  {/if}
+                </div>
+                <div class="action-reason muted">{act.reason}</div>
+              </div>
+              <Icon name="arrow-right" size={13} class="ico-muted action-arrow" />
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  </section>
+
   {#if report.orphan_keys.length > 0}
     <div class="orphan-alert">
       <Icon name="alert-triangle" size={15} />
       <span><strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する仕様が未登録です）</span>
+    </div>
+  {/if}
+
+  {#if (report.summary.drift_warning_specs ?? 0) > 0}
+    <div class="drift-alert" role="status" data-testid="assurance-drift-banner">
+      <div class="drift-alert-left">
+        <Icon name="alert-triangle" size={15} class="ico-warn" />
+        <span>
+          <strong>仕様ドリフト疑い ({report.summary.drift_warning_specs}件):</strong>
+          仕様更新以降に実装コードのみが複数回更新された、または未記載変更が未解消の仕様があります。
+        </span>
+      </div>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={() => {
+          statusFilter = statusFilter === 'drift' ? 'all' : 'drift';
+          viewMode = 'list';
+        }}
+      >
+        {statusFilter === 'drift' ? 'すべて表示' : 'ドリフト疑いを絞り込む'}
+      </button>
     </div>
   {/if}
 
@@ -435,6 +1029,13 @@
           { id: 'static_ok', label: '静的OK' },
           { id: 'warning', label: '要確認' },
           { id: 'failed', label: '不整合' },
+          {
+            id: 'drift',
+            label:
+              (report.summary.drift_warning_specs ?? 0) > 0
+                ? `ドリフト疑い (${report.summary.drift_warning_specs})`
+                : 'ドリフト疑い',
+          },
         ] as opt (opt.id)}
           <button
             class="seg-btn {statusFilter === opt.id ? 'active' : ''}"
@@ -459,6 +1060,16 @@
           <Icon name="list" size={13} />
           リスト
         </button>
+        <button
+          class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}"
+          onclick={() => {
+            viewMode = 'strategy';
+            loadStrategy(false);
+          }}
+        >
+          <Icon name="target" size={13} />
+          戦略・KPI
+        </button>
       </div>
       {#if viewMode === 'list'}
         <div class="expand-controls">
@@ -472,8 +1083,202 @@
     </div>
   </div>
 
-  <!-- End-to-End Assurance Chain: Bird's-Eye Node Graph OR Flat List -->
-  {#if filteredReqs.length === 0 && filteredUnlinked.length === 0}
+  <!-- End-to-End Assurance Chain: Bird's-Eye Node Graph, Flat List, or Strategy & KPI View -->
+  {#if viewMode === 'strategy'}
+    <section class="strategy-section">
+      <div class="strategy-bar">
+        <div class="strategy-bar-left">
+          <h3>
+            <Icon name="target" size={16} class="ico-ok" />
+            戦略テーマ・成功指標 KPI 進捗
+            <HelpTooltip
+              text="各戦略テーマに対象ペルソナ・KPI・ユーザーストーリー紐づけを必須とし、配下の要件・仕様の記述ルール準拠率と実測テスト PASS 率を自動集約します。"
+              label="戦略テーマの説明"
+              align="left"
+            />
+          </h3>
+          <div class="segmented">
+            {#each [
+              { id: 'all', label: 'すべて' },
+              { id: 'active', label: '進行中' },
+              { id: 'achieved', label: '達成' },
+              { id: 'paused', label: '保留' },
+            ] as opt (opt.id)}
+              <button
+                class="seg-btn {strategyStatusFilter === opt.id ? 'active' : ''}"
+                onclick={() => {
+                  strategyStatusFilter = opt.id as typeof strategyStatusFilter;
+                  loadStrategy(false);
+                }}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+        </div>
+        <div class="strategy-bar-actions">
+          <button class="btn secondary small" onclick={openSyncModal}>
+            <Icon name="git-pull-request" size={13} />
+            GitOps 差分・PR導線
+          </button>
+          <button class="btn small" onclick={openNewThemeModal}>
+            <Icon name="plus" size={13} />
+            戦略テーマ追加
+          </button>
+        </div>
+      </div>
+
+      {#if unlinkedStories.length > 0}
+        <div class="strategy-gap-banner">
+          <Icon name="alert-triangle" size={15} class="ico-warn" />
+          <span>
+            戦略テーマ未紐づけのユーザーストーリー ({unlinkedStories.length}件):
+          </span>
+          <div class="gap-chips">
+            {#each unlinkedStories as st (st.key)}
+              <button class="chip-link" onclick={() => onOpenSpec(st.key)}>
+                {st.key}: {st.title}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if loadingStrategy && strategyThemes.length === 0}
+        <div class="card muted loading-row">
+          <Icon name="loader" size={16} class="spin" />
+          戦略テーマと進捗を集約中...
+        </div>
+      {:else if strategyThemes.length === 0}
+        <div class="card muted">
+          登録されている戦略テーマはありません。「戦略テーマ追加」または GitOps インポートから登録してください。
+        </div>
+      {:else}
+        <div class="strategy-grid">
+          {#each strategyThemes as th (th.key)}
+            <article class="strategy-card" class:has-gap={th.progress.has_story_gap}>
+              <div class="strategy-card-head">
+                <div class="strategy-title-wrap">
+                  <span class="badge neutral mono">{th.key}</span>
+                  <span class="badge prio">優先度 {th.priority_score}</span>
+                  {#if th.timeframe}
+                    <span class="badge neutral">{th.timeframe}</span>
+                  {/if}
+                  <span class="badge {th.status === 'achieved' ? 'ok' : th.status === 'active' ? 'info' : 'neutral'}">
+                    {th.status}
+                  </span>
+                </div>
+                <div class="strategy-card-btns">
+                  <button class="btn ghost small" onclick={() => openEditThemeModal(th)} title="編集">
+                    <Icon name="pencil" size={13} />
+                  </button>
+                  <button class="btn ghost small" onclick={() => deleteTheme(th.key)} title="削除">
+                    <Icon name="trash" size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <h4 class="strategy-title">{th.title}</h4>
+              {#if th.objective}
+                <p class="strategy-obj">{th.objective}</p>
+              {/if}
+
+              <div class="strategy-meta-row">
+                <span class="meta-pill">
+                  <Icon name="users" size={12} />
+                  対象: <strong>{th.target_persona}</strong>
+                </span>
+                <span class="meta-pill kpi">
+                  <Icon name="target" size={12} />
+                  KPI: <strong>{th.kpi_name}</strong>
+                  <code>{th.kpi_current || '-'} / {th.kpi_target}{th.kpi_unit}</code>
+                </span>
+              </div>
+
+              <div class="strategy-metrics">
+                <div class="s-metric">
+                  <div class="s-metric-label">
+                    <span>記述ルール準拠率</span>
+                    <strong>{th.progress.ears_compliance_pct}% ({th.progress.ears_compliant_count}/{th.progress.spec_count})</strong>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill ok" style="width:{th.progress.ears_compliance_pct}%"></div>
+                  </div>
+                </div>
+                <div class="s-metric">
+                  <div class="s-metric-label">
+                    <span>実装カバレッジ</span>
+                    <strong>{th.progress.impl_coverage_pct}% ({th.progress.impl_evidenced_count}/{th.progress.spec_count})</strong>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill info" style="width:{th.progress.impl_coverage_pct}%"></div>
+                  </div>
+                </div>
+                <div class="s-metric">
+                  <div class="s-metric-label">
+                    <span>実測テスト PASS 率</span>
+                    <strong>{th.progress.test_pass_pct}% ({th.progress.tests_passed}/{th.progress.tests_total})</strong>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill ok" style="width:{th.progress.test_pass_pct}%"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="strategy-links">
+                <div class="links-header">
+                  <span>
+                    紐づくユーザーストーリー ({th.progress.story_count}) · 下流 要件 {th.progress.req_count} / 仕様 {th.progress.spec_count}
+                  </span>
+                  {#if th.progress.has_story_gap}
+                    <span class="badge warn">STORY 未紐づけ</span>
+                  {/if}
+                </div>
+                <div class="story-chip-row">
+                  {#each th.linked_stories as sk (sk)}
+                    <span class="story-chip">
+                      <button class="chip-open" onclick={() => onOpenSpec(sk)}>{sk}</button>
+                      <button
+                        class="chip-x"
+                        onclick={() => unlinkStoryFromTheme(th.key, sk)}
+                        title="紐づけ解除"
+                        aria-label={`${sk} の紐づけ解除`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  {/each}
+                  <div class="story-add-inline">
+                    <select
+                      class="dark-select"
+                      value={linkStoryChoice[th.key] || ''}
+                      onchange={(e) =>
+                        (linkStoryChoice = {
+                          ...linkStoryChoice,
+                          [th.key]: (e.currentTarget as HTMLSelectElement).value,
+                        })}
+                    >
+                      <option value="">+ STORY を選択...</option>
+                      {#each allStories.filter((s) => !th.linked_stories.includes(s.key)) as st (st.key)}
+                        <option value={st.key}>{st.key}: {st.title}</option>
+                      {/each}
+                    </select>
+                    <button
+                      class="btn secondary small"
+                      disabled={!linkStoryChoice[th.key]}
+                      onclick={() => linkStoryToTheme(th.key)}
+                    >
+                      紐づけ
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {:else if filteredReqs.length === 0 && filteredUnlinked.length === 0}
     <div class="card muted">条件に一致する要件・仕様はありません。</div>
   {:else if viewMode === 'graph'}
     <AssuranceGraph
@@ -552,6 +1357,16 @@
                     <Icon name="flask" size={13} />
                     {tm.text}
                   </span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      data-testid="spec-drift-badge-{sp.spec.key}"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い{sp.drift.impl_commits_since_spec > 0 ? ` (${sp.drift.impl_commits_since_spec}件)` : ''}
+                    </span>
+                  {/if}
                   {#if sp.latest_pr_check}
                     <span
                       class="badge {sp.latest_pr_check.verdict === 'consistent' ? 'ok' : sp.latest_pr_check.verdict === 'inconsistent' ? 'ng' : 'warn'}"
@@ -569,7 +1384,33 @@
 
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  {#if sp.drift?.status === 'warning'}
+                    <div class="drift-detail-box" data-testid="spec-drift-detail-{sp.spec.key}">
+                      <div class="drift-detail-head">
+                        <Icon name="alert-triangle" size={14} class="ico-warn" />
+                        <strong>仕様ドリフト疑い</strong>
+                        {#if sp.drift.impl_commits_since_spec > 0}
+                          <span class="badge warn">実装先行 +{sp.drift.impl_commits_since_spec} コミット</span>
+                        {/if}
+                      </div>
+                      {#if sp.drift.reasons?.length}
+                        <ul class="drift-reason-list">
+                          {#each sp.drift.reasons as reason, idx (idx)}
+                            <li>{reason}</li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      {#if sp.drift.drifted_files?.length}
+                        <div class="drift-files-row">
+                          <span class="muted">先行変更コード:</span>
+                          {#each sp.drift.drifted_files as f (f)}
+                            <code>{f}</code>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
@@ -648,6 +1489,15 @@
                   <span class="metric-chip"><Icon name="file-code" size={13} /> {sp.ears.clauses.length}</span>
                   <span class="metric-chip"><Icon name="code" size={13} /> {sp.implementations.length}</span>
                   <span class="metric-chip {tm.cls}"><Icon name="flask" size={13} /> {tm.text}</span>
+                  {#if sp.drift?.status === 'warning'}
+                    <span
+                      class="badge warn drift-badge"
+                      title={sp.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
+                    >
+                      <Icon name="alert-triangle" size={11} />
+                      ドリフト疑い
+                    </span>
+                  {/if}
                   <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>
                     <Icon name="external-link" size={12} />
                     詳細
@@ -656,7 +1506,7 @@
               </div>
               {#if isOpen}
                 <div class="spec-drawer">
-                  <EarsCardList lint={sp.ears} compact={true} />
+                  <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
                   <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
                 </div>
               {/if}
@@ -669,6 +1519,266 @@
   {/if}
 {/if}
 </div>
+
+
+{#if charterModalOpen && charterDraft}
+  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="プロダクト方針の編集">
+    <div class="modal-panel wide">
+      <div class="modal-head">
+        <h3>
+          <Icon name="compass" size={16} />
+          specs/product.md 編集 & GitOps 差分確認
+        </h3>
+        <button class="btn ghost small" onclick={() => (charterModalOpen = false)}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      <div class="modal-body two-col">
+        <div class="form-col">
+          <div class="field-row two">
+            <label>
+              プロダクト名 *
+              <input type="text" bind:value={charterDraft.name} />
+            </label>
+            <label>
+              バージョン
+              <input type="text" bind:value={charterDraft.version} />
+            </label>
+          </div>
+          <label>
+            タグライン
+            <input type="text" bind:value={charterDraft.tagline} />
+          </label>
+          <label>
+            目的 (Purpose) *
+            <textarea rows="3" bind:value={charterDraft.purpose}></textarea>
+          </label>
+          <div class="sub-box">
+            <div class="sub-box-head">
+              <span>対象ユーザー (ペルソナ) *</span>
+              <button
+                class="btn ghost small"
+                onclick={() =>
+                  charterDraft &&
+                  (charterDraft.personas = [...charterDraft.personas, { role: '', goal: '' }])}
+              >
+                + 追加
+              </button>
+            </div>
+            {#each charterDraft.personas as p, idx (idx)}
+              <div class="persona-edit-row">
+                <input type="text" placeholder="役割" bind:value={p.role} />
+                <input type="text" placeholder="達成したい目的" bind:value={p.goal} />
+                <button
+                  class="btn ghost small"
+                  onclick={() =>
+                    charterDraft &&
+                    (charterDraft.personas = charterDraft.personas.filter((_, i) => i !== idx))}
+                >
+                  <Icon name="trash" size={12} />
+                </button>
+              </div>
+            {/each}
+          </div>
+          <label>
+            設計原則 (1行につき1項目) *
+            <textarea
+              rows="4"
+              value={charterDraft.principles.join('\n')}
+              oninput={(e) =>
+                charterDraft &&
+                (charterDraft.principles = (e.currentTarget as HTMLTextAreaElement).value.split('\n'))}
+            ></textarea>
+          </label>
+          <label>
+            非目標 Non-Goals (1行につき1項目) *
+            <textarea
+              rows="4"
+              value={charterDraft.non_goals.join('\n')}
+              oninput={(e) =>
+                charterDraft &&
+                (charterDraft.non_goals = (e.currentTarget as HTMLTextAreaElement).value.split('\n'))}
+            ></textarea>
+          </label>
+          <label>
+            ミッション本文 (Markdown)
+            <textarea rows="4" bind:value={charterDraft.body_md}></textarea>
+          </label>
+        </div>
+        <div class="diff-col">
+          <div class="sub-box-head">
+            <span>GitOps 差分プレビュー (specs/product.md)</span>
+            <button class="btn secondary small" onclick={previewCharterDiff} disabled={diffingCharter}>
+              差分を再計算
+            </button>
+          </div>
+          {#if charterDiff}
+            {#if charterDiff.unified_diff}
+              <pre class="diff-pre">{charterDiff.unified_diff}</pre>
+            {:else}
+              <p class="muted small-txt">現在の specs/product.md との差分はありません。</p>
+            {/if}
+            {#if charterDiff.git_head_diff}
+              <div class="sub-box-head" style="margin-top:10px;">
+                <span>Git HEAD との差分</span>
+              </div>
+              <pre class="diff-pre">{charterDiff.git_head_diff}</pre>
+            {/if}
+          {/if}
+          <div class="pr-guide-box">
+            <div class="sub-box-head">
+              <span>PR 作成導線</span>
+              <button class="btn ghost small" onclick={copyPrCommands}>コマンドをコピー</button>
+            </div>
+            <p class="muted small-txt">
+              保存後、ブランチを作成して <code>specs/product.md</code> と <code>specs/strategy/</code> をコミットし PR を作成してください。
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" onclick={() => (charterModalOpen = false)}>閉じる</button>
+        <button class="btn" onclick={saveCharter} disabled={savingCharter}>
+          {savingCharter ? '保存中...' : 'specs/product.md を保存'}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if themeModalOpen}
+  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="戦略テーマ編集">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3>
+          <Icon name="target" size={16} />
+          {editingThemeKey ? `${editingThemeKey} を編集` : '新規戦略テーマを作成'}
+        </h3>
+        <button class="btn ghost small" onclick={() => (themeModalOpen = false)}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      <div class="modal-body">
+        <label>
+          テーマ名 *
+          <input type="text" placeholder="例: 6層品質保証チェーンの完全自動化" bind:value={themeForm.title} />
+        </label>
+        <div class="field-row two">
+          <label>
+            対象ペルソナ *
+            <input type="text" placeholder="例: Product Owner" bind:value={themeForm.target_persona} />
+          </label>
+          <label>
+            対象期間
+            <input type="text" placeholder="例: 2026-Q4" bind:value={themeForm.timeframe} />
+          </label>
+        </div>
+        <div class="field-row three">
+          <label>
+            成功指標 (KPI) 名 *
+            <input type="text" placeholder="例: 総合品質保証スコア" bind:value={themeForm.kpi_name} />
+          </label>
+          <label>
+            現在値
+            <input type="text" placeholder="例: 88" bind:value={themeForm.kpi_current} />
+          </label>
+          <label>
+            目標値 *
+            <input type="text" placeholder="例: 95" bind:value={themeForm.kpi_target} />
+          </label>
+        </div>
+        <div class="field-row three">
+          <label>
+            単位
+            <input type="text" placeholder="%" bind:value={themeForm.kpi_unit} />
+          </label>
+          <label>
+            優先度スコア (1-100)
+            <input type="number" min="1" max="100" bind:value={themeForm.priority_score} />
+          </label>
+          <label>
+            ステータス
+            <select class="dark-select" bind:value={themeForm.status}>
+              <option value="active">active</option>
+              <option value="achieved">achieved</option>
+              <option value="paused">paused</option>
+              <option value="archived">archived</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          戦略目的 (Objective)
+          <textarea rows="3" bind:value={themeForm.objective}></textarea>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" onclick={() => (themeModalOpen = false)}>キャンセル</button>
+        <button class="btn" onclick={saveTheme} disabled={savingTheme}>
+          {savingTheme ? '保存中...' : '保存'}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if syncModalOpen}
+  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="戦略 GitOps 同期">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3>
+          <Icon name="git-pull-request" size={16} />
+          戦略テーマ & product.md GitOps 同期
+        </h3>
+        <button class="btn ghost small" onclick={() => (syncModalOpen = false)}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      <div class="modal-body">
+        {#if syncingGitOps && !syncDiff}
+          <p class="muted">差分を確認中...</p>
+        {:else if syncDiff}
+          <div class="sub-box">
+            <div class="sub-box-head">
+              <span>specs/product.md</span>
+              <span class="badge {syncDiff.product_diff.has_changes ? 'warn' : 'ok'}">
+                {syncDiff.product_diff.has_changes ? 'Git 未コミット差分あり' : '同期済み'}
+              </span>
+            </div>
+            {#if syncDiff.product_diff.git_head_diff}
+              <pre class="diff-pre">{syncDiff.product_diff.git_head_diff}</pre>
+            {/if}
+          </div>
+          <div class="sub-box">
+            <div class="sub-box-head">
+              <span>specs/strategy/*.md 差分一覧</span>
+            </div>
+            {#if syncDiff.themes.length === 0}
+              <p class="muted small-txt">差分はありません。</p>
+            {:else}
+              <ul class="sync-list">
+                {#each syncDiff.themes as d (d.key)}
+                  <li>
+                    <span class="mono">{d.key}</span>
+                    <span>{d.title}</span>
+                    <span class="badge {d.status === 'in_sync' ? 'ok' : 'warn'}">{d.status}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" onclick={runStrategyImport} disabled={syncingGitOps}>
+          Git → DB へ取り込む
+        </button>
+        <button class="btn" onclick={runStrategyExport} disabled={syncingGitOps}>
+          DB → specs/strategy/ へ書き出す
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
   .assurance-shell {
@@ -1146,5 +2256,637 @@
   }
   .story-reqs {
     padding: 12px 14px 2px;
+  }
+  .drift-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: rgba(245, 158, 11, 0.09);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .drift-alert-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .drift-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .drift-detail-box {
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drift-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .drift-reason-list {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.5;
+  }
+  .drift-files-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .drift-files-row code {
+    font-family: var(--mono);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .live-stream-panel {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .live-stream-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .live-stream-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .live-stream-metrics {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .live-stream-log {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .live-stream-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .trends-actions-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.45fr);
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .insight-card {
+    background: var(--surface, var(--card-bg, #111827));
+    border: 1px solid var(--border, #263042);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .insight-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .insight-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .trend-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tiny-txt {
+    font-size: 11px;
+  }
+  .delta-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .delta-pill.up {
+    background: rgba(16, 185, 129, 0.16);
+    color: var(--green, #10b981);
+  }
+  .delta-pill.down {
+    background: rgba(239, 68, 68, 0.16);
+    color: var(--red, #ef4444);
+  }
+  .delta-pill.flat {
+    background: rgba(148, 163, 184, 0.16);
+    color: var(--muted, #94a3b8);
+  }
+  .spark-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .spark-svg {
+    width: 100%;
+    height: 54px;
+    display: block;
+    overflow: visible;
+  }
+  .spark-area {
+    fill: rgba(59, 130, 246, 0.14);
+  }
+  .spark-line {
+    fill: none;
+    stroke: var(--blue, #3b82f6);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .spark-dot {
+    fill: var(--blue, #3b82f6);
+    stroke: var(--surface, #0f172a);
+    stroke-width: 1.5;
+  }
+  .spark-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .trend-empty {
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 6px 2px;
+  }
+  .healthy-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    font-size: 12px;
+  }
+  .action-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .action-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #263042);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .action-item:hover {
+    border-color: var(--blue, #3b82f6);
+    background: rgba(59, 130, 246, 0.08);
+  }
+  .rank-badge {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--amber, #f59e0b);
+    flex-shrink: 0;
+    width: 20px;
+  }
+  .action-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .action-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .action-key {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .action-title {
+    font-weight: 600;
+  }
+  .impact-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.15);
+    color: var(--green, #10b981);
+  }
+  .unlock-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.16);
+    color: var(--blue, #3b82f6);
+  }
+  .action-reason {
+    font-size: 11px;
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+  :global(.action-arrow) {
+    flex-shrink: 0;
+  }
+  @media (max-width: 860px) {
+    .trends-actions-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+
+  .strategy-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .strategy-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .strategy-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .strategy-bar-left h3 {
+    margin: 0;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .strategy-bar-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .strategy-gap-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 12.5px;
+  }
+  .gap-chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .chip-link {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .strategy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 12px;
+  }
+  .strategy-card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .strategy-card.has-gap {
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+  .strategy-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .strategy-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .strategy-card-btns {
+    display: flex;
+    gap: 4px;
+  }
+  .strategy-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+  }
+  .strategy-obj {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .strategy-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+  }
+  .strategy-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .s-metric-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .progress-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .progress-fill.ok {
+    height: 100%;
+    background: var(--green, #22c55e);
+  }
+  .progress-fill.info {
+    height: 100%;
+    background: var(--accent, #38bdf8);
+  }
+  .strategy-links {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .links-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .story-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .story-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: rgba(56, 189, 248, 0.08);
+  }
+  .chip-open {
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 3px 6px;
+    cursor: pointer;
+  }
+  .chip-x {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 3px 6px;
+    cursor: pointer;
+  }
+  .story-add-inline {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .dark-select {
+    background: #141923;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 15, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 60;
+  }
+  .modal-panel {
+    width: min(640px, 100%);
+    max-height: 90dvh;
+    background: #101521;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-panel.wide {
+    width: min(1040px, 100%);
+  }
+  .modal-head,
+  .modal-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-foot {
+    border-bottom: 0;
+    border-top: 1px solid var(--border);
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .modal-head h3 {
+    margin: 0;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal-body.two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .form-col,
+  .diff-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .modal-body label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .modal-body input,
+  .modal-body textarea {
+    background: #161c2a;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  .field-row.two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .field-row.three {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+  }
+  .sub-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sub-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .persona-edit-row {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr auto;
+    gap: 6px;
+    align-items: center;
+  }
+  .diff-pre {
+    margin: 0;
+    padding: 10px;
+    background: #0b0f18;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    overflow: auto;
+    max-height: 260px;
+    white-space: pre-wrap;
+  }
+  .pr-guide-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    background: rgba(56, 189, 248, 0.05);
+  }
+  .sync-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sync-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
   }
 </style>

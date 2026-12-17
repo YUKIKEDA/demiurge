@@ -865,7 +865,7 @@
                 prNumber={sp.latest_pr_check?.pr_number}
                 showExecutionEnv={true}
               />
-              <EarsCardList lint={sp.ears} compact={true} />
+              <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
               <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
             {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
               {@const detail = getSelectedEvidence(selectedNode)!}
