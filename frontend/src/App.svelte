@@ -29,6 +29,7 @@
     type RouteState,
   } from './lib/navigation';
   import Icon, { type IconName } from './components/Icon.svelte';
+  import DiscoveryTab from './components/DiscoveryTab.svelte';
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
@@ -61,6 +62,7 @@
   }
 
   const navItems: { id: NavTabId; label: string; help: string; icon: IconName }[] = [
+    { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
     { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
     { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
     { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
@@ -656,7 +658,14 @@
   </div>
 
   <div class="tab-stage">
-    {#if activeTab === 'assurance'}
+    {#if activeTab === 'discovery'}
+      <DiscoveryTab
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
+      />
+    {:else if activeTab === 'assurance'}
       <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
     {:else if activeTab === 'specs'}
       <SpecsRunnerTab
