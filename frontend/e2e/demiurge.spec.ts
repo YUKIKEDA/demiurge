@@ -1316,4 +1316,96 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('18. Issue #66: 1行テレメトリ・高密度リスト・戦略スクロール・RBAC・Esc', async ({ page }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    const h = async (s: string) => (await page.locator(s).boundingBox())!.height;
+    const tid = (id: string) => page.getByTestId(id);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(tid('telemetry-bar')).toBeVisible();
+    const g0 = await h('.graph-shell');
+    expect(g0 / 900).toBeGreaterThanOrEqual(0.72);
+
+    await tid('charter-btn').click();
+    const dlg = page.getByRole('dialog', { name: 'プロダクト方針' });
+    await expect(dlg).toContainText('対象ユーザー');
+    await expect(dlg.getByTestId('modal-edit-btn')).toHaveCount(0);
+    await expect(dlg.getByTestId('modal-login-btn')).toBeVisible();
+    expect(await h('.graph-shell')).toBeGreaterThanOrEqual(g0 - 2);
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+
+    await page.locator('.g-node.layer-spec').first().click();
+    await expect(page.locator('.inspector')).toBeVisible();
+    await page.locator('button[title="グラフを最大化"]').click();
+    await expect(page.locator('.graph-shell.maximized')).toBeVisible();
+    await page.locator('.graph-viewport').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.graph-shell.maximized')).toHaveCount(0);
+    await expect(page.locator('.inspector')).toBeVisible();
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(80);
+    expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
+    await tid('ai-chat-toggle-btn').click();
+    expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
+    await tid('ai-chat-toggle-btn').click();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'リスト' }).click();
+    expect((await h('[data-testid="assurance-list-view"]')) / 900).toBeGreaterThanOrEqual(0.72);
+    const n = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.story-row,.req-row,.spec-row')).filter((r) => {
+        const b = r.getBoundingClientRect();
+        return b.height > 0 && b.top >= 0 && b.bottom <= 900;
+      }).length,
+    );
+    expect(n).toBeGreaterThanOrEqual(12);
+    const w = page.locator('.spec-row-wrap').first();
+    await w.locator('.chev').click();
+    await expect(w.locator('.spec-drawer')).toBeVisible();
+
+    await page.route('**/api/strategy/themes*', (r) =>
+      r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          themes: [1, 2, 3, 4, 5, 6].map((i) => ({
+            id: i, key: `STRAT-00${i}`, title: `T${i}`, objective: 'O', target_persona: 'P',
+            kpi_name: 'K', kpi_target: '5', kpi_current: '8', kpi_unit: '%', priority_score: 80, timeframe: 'Q4',
+            status: 'active', linked_stories: [], created_at: '', updated_at: '',
+            progress: { story_count: 0, req_count: 0, spec_count: 2, ears_compliant_count: 2, ears_compliance_pct: 100, impl_evidenced_count: 1, impl_coverage_pct: 50, tests_passed: 2, tests_total: 2, test_pass_pct: 100, has_story_gap: false },
+          })),
+          unlinked_stories: [], all_stories: [],
+        }),
+      }),
+    );
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole('button', { name: '戦略・KPI' }).click();
+    await expect(tid('edit-charter-btn')).toHaveCount(0);
+    await expect(tid('add-theme-btn')).toHaveCount(0);
+    await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
+    expect(await page.locator('.progress-fill.info').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(88, 166, 255)');
+
+    const sc = await tid('strategy-view').evaluate((e) => {
+      e.scrollTop = e.scrollHeight;
+      return { oy: getComputedStyle(e).overflowY, st: e.scrollTop };
+    });
+    expect(sc.oy).toBe('auto');
+    expect(sc.st).toBeGreaterThan(100);
+    await expect(tid('theme-card-STRAT-006')).toBeInViewport();
+
+    await tid('charter-login-btn').click();
+    const ad = page.getByRole('dialog');
+    await ad.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await ad.getByRole('button', { name: '管理者として認証' }).click();
+    await ad.getByTestId('modal-close-btn').click();
+    await expect(tid('edit-charter-btn')).toBeVisible();
+    await expect(tid('add-theme-btn')).toBeVisible();
+    expect(errs).toEqual([]);
+  });
 });

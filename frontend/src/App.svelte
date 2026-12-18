@@ -667,7 +667,7 @@
         onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'assurance'}
-      <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} />
+      <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} canManage={adminStatus?.can_manage ?? false} onRequestAdminLogin={() => openSettingsModal('github', true)} />
     {:else if activeTab === 'specs'}
       <SpecsRunnerTab
         initialComponent={selectedComponent}
