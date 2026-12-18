@@ -78,4 +78,14 @@ describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SP
     expect(matrixSrc).toContain('GLOSSARY.stageBehavioral.label');
     expect(matrixSrc).toContain('GLOSSARY.stageSemantic.label');
   });
+
+  it('enforces Issue #66 strategy scroll, blue info bar, RBAC guards, Charter Modal, and graph Escape', () => {
+    const pat = componentSources['../components/ProductAssuranceTab.svelte'] || '';
+    const ag = componentSources['../components/AssuranceGraph.svelte'] || '';
+    expect(pat).toMatch(/\.strategy-view\s*\{[^}]*overflow-y:\s*auto/s);
+    expect(pat).toMatch(/\.progress-fill\.info\s*\{[^}]*background:\s*var\(--blue\)/s);
+    expect(pat).toContain("import Modal from './ui/Modal.svelte'");
+    expect(pat).toContain('if (!canManage)');
+    expect(ag).toContain('document.querySelector(\'[role="dialog"]\')');
+  });
 });

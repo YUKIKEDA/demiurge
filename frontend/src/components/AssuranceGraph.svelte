@@ -191,9 +191,9 @@
   $effect(() => {
     if (!isMaximized && !selectedId) return;
     const onWinKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!isMaximized && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
       if (isMaximized) {
         e.preventDefault();
         isMaximized = false;
@@ -317,6 +317,9 @@
       e.preventDefault();
       fitToView();
     } else if (e.key === 'Escape') {
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
       if (isMaximized) {
         isMaximized = false;
         window.requestAnimationFrame(() => fitToView());

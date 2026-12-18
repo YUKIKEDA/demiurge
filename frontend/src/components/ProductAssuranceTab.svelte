@@ -19,7 +19,7 @@
   import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
-  import { renderMarkdown } from '../lib/markdown';
+  import Modal from './ui/Modal.svelte';
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
@@ -30,9 +30,13 @@
   interface Props {
     onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
+    canManage?: boolean;
+    onRequestAdminLogin?: () => void;
   }
 
-  let { onNotify, onOpenSpec }: Props = $props();
+  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin }: Props = $props();
+  const STRAT_JA: Record<string, string> = { active: '進行中', achieved: '達成', paused: '保留', archived: 'アーカイブ' };
+  const sumMd = (m = '') => m.replace(/^##\s*背景・目的\s*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*`>~_-]/g, '').replace(/\s+/g, ' ').trim();
 
   interface LiveProgressEvent {
     type: string;
@@ -65,7 +69,7 @@
   let viewMode = $state<'graph' | 'list' | 'strategy'>('graph');
   let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed' | 'drift'>('all');
   let searchText = $state('');
-  let charterExpanded = $state(false);
+  let charterView = $state(false);
   let expandedSpecs = $state<Record<string, boolean>>({});
   let initializedExpand = false;
 
@@ -126,7 +130,9 @@
   }
 
   function openCharterModal() {
+    if (!canManage) { onRequestAdminLogin?.(); return; }
     if (!report) return;
+    charterView = false;
     const p = report.product;
     charterDraft = {
       ...p,
@@ -350,13 +356,7 @@
       ...(rep.unlinked_specs || []),
     ];
     for (const sp of allSpecs) {
-      if (sp.assurance_status === 'failed' || sp.assurance_status === 'warning') {
-        next[sp.spec.key] = true;
-        hasIssue = true;
-      }
-    }
-    if (!hasIssue && allSpecs.length > 0) {
-      next[allSpecs[0].spec.key] = true;
+      if (sp.assurance_status === 'failed') next[sp.spec.key] = true;
     }
     expandedSpecs = next;
   }
@@ -649,8 +649,10 @@
       {GLOSSARY.navAssurance.label}
       <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
-    <div class="muted subtitle">
-      {GLOSSARY.sixLayerChain.label} (<code>go test -json</code>)
+    <div class="segmented" role="tablist" aria-label="表示切替">
+      <button type="button" class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}" onclick={() => (viewMode = 'graph')}><Icon name="network" size={13} /> 全体グラフ</button>
+      <button type="button" class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}" onclick={() => (viewMode = 'list')}><Icon name="list" size={13} /> リスト</button>
+      <button type="button" class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}" onclick={() => { viewMode = 'strategy'; loadStrategy(false); }}><Icon name="target" size={13} /> 戦略・KPI</button>
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
@@ -661,7 +663,7 @@
     <button class="btn" onclick={runLiveVerify} disabled={runningLive || report?.live_run_status === 'running'}>
       {#if runningLive || report?.live_run_status === 'running'}
         <Icon name="loader" size={14} class="spin" />
-        go test -json 実行中...
+        テスト実行中...
       {:else}
         <Icon name="play" size={14} />
         {GLOSSARY.rerunTests.label}
@@ -708,7 +710,8 @@
     {GLOSSARY.productCharter.label}と品質保証チェーンを読み込み中...
   </div>
 {:else if report}
-  <!-- Layer 1: Compact Collapsible Product Charter -->
+  <div class={viewMode === 'strategy' ? 'strategy-view' : 'wb-body'} data-testid={viewMode === 'strategy' ? 'strategy-view' : undefined}>
+  {#if viewMode === 'strategy'}
   <section class="charter-card">
     <div class="charter-top">
       <div class="charter-ident">
@@ -719,25 +722,19 @@
             <span class="badge neutral">v{report.product.version}</span>
           {/if}
           <span class="badge {report.product.loaded ? 'neutral' : 'warn'}">
-            {report.product.loaded ? report.product.source_file : 'product.md 未配置'}
+            {report.product.loaded ? 'specs/product.md' : 'product.md 未配置'}
           </span>
           <HelpTooltip text={GLOSSARY.productCharter.help} label="プロダクト方針の説明" align="left" />
         </div>
         {#if report.product.purpose}
-          <p class="purpose-text" class:expanded={charterExpanded}>{report.product.purpose}</p>
+          <p class="purpose-text expanded">{report.product.purpose}</p>
         {:else if report.product.tagline}
           <p class="purpose-text muted">{report.product.tagline}</p>
         {/if}
       </div>
       <div class="charter-actions">
-        <button class="btn ghost small" onclick={() => (charterExpanded = !charterExpanded)}>
-          <Icon name={charterExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
-          {charterExpanded ? `${GLOSSARY.productCharter.label}を閉じる` : `${GLOSSARY.productCharter.label}（対象ユーザー・設計原則・非目標）`}
-        </button>
-        <button class="btn secondary small" onclick={openCharterModal}>
-          <Icon name="pencil" size={13} />
-          方針を編集 / 差分確認
-        </button>
+        {#if canManage}<button type="button" class="btn secondary small" data-testid="edit-charter-btn" onclick={openCharterModal}><Icon name="pencil" size={13} /> 方針を編集 / 差分確認</button>
+        {:else if onRequestAdminLogin}<button type="button" class="btn ghost small" data-testid="charter-login-btn" onclick={onRequestAdminLogin}><Icon name="shield-check" size={13} /> 管理者ログインして方針を編集</button>{/if}
         {#if report.product.repo_url}
           <a class="btn ghost small" href={report.product.repo_url} target="_blank" rel="noreferrer">
             <Icon name="external-link" size={13} />
@@ -747,7 +744,6 @@
       </div>
     </div>
 
-    {#if charterExpanded}
       <div class="charter-grid">
         <div class="charter-col">
           <div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div>
@@ -783,7 +779,6 @@
           </ul>
         </div>
       </div>
-    {/if}
   </section>
 
   <!-- Mechanical Assurance KPI Strip with Icons & Progress Bars -->
@@ -883,7 +878,7 @@
   </section>
 
   <!-- Time-Series Score Trend & Top 3 High-ROI Next Best Actions (Issue #26) -->
-  <section class="trends-actions-grid" data-testid="assurance-trends-actions">
+  <section class="trends-actions-grid" class:c-emp={nextActions.length === 0 && sparkPoints.length < 2} data-testid="assurance-trends-actions">
     <div class="insight-card trend-card">
       <div class="insight-head">
         <span class="insight-title">
@@ -981,37 +976,20 @@
       {/if}
     </div>
   </section>
-
-  {#if report.orphan_keys.length > 0}
-    <div class="orphan-alert">
-      <Icon name="alert-triangle" size={15} />
-      <span><strong>孤立 @relation タグ検出:</strong> {report.orphan_keys.join(', ')}（対応する仕様が未登録です）</span>
+  {:else}
+  {@const sum = report.summary}
+  <section class="kpi-strip tele-bar" data-testid="telemetry-bar">
+    <div class="tele-m">
+      <span class="tele-i"><Icon name="shield-check" size={14} class={sum.assurance_score >= 95 ? 'ico-ok' : 'ico-warn'} /><span class="muted">{GLOSSARY.assuranceScore.label}</span><strong style="color:{sum.assurance_score >= 95 ? 'var(--green)' : sum.assurance_score >= 70 ? 'var(--amber)' : 'var(--red)'}">{sum.assurance_score.toFixed(1)}%</strong></span>
+      <span class="tele-i"><span class="muted">{GLOSSARY.ruleCompliance.label}</span><strong class={sum.ears_valid_specs === sum.total_specs ? 'ico-ok' : 'ico-ng'}>{sum.ears_valid_specs}/{sum.total_specs}</strong></span>
+      <span class="tele-i"><span class="muted">{GLOSSARY.implCoverage.label}</span><strong>{sum.impl_covered}/{sum.total_specs}</strong></span>
+      <span class="tele-i"><span class="muted">{GLOSSARY.testAssurance.label}</span><strong class={sum.live_tests_failed > 0 ? 'ico-ng' : 'ico-ok'}>{sum.live_tests_passed}/{sum.live_tests_total}</strong></span>
+      <span class="muted">STORY {sum.total_stories} · REQ {sum.total_reqs} · SPEC {sum.total_specs}</span>
+      {#if (sum.drift_warning_specs ?? 0) > 0}<button type="button" class="badge warn" data-testid="assurance-drift-banner" onclick={() => (statusFilter = statusFilter === 'drift' ? 'all' : 'drift')}>ドリフト疑い {sum.drift_warning_specs}件</button>{/if}
+      {#if report.orphan_keys.length > 0}<span class="badge ng">未登録参照 {report.orphan_keys.length}件</span>{/if}
     </div>
-  {/if}
-
-  {#if (report.summary.drift_warning_specs ?? 0) > 0}
-    <div class="drift-alert" role="status" data-testid="assurance-drift-banner">
-      <div class="drift-alert-left">
-        <Icon name="alert-triangle" size={15} class="ico-warn" />
-        <span>
-          <strong>仕様ドリフト疑い ({report.summary.drift_warning_specs}件):</strong>
-          仕様更新以降に実装コードのみが複数回更新された、または未記載変更が未解消の仕様があります。
-        </span>
-      </div>
-      <button
-        type="button"
-        class="btn ghost small"
-        onclick={() => {
-          statusFilter = statusFilter === 'drift' ? 'all' : 'drift';
-          viewMode = 'list';
-        }}
-      >
-        {statusFilter === 'drift' ? 'すべて表示' : 'ドリフト疑いを絞り込む'}
-      </button>
-    </div>
-  {/if}
-
-  <!-- Filter & Expand Controls -->
+    <button type="button" class="btn ghost small" data-testid="charter-btn" aria-label="プロダクト方針（対象ユーザー・設計原則・非目標）" onclick={() => (charterView = true)}><Icon name="compass" size={13} class="ico-warn" /> {report.product.name} {GLOSSARY.productCharter.label}</button>
+  </section>
   <div class="chain-toolbar">
     <div class="search-wrap toolbar-search">
       <Icon name="search" size={14} class="search-ico" />
@@ -1045,32 +1023,7 @@
           </button>
         {/each}
       </div>
-      <div class="segmented" role="tablist" aria-label="表示切替">
-        <button
-          class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}"
-          onclick={() => (viewMode = 'graph')}
-        >
-          <Icon name="network" size={13} />
-          全体グラフ
-        </button>
-        <button
-          class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}"
-          onclick={() => (viewMode = 'list')}
-        >
-          <Icon name="list" size={13} />
-          リスト
-        </button>
-        <button
-          class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}"
-          onclick={() => {
-            viewMode = 'strategy';
-            loadStrategy(false);
-          }}
-        >
-          <Icon name="target" size={13} />
-          戦略・KPI
-        </button>
-      </div>
+
       {#if viewMode === 'list'}
         <div class="expand-controls">
           <button class="btn ghost small" onclick={() => setAllExpanded(true)}>
@@ -1082,8 +1035,8 @@
       {/if}
     </div>
   </div>
+  {/if}
 
-  <!-- End-to-End Assurance Chain: Bird's-Eye Node Graph, Flat List, or Strategy & KPI View -->
   {#if viewMode === 'strategy'}
     <section class="strategy-section">
       <div class="strategy-bar">
@@ -1121,10 +1074,12 @@
             <Icon name="git-pull-request" size={13} />
             GitOps 差分・PR導線
           </button>
-          <button class="btn small" onclick={openNewThemeModal}>
+          {#if canManage}
+          <button type="button" class="btn small" data-testid="add-theme-btn" onclick={openNewThemeModal}>
             <Icon name="plus" size={13} />
             戦略テーマ追加
           </button>
+          {/if}
         </div>
       </div>
 
@@ -1156,7 +1111,7 @@
       {:else}
         <div class="strategy-grid">
           {#each strategyThemes as th (th.key)}
-            <article class="strategy-card" class:has-gap={th.progress.has_story_gap}>
+            <article class="strategy-card" class:has-gap={th.progress.has_story_gap} data-testid="theme-card-{th.key}">
               <div class="strategy-card-head">
                 <div class="strategy-title-wrap">
                   <span class="badge neutral mono">{th.key}</span>
@@ -1165,17 +1120,19 @@
                     <span class="badge neutral">{th.timeframe}</span>
                   {/if}
                   <span class="badge {th.status === 'achieved' ? 'ok' : th.status === 'active' ? 'info' : 'neutral'}">
-                    {th.status}
+                    {STRAT_JA[th.status] || th.status}
                   </span>
                 </div>
+                {#if canManage}
                 <div class="strategy-card-btns">
-                  <button class="btn ghost small" onclick={() => openEditThemeModal(th)} title="編集">
+                  <button class="btn ghost small" data-testid="edit-theme-btn-{th.key}" onclick={() => openEditThemeModal(th)} title="編集">
                     <Icon name="pencil" size={13} />
                   </button>
                   <button class="btn ghost small" onclick={() => deleteTheme(th.key)} title="削除">
                     <Icon name="trash" size={13} />
                   </button>
                 </div>
+                {/if}
               </div>
 
               <h4 class="strategy-title">{th.title}</h4>
@@ -1291,15 +1248,14 @@
     {#snippet renderReqGroup(rq: ReqAssurance)}
       {@const rqIcon = statusIcon(rq.health_status)}
       <section class="req-group">
-        <div class="req-header">
-          <div class="req-title-block">
-            <Icon name="target" size={15} class="ico-muted" />
+        <div class="req-header req-row">
+          <button type="button" class="req-title-block row-btn" onclick={() => onOpenSpec(rq.req.key)}>
+            <Icon name="target" size={14} class="ico-muted" />
             <span class="req-key">{rq.req.key}</span>
             <h3 class="req-title">{rq.req.title}</h3>
-            {#if rq.req.component}
-              <span class="meta-tag">{featureLabel(rq.req.component)}</span>
-            {/if}
-          </div>
+            {#if rq.req.component}<span class="meta-tag">{featureLabel(rq.req.component)}</span>{/if}
+            {#if rq.req.body_md}<span class="req-sum">{sumMd(rq.req.body_md)}</span>{/if}
+          </button>
           <div class="req-meta-right">
             {#each rq.adrs as adr (adr.key)}
               <button class="adr-chip" onclick={() => onOpenSpec(adr.key)} title={adr.title}>
@@ -1322,11 +1278,7 @@
           </div>
         </div>
 
-        {#if rq.req.body_md}
-          <div class="req-desc">
-            {@html renderMarkdown(rq.req.body_md.replace(/^##\s*背景・目的\s*/m, '').trim())}
-          </div>
-        {/if}
+
 
         <div class="spec-list">
           {#each rq.specs as sp (sp.spec.key)}
@@ -1335,15 +1287,10 @@
             {@const tm = testMetric(sp)}
             <div class="spec-row-wrap" class:open={isOpen}>
               <div class="spec-row">
-                <button class="spec-toggle" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen}>
-                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
-                  <Icon name={spIcon.name} size={15} class={spIcon.cls} />
-                  <span class="spec-key-text">{sp.spec.key}</span>
-                  <span class="spec-title">{sp.spec.title}</span>
-                  {#if sp.spec.component}
-                    <span class="meta-tag">{featureLabel(sp.spec.component)}</span>
-                  {/if}
-                </button>
+                <div class="spec-l">
+                  <button type="button" class="chev" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen} aria-label="展開"><Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" /></button>
+                  <button type="button" class="spec-toggle row-btn" onclick={() => onOpenSpec(sp.spec.key)}><Icon name={spIcon.name} size={14} class={spIcon.cls} /><span class="spec-key-text">{sp.spec.key}</span><span class="spec-title">{sp.spec.title}</span>{#if sp.spec.component && sp.spec.component !== rq.req.component}<span class="meta-tag">{featureLabel(sp.spec.component)}</span>{/if}</button>
+                </div>
                 <div class="spec-row-right">
                   <span class="metric-chip" title="受け入れ条件数">
                     <Icon name="file-code" size={13} class={sp.ears.valid ? 'ico-muted' : 'ico-ng'} />
@@ -1421,10 +1368,11 @@
     {/snippet}
 
     <div class="list-scroll-area" data-testid="assurance-list-view">
+      <div class="col-head"><span>階層（ストーリー / 要件 / 仕様）</span><span>受け入れ条件 · 実装証跡 · テスト保証</span></div>
     {#each filteredStories as st (st.story.key)}
       {@const stIcon = statusIcon(st.health_status)}
       <section class="story-group" data-testid="story-group-{st.story.key}">
-        <div class="story-header">
+        <div class="story-header story-row">
           <div class="story-title-block">
             <Icon name="users" size={16} class="ico-warn" />
             <span class="story-key">{st.story.key}</span>
@@ -1517,11 +1465,30 @@
     {/if}
     </div>
   {/if}
+  </div>
+  {#if charterView}
+    {@const cp = report.product}
+    <Modal title={`${GLOSSARY.productCharter.label} — ${cp.name}`} ariaLabel={GLOSSARY.productCharter.label} size="lg" footerAlign="between" onClose={() => (charterView = false)}>
+      {#if cp.purpose}<p style="margin:0 0 12px">{cp.purpose}</p>{/if}
+      <div class="charter-grid">
+        <div class="charter-col"><div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div><ul class="persona-list">{#each cp.personas as p (p.role)}<li><strong>{p.role}</strong><span>{p.goal}</span></li>{/each}</ul></div>
+        <div class="charter-col"><div class="box-label"><Icon name="layers" size={13} /> 設計原則</div><ul class="bullet-list">{#each cp.principles as pr, i (i)}<li>{pr}</li>{/each}</ul></div>
+        <div class="charter-col"><div class="box-label"><Icon name="ban" size={13} /> 非目標</div><ul class="bullet-list">{#each cp.non_goals as ng, i (i)}<li>{ng}</li>{/each}</ul></div>
+      </div>
+      {#snippet footer()}
+        <span class="badge {cp.loaded ? 'neutral' : 'warn'}">{cp.loaded ? 'specs/product.md' : 'product.md 未配置'}</span>
+        <div>
+          {#if canManage}<button type="button" class="btn small" data-testid="modal-edit-btn" onclick={openCharterModal}><Icon name="pencil" size={13} /> 方針を編集 / 差分確認</button>
+          {:else if onRequestAdminLogin}<button type="button" class="btn secondary small" data-testid="modal-login-btn" onclick={() => { charterView = false; onRequestAdminLogin(); }}><Icon name="shield-check" size={13} /> 管理者ログインして編集</button>{/if}
+        </div>
+      {/snippet}
+    </Modal>
+  {/if}
 {/if}
 </div>
 
 
-{#if charterModalOpen && charterDraft}
+{#if charterModalOpen && charterDraft && canManage}
   <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="プロダクト方針の編集">
     <div class="modal-panel wide">
       <div class="modal-head">
@@ -1646,7 +1613,7 @@
   </div>
 {/if}
 
-{#if themeModalOpen}
+{#if themeModalOpen && canManage}
   <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="戦略テーマ編集">
     <div class="modal-panel">
       <div class="modal-head">
@@ -2685,10 +2652,45 @@
     height: 100%;
     background: var(--green, #22c55e);
   }
-  .progress-fill.info {
-    height: 100%;
-    background: var(--accent, #38bdf8);
-  }
+  .progress-fill.info { height: 100%; background: var(--blue); }
+  .assurance-header { margin-bottom: 6px; padding-bottom: 6px; gap: 10px; }
+  .assurance-header > div:first-child, .tele-bar, .tele-m, .tele-i, .spec-l { display: flex; align-items: center; }
+  .assurance-header > div:first-child { gap: 12px; flex-wrap: wrap; }
+  .assurance-header h2 { font-size: 16px; }
+  .assurance-header .btn { padding: 4px 9px; font-size: 12px; }
+  .wb-body, .strategy-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .wb-body { overflow: hidden; }
+  .strategy-view { overflow-y: auto; gap: 10px; padding: 0 4px 20px 0; }
+  .c-emp .insight-card { padding: 6px 12px; flex-direction: row; align-items: center; justify-content: space-between; }
+  .c-emp .trend-empty, .c-emp .healthy-banner { padding: 0; margin: 0; border: none; background: none; }
+  .tele-bar { justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 5px 12px; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); flex-shrink: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .tele-m { gap: 6px 14px; flex-wrap: wrap; }
+  .tele-i { gap: 5px; white-space: nowrap; }
+  .chain-toolbar { margin-bottom: 6px; flex-shrink: 0; gap: 6px; }
+  .toolbar-search { flex: 1; min-width: 140px; max-width: 280px; }
+  .seg-btn { padding: 3px 8px; font-size: 12px; }
+  .toolbar-search input { padding-top: 5px; padding-bottom: 5px; font-size: 12.5px; }
+  .list-scroll-area { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); padding-right: 0; }
+  .col-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; padding: 5px 12px; font-size: 12px; color: var(--muted); background: var(--bg-elev); border-bottom: 1px solid var(--border); }
+  .story-group, .req-group { background: transparent; border: none; border-radius: 0; margin: 0; }
+  .story-group, .req-header, .spec-row-wrap { border-top: none; border-bottom: 1px solid var(--border); }
+  .story-header { min-height: 36px; padding: 4px 12px; border-left: 3px solid var(--amber); flex-wrap: nowrap; }
+  .story-reqs { padding: 0; }
+  .req-header { min-height: 34px; padding: 4px 12px; flex-wrap: nowrap; }
+  .story-reqs .req-header { padding-left: 24px; }
+  .req-title-block, .story-title-block, .spec-l { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 6px; }
+  .row-btn { background: transparent; border: none; color: var(--text); padding: 0; font-family: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+  .row-btn:hover h3, .row-btn:hover .spec-title { color: var(--blue); }
+  .story-title, .req-title, .spec-title, .req-sum { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .req-title { max-width: 380px; }
+  .req-sum { font-size: 12px; color: var(--muted); min-width: 0; flex: 1; }
+  .req-bar { display: none; }
+  .spec-row { min-height: 34px; padding: 3px 12px 3px 24px; flex-wrap: nowrap; }
+  .story-reqs .spec-row { padding-left: 40px; }
+  .spec-toggle { min-width: 0; flex-wrap: nowrap; }
+  .chev { width: 22px; height: 22px; padding: 0; border: none; background: transparent; color: var(--muted); cursor: pointer; }
+  .spec-row .btn.ghost.small, .story-header .btn.ghost.small { border-color: transparent; padding: 2px 6px; opacity: 0.6; }
+  .spec-row:hover .btn.ghost.small, .story-header:hover .btn.ghost.small { opacity: 1; }
   .strategy-links {
     border-top: 1px solid var(--border);
     padding-top: 8px;
