@@ -719,7 +719,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 3px 8px;
     border-radius: 999px;
     border: 1px solid var(--border, #263042);
@@ -758,7 +758,7 @@
     flex-shrink: 0;
   }
   .pill {
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid var(--border, #263042);
@@ -767,9 +767,9 @@
     cursor: pointer;
   }
   .pill.active {
-    background: var(--blue, #3b82f6);
-    border-color: var(--blue, #3b82f6);
-    color: #fff;
+    background: rgba(88, 166, 255, 0.18);
+    border-color: rgba(88, 166, 255, 0.48);
+    color: #8cc5ff;
   }
   .search-row {
     display: flex;
@@ -811,7 +811,7 @@
     flex-wrap: wrap;
   }
   .ins-key {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 700;
   }
   .row-title {
@@ -821,7 +821,7 @@
   .row-meta {
     display: flex;
     justify-content: space-between;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .disc-detail-pane {
     overflow-y: auto;
@@ -856,7 +856,7 @@
     font-size: 12px;
   }
   .meta-lbl {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted, #94a3b8);
   }
   .detail-body {

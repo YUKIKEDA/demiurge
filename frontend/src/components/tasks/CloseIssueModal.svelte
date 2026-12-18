@@ -89,6 +89,6 @@
     font-size: 13px;
   }
   .small-hint {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
 </style>

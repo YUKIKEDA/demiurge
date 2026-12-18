@@ -38,14 +38,14 @@
     <svg width="100%" height={svgHeight} viewBox="0 0 640 {svgHeight}">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#7d8597" />
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#949db3" />
         </marker>
       </defs>
 
       {#each parents as p, i (`p-${p.key}-${p.type}-${i}`)}
         {@const py = nodeY(i, parents.length)}
-        <line x1="250" y1={centerY} x2="155" y2={py} stroke="#7d8597" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="200" y={(centerY + py) / 2 - 4} fill="#a6adbb" font-size="10" text-anchor="middle">{p.type}</text>
+        <line x1="250" y1={centerY} x2="155" y2={py} stroke="#949db3" stroke-width="1.5" marker-end="url(#arrow)" />
+        <text x="200" y={(centerY + py) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{p.type}</text>
         <g
           class="node"
           role="button"
@@ -67,8 +67,8 @@
 
       {#each children as c, i (`c-${c.key}-${c.type}-${i}`)}
         {@const cy = nodeY(i, children.length)}
-        <line x1="490" y1={cy} x2="395" y2={centerY} stroke="#7d8597" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="442" y={(centerY + cy) / 2 - 4} fill="#a6adbb" font-size="10" text-anchor="middle">{c.type}</text>
+        <line x1="490" y1={cy} x2="395" y2={centerY} stroke="#949db3" stroke-width="1.5" marker-end="url(#arrow)" />
+        <text x="442" y={(centerY + cy) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{c.type}</text>
         <g
           class="node"
           role="button"
@@ -135,7 +135,7 @@
     margin-bottom: 12px;
   }
   .dag-title {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     font-weight: 600;
     margin-bottom: 4px;
@@ -155,7 +155,7 @@
     border-top: 1px solid var(--border);
   }
   .dag-links-head {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     font-weight: 600;
     margin-bottom: 6px;
@@ -188,7 +188,7 @@
     border: none;
     padding: 0;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--info);
     cursor: pointer;
@@ -202,20 +202,21 @@
   }
   .dag-link-arrow {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .dag-link-type {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--muted);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 1px 5px;
+    font-variant-numeric: tabular-nums;
   }
   .dag-link-del {
     padding: 2px 8px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--danger);
   }
   .dag-link-del:hover:not(:disabled) {

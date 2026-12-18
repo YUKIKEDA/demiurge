@@ -355,7 +355,7 @@
     background: rgba(240, 180, 41, 0.1);
     border: 1px solid rgba(240, 180, 41, 0.3);
     color: var(--accent);
-    font-size: 11px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .spec-chip code {
@@ -371,15 +371,15 @@
     background: rgba(88, 166, 255, 0.1);
     border: 1px solid rgba(88, 166, 255, 0.25);
     color: var(--info);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .assignee-text {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .proj-status-select {
     width: auto;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     padding: 3px 24px 3px 8px;
   }
   .unregistered-tray {
@@ -438,6 +438,6 @@
     color: var(--text);
   }
   .small-hint {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
 </style>

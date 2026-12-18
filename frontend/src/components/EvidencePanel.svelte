@@ -228,9 +228,10 @@
     color: var(--text);
   }
   .ev-count {
-    font-family: var(--mono);
-    font-size: 11.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .ev-empty {
     display: flex;
@@ -277,13 +278,13 @@
     word-break: break-all;
   }
   .dur-tag {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
   .ev-loc {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     word-break: break-all;
   }
@@ -294,7 +295,7 @@
     border-radius: 5px;
     padding: 6px 0;
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     overflow-x: auto;
   }
@@ -325,7 +326,7 @@
     border: 1px solid var(--border);
     border-radius: 5px;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-sec);
     white-space: pre-wrap;
     overflow-x: auto;

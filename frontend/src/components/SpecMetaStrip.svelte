@@ -138,7 +138,7 @@
     font-weight: 600;
   }
   .meta-pill code {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--accent-soft, var(--accent));
     font-weight: 600;
   }
@@ -160,6 +160,6 @@
   }
   .meta-verdict-badge {
     padding: 1px 6px;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
 </style>

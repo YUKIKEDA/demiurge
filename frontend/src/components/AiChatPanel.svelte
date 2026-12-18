@@ -387,8 +387,8 @@
     gap: 4px;
     padding: 4px 8px;
     border-radius: var(--r-sm);
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     cursor: pointer;
     border: 1px solid var(--border);
     background: var(--panel);
@@ -399,6 +399,7 @@
     transition:
       border-color 140ms var(--ease-out),
       color 140ms var(--ease-out);
+    font-variant-numeric: tabular-nums;
   }
   .provider-pill :global(.pill-ico) {
     flex-shrink: 0;
@@ -431,7 +432,7 @@
     padding: 6px 12px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
-    font-size: 11px;
+    font-size: var(--text-xs);
     flex-shrink: 0;
     flex-wrap: wrap;
   }
@@ -450,7 +451,7 @@
     border: none;
     padding: 0;
     color: var(--amber);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -510,11 +511,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .chat-meta code {
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .chat-bubble {
     padding: 9px 11px;
@@ -565,7 +566,8 @@
     justify-content: space-between;
   }
   .hint-xs {
-    font-size: 11px;
-    font-family: var(--mono);
+    font-size: var(--text-xs);
+    font-family: var(--sans);
+    font-variant-numeric: tabular-nums;
   }
 </style>

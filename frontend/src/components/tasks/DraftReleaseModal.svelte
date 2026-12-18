@@ -225,7 +225,7 @@
     display: block;
     font-size: 12px;
     font-weight: 600;
-    color: var(--text-muted, #64748b);
+    color: var(--text-dim);
     margin-bottom: 4px;
   }
 </style>

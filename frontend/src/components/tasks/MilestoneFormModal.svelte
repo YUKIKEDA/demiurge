@@ -106,6 +106,6 @@
     color: var(--ng);
   }
   .small-hint {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
 </style>

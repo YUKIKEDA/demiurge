@@ -419,7 +419,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 重複していた旧 GitHub 監視リポジトリ設定フォームが存在せず、モーダル導線へ一本化されていること
     await expect(page.getByText('GitHub 監視リポジトリ設定')).toHaveCount(0);
     const countBadge = page.getByTestId('matrix-count-badge');
-    await expect(countBadge).toHaveText(/^表示 (\d+) \/ \1 件$/);
+    await expect(countBadge).toHaveText(/^表示 ([1-9]\d*) \/ \1 件$/);
     const initialBadgeText = (await countBadge.innerText()).trim();
     const totalMatch = initialBadgeText.match(/\/ (\d+) 件/);
     const totalRows = totalMatch ? totalMatch[1] : '16';
