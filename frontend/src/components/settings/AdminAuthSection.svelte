@@ -155,7 +155,7 @@
   }
   .scope-note {
     margin: 0;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     line-height: 1.45;
   }
 </style>

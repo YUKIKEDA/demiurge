@@ -911,8 +911,9 @@
     flex-wrap: wrap;
   }
   .count-badge {
-    font-family: var(--mono);
-    font-size: 11.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .table-card {
     flex: 1;
@@ -1028,7 +1029,7 @@
     flex-wrap: wrap;
   }
   .req-pill {
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--bg);
@@ -1055,7 +1056,7 @@
   }
   .mc-lbl {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .matrix-card-foot {
     display: flex;
@@ -1189,7 +1190,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     padding: 3px 8px;
     border-radius: 6px;
     background: var(--bg-elev);
@@ -1198,11 +1199,11 @@
   }
   .meta-pill-lbl {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .meta-pill code {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .meta-pill-link {
@@ -1230,7 +1231,7 @@
     min-width: 0;
   }
   .drawer-kpi-lbl {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .drawer-kpi-val {
@@ -1241,7 +1242,7 @@
     font-weight: 700;
   }
   .drawer-kpi-sub {
-    font-size: 10.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -1295,7 +1296,7 @@
     line-height: 1.55;
   }
   .stage-empty-inline {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
     padding: 4px 0;
   }
@@ -1308,18 +1309,19 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
   }
   .evidence-count {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
     color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
   .file-list {
     list-style: none;
@@ -1348,7 +1350,7 @@
   }
   .file-path {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1404,7 +1406,7 @@
   }
   .ac-id-pill {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--accent);
   }
@@ -1417,7 +1419,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ac-check-meta code {
@@ -1464,7 +1466,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     margin-top: 6px;
   }
   .drift-drawer-files code {

@@ -372,7 +372,7 @@
     padding: 0;
   }
   .cp-status {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .cp-list {
     overflow-y: auto;
@@ -382,12 +382,11 @@
     gap: 2px;
   }
   .cp-group-label {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.01em;
     color: var(--muted);
     padding: 8px 10px 4px;
-    text-transform: uppercase;
   }
   .cp-row {
     width: 100%;
@@ -423,7 +422,7 @@
     text-overflow: ellipsis;
   }
   .cp-row-sub {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -431,14 +430,15 @@
     margin-top: 2px;
   }
   .cp-badge {
-    font-family: var(--mono);
-    font-size: 10.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 4px;
     background: rgba(88, 166, 255, 0.14);
     color: var(--info, #58a6ff);
     flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
   }
   .cp-empty {
     padding: 24px 12px;
@@ -452,7 +452,7 @@
     padding: 8px 14px;
     border-top: 1px solid var(--border);
     background: var(--bg);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 </style>

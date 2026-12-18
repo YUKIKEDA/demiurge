@@ -1361,11 +1361,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     font-weight: 600;
     background: var(--panel-2);
     border: 1px solid var(--border-strong);
+    font-variant-numeric: tabular-nums;
   }
   .step.current .step-num {
     background: var(--amber);
@@ -1502,7 +1503,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
     flex-shrink: 0;
   }
@@ -1525,13 +1526,14 @@
     border-radius: 5px;
     background: var(--bg);
     border: 1px solid var(--border);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 12px;
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 220px;
     overflow-y: auto;
+    font-variant-numeric: tabular-nums;
   }
   .similar-body-actions {
     display: flex;

@@ -846,7 +846,7 @@
     text-overflow: ellipsis;
   }
   .brand-sub {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-top: 2px;
     white-space: nowrap;
@@ -998,7 +998,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     font-family: var(--mono);
   }
@@ -1112,7 +1112,7 @@
   }
   .kbd-hint {
     font-family: var(--mono);
-    font-size: 10px;
+    font-size: var(--text-xs);
     padding: 2px 5px;
     border-radius: 4px;
     background: var(--bg-elev);
@@ -1170,15 +1170,16 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 1px 6px;
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
   .crumb-key {
     color: var(--blue);
     font-family: var(--mono);
     font-weight: 600;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .toast {
     position: fixed;

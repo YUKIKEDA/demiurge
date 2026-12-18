@@ -482,11 +482,11 @@
     color: var(--amber);
     font-family: var(--mono);
     font-weight: 600;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .chip-sub {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -535,7 +535,7 @@
     padding: 5px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .spec-dropdown-empty {
     padding: 14px;
@@ -572,7 +572,7 @@
   }
   .spec-opt-type {
     flex-shrink: 0;
-    font-size: 10.5px;
+    font-size: var(--text-xs);
     padding: 1px 6px;
   }
   .spec-opt-key {
@@ -580,11 +580,11 @@
     font-weight: 600;
     color: var(--amber);
     flex-shrink: 0;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .spec-opt-feat {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     padding: 1px 6px;
     border-radius: 4px;
@@ -599,7 +599,7 @@
   }
   .spec-opt-add {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--blue);
     opacity: 0.75;
   }

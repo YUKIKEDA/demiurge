@@ -375,7 +375,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ms-desc {
@@ -401,12 +401,13 @@
   .bar-head {
     display: flex;
     justify-content: space-between;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .bar-head strong {
     color: var(--text);
-    font-family: var(--mono);
+    font-family: var(--sans);
+    font-variant-numeric: tabular-nums;
   }
   .bar-track {
     height: 6px;
@@ -438,7 +439,7 @@
     background: rgba(240, 180, 41, 0.1);
     border: 1px solid rgba(240, 180, 41, 0.3);
     color: var(--accent);
-    font-size: 11px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .spec-chip code {

@@ -318,7 +318,7 @@
     font-family: var(--mono);
   }
   .rev-time {
-    font-size: 11px;
+    font-size: var(--text-xs);
     margin-left: auto;
   }
   .rev-meta {
@@ -359,7 +359,7 @@
     gap: 3px;
     flex: 1;
     min-width: 160px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .rev-select-label select {
@@ -382,7 +382,7 @@
     font-weight: 600;
   }
   .diff-stat-del {
-    color: var(--danger, #dc2626);
+    color: var(--danger, #f87171);
     font-family: var(--mono);
     font-weight: 600;
   }
@@ -393,7 +393,7 @@
     background: var(--surface);
   }
   .rev-field-label {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     padding: 4px 8px;
@@ -433,7 +433,7 @@
     color: var(--muted);
     text-align: right;
     user-select: none;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .diff-sign {
     font-weight: 700;
@@ -444,7 +444,7 @@
     color: var(--ok, #16a34a);
   }
   .diff-line.removed .diff-sign {
-    color: var(--danger, #dc2626);
+    color: var(--danger, #f87171);
   }
   .rev-rollback-note input {
     width: 100%;

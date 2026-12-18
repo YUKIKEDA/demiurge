@@ -1350,9 +1350,10 @@
     font-size: 12px;
   }
   .item-comp {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .item-title {
     margin-top: 4px;
@@ -1416,7 +1417,7 @@
     gap: 7px;
   }
   .jobs-drawer-hint {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 400;
   }
   .jobs-table-wrap {
@@ -1461,7 +1462,7 @@
     background: transparent;
     border: none;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     padding: 2px 7px;
     border-radius: 4px;
@@ -1552,7 +1553,7 @@
     overflow: hidden;
   }
   .tree-section-label {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--muted);
     padding: 8px 12px 4px;
@@ -1572,7 +1573,7 @@
     font-size: 12.5px;
   }
   .impl-actions-help {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .prompt-preview-card {
     margin-top: 12px;
@@ -1617,7 +1618,7 @@
     background: var(--bg);
     border: 1px solid rgba(245, 158, 11, 0.4);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     display: flex;
     flex-direction: column;
@@ -1629,7 +1630,7 @@
     gap: 6px;
     color: var(--text);
     font-family: var(--sans);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     margin-bottom: 2px;
   }
