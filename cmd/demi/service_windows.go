@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,7 +48,9 @@ func (m *demiService) Execute(_ []string, r <-chan svc.ChangeRequest, changes ch
 			case svc.Stop, svc.Shutdown:
 				changes <- svc.Status{State: svc.StopPending}
 				cancel()
-				<-errCh
+				if stopErr := <-errCh; stopErr != nil && !errors.Is(stopErr, context.Canceled) {
+					return false, 1
+				}
 				return false, 0
 			}
 		}
@@ -75,10 +78,10 @@ func handleServiceControl(action, configPath string) error {
 		if err != nil {
 			return fmt.Errorf("connect SCM (run as Administrator): %w", err)
 		}
-		defer m.Disconnect()
+		defer func() { _ = m.Disconnect() }()
 
-		if s, err := m.OpenService(serviceName); err == nil {
-			s.Close()
+		if existing, openErr := m.OpenService(serviceName); openErr == nil {
+			_ = existing.Close()
 			return fmt.Errorf("service %s already exists", serviceName)
 		}
 		var args []string
@@ -94,7 +97,7 @@ func handleServiceControl(action, configPath string) error {
 		if err != nil {
 			return err
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		fmt.Printf("Windows service %q installed successfully (%s)\n", serviceName, exePath)
 		return nil
 
@@ -103,14 +106,14 @@ func handleServiceControl(action, configPath string) error {
 		if err != nil {
 			return err
 		}
-		defer m.Disconnect()
+		defer func() { _ = m.Disconnect() }()
 		s, err := m.OpenService(serviceName)
 		if err != nil {
 			return err
 		}
-		defer s.Close()
-		if err := s.Delete(); err != nil {
-			return err
+		defer func() { _ = s.Close() }()
+		if delErr := s.Delete(); delErr != nil {
+			return delErr
 		}
 		fmt.Printf("Windows service %q uninstalled.\n", serviceName)
 		return nil
@@ -120,12 +123,12 @@ func handleServiceControl(action, configPath string) error {
 		if err != nil {
 			return err
 		}
-		defer m.Disconnect()
+		defer func() { _ = m.Disconnect() }()
 		s, err := m.OpenService(serviceName)
 		if err != nil {
 			return err
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		return s.Start()
 
 	case "stop":
@@ -133,12 +136,12 @@ func handleServiceControl(action, configPath string) error {
 		if err != nil {
 			return err
 		}
-		defer m.Disconnect()
+		defer func() { _ = m.Disconnect() }()
 		s, err := m.OpenService(serviceName)
 		if err != nil {
 			return err
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		_, err = s.Control(svc.Stop)
 		if err != nil {
 			return err

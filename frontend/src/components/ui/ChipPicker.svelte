@@ -1,5 +1,6 @@
 <script lang="ts">
   // @relation(SPEC-021)
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -35,9 +36,9 @@
   let selectValue = $state('');
   let customInput = $state('');
 
-  function handleSelectChange() {
-    if (!selectValue.trim()) return;
-    onAdd(selectValue.trim());
+  function handleSelectChange(next: string) {
+    if (!next.trim()) return;
+    onAdd(next.trim());
     selectValue = '';
   }
 
@@ -67,12 +68,18 @@
       {/each}
     </div>
   {/if}
-  <select id={selectId} bind:value={selectValue} onchange={handleSelectChange}>
-    <option value="">{selectPlaceholder}</option>
-    {#each options as opt (opt)}
-      <option value={opt}>{prefix}{opt}</option>
-    {/each}
-  </select>
+  <DarkSelect
+    id={selectId}
+    size="sm"
+    bind:value={selectValue}
+    ariaLabel={customAriaLabel}
+    placeholder={selectPlaceholder}
+    onchange={handleSelectChange}
+    options={[
+      { value: '', label: selectPlaceholder },
+      ...options.map((opt) => ({ value: opt, label: `${prefix}${opt}` })),
+    ]}
+  />
   <div class="ui-picker-custom-row">
     <input
       type="text"

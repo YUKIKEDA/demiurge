@@ -7,9 +7,9 @@
     type SpecsPRResult,
   } from '../lib/api';
   import { computeLineDiff, summarizeDiff } from '../lib/diff';
-  import { focusTrap } from '../lib/focusTrap';
   import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
+  import Modal from './ui/Modal.svelte';
 
   interface Props {
     open: boolean;
@@ -182,34 +182,25 @@
 </script>
 
 {#if open}
-  <div class="sync-modal-backdrop" role="presentation" onclick={onClose}>
-    <div
-      class="sync-modal card"
-      role="dialog"
-      aria-modal="true"
-      aria-label="specs/*.md 双方向同期と書き出し"
-      data-testid="specs-export-modal"
-      tabindex="-1"
-      use:focusTrap={{ onEscape: onClose }}
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-    >
-      <div class="sync-modal-head">
-        <div class="sync-title-wrap">
+  <Modal
+    size="xl"
+    ariaLabel="specs/*.md 双方向同期と書き出し"
+    closeTestId="close-specs-export-modal"
+    {onClose}
+  >
+    {#snippet header()}
+      <div class="sync-title-wrap" style="flex:1;justify-content:space-between;min-width:0;">
+        <div style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
           <Icon name="git-branch" size={18} class="ico-muted" />
-          <h3 class="mt-0 mb-0">specs/*.md 双方向同期（GitOps 書き出し）</h3>
+          <h3 class="mt-0 mb-0" style="font-size:14.5px;">specs/*.md 双方向同期（GitOps 書き出し）</h3>
         </div>
-        <div class="sync-head-actions">
-          <button type="button" class="btn ghost small" onclick={loadPreview} disabled={loading}>
-            <Icon name="refresh" size={13} />
-            再スキャン
-          </button>
-          <button type="button" class="btn ghost small" onclick={onClose} data-testid="close-specs-export-modal">
-            <Icon name="x" size={14} />
-            閉じる
-          </button>
-        </div>
+        <button type="button" class="btn ghost small" onclick={loadPreview} disabled={loading}>
+          <Icon name="refresh" size={13} />
+          再スキャン
+        </button>
       </div>
+    {/snippet}
+    <div class="sync-modal-inner" data-testid="specs-export-modal">
 
       {#if errorMsg}
         <div class="sync-alert error" role="alert" data-testid="specs-export-error">
@@ -380,43 +371,19 @@
         </div>
       {/if}
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .sync-modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 90;
-    padding: 20px;
-  }
-  .sync-modal {
-    width: min(1080px, 96vw);
-    max-height: 90vh;
+  .sync-modal-inner {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 16px;
-    overflow: hidden;
-  }
-  .sync-modal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 10px;
   }
   .sync-title-wrap {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-  }
-  .sync-head-actions {
-    display: inline-flex;
-    gap: 6px;
   }
   .sync-alert {
     display: flex;

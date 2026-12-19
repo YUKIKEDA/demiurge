@@ -39,6 +39,7 @@
   import GitHubSetupModal from './components/GitHubSetupModal.svelte';
   import AiChatPanel from './components/AiChatPanel.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import Modal from './components/ui/Modal.svelte';
 
   const STORAGE_SIDEBAR_WIDTH = 'demi.sidebar.width';
   const STORAGE_SIDEBAR_COLLAPSED = 'demi.sidebar.collapsed';
@@ -735,19 +736,26 @@
 {/if}
 
 {#if logModal}
-  <div class="modal-backdrop" role="presentation" onclick={() => (logModal = null)}></div>
-  <div class="modal" role="dialog" aria-modal="true" aria-label={logModal.title} use:focusTrap={{ onEscape: () => (logModal = null) }}>
-    <div class="modal-header">
-      <h3 class="mt-0 mb-0">{logModal.title}</h3>
-      <button class="btn ghost small" onclick={() => (logModal = null)}>
-        <Icon name="x" size={14} />
-        閉じる
-      </button>
-    </div>
-    <div class="modal-body">
-      <pre class="log-view">{logModal.text}</pre>
-    </div>
-  </div>
+  {@const activeLog = logModal}
+  <Modal size="lg" ariaLabel={activeLog.title} onClose={() => (logModal = null)}>
+    {#snippet header()}
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <h3 class="mt-0 mb-0" style="font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{activeLog.title}</h3>
+        <button
+          type="button"
+          class="btn ghost small"
+          onclick={() => {
+            navigator.clipboard?.writeText(activeLog.text);
+            notify('ログをコピーしました', 'success');
+          }}
+        >
+          <Icon name="file-code" size={13} />
+          ログをコピー
+        </button>
+      </div>
+    {/snippet}
+    <pre class="log-view">{activeLog.text}</pre>
+  </Modal>
 {/if}
 
 {#if showGitHubModal}
@@ -1261,37 +1269,6 @@
       opacity: 1;
       transform: translateY(0) scale(1);
     }
-  }
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    z-index: 40;
-  }
-  .modal {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(760px, 92vw);
-    max-height: 82vh;
-    background: var(--panel);
-    border: 1px solid var(--border-strong);
-    border-radius: 10px;
-    z-index: 50;
-    display: flex;
-    flex-direction: column;
-  }
-  .modal-header {
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .modal-body {
-    padding: 16px 18px;
-    overflow-y: auto;
   }
   .admin-entry-btn {
     margin-top: 2px;

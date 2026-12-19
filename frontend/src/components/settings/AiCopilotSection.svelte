@@ -10,6 +10,7 @@
     type AvailableModel,
   } from '../../lib/api';
   import type { NotifyFn } from '../../lib/toast';
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
 
@@ -30,7 +31,8 @@
     onReloadModels: () => Promise<void>;
     onReloadAIState: () => Promise<void>;
     onRefreshHealth: () => Promise<void>;
-    onLoginAdmin: (token: string) => Promise<boolean>;
+    onLoginAdmin?: (token: string) => Promise<boolean>;
+    onRequestAdminLogin?: () => void;
     onNotify: NotifyFn;
   }
 
@@ -49,7 +51,7 @@
     onReloadModels,
     onReloadAIState,
     onRefreshHealth,
-    onLoginAdmin,
+    onRequestAdminLogin,
     onNotify,
   }: Props = $props();
 
@@ -64,7 +66,6 @@
   let savingAI = $state(false);
   let testingAI = $state(false);
   let testResult = $state<AITestResponse | null>(null);
-  let inlineAdminToken = $state('');
 
   $effect(() => {
     if (!adminStatus.can_manage) {
@@ -184,14 +185,6 @@
       testingAI = false;
     }
   }
-
-  async function handleInlineAdminLogin(e: SubmitEvent) {
-    e.preventDefault();
-    const ok = await onLoginAdmin(inlineAdminToken);
-    if (ok) {
-      inlineAdminToken = '';
-    }
-  }
 </script>
 
 <!-- 2-Tier AI Authentication (Personal Developer Override + Admin Team Shared Fallback) -->
@@ -265,16 +258,17 @@
             アカウントの利用可能モデルを取得中...
           </span>
         {:else if availableModels.length > 0}
-          <select
-            aria-label="個人セッションのモデル"
+          <DarkSelect
+            size="sm"
+            ariaLabel="個人セッションのモデル"
             value={aiSession.model || availableModels[0]?.id || ''}
             disabled={switchingModel}
-            onchange={(e) => changePersonalModel((e.currentTarget as HTMLSelectElement).value)}
-          >
-            {#each availableModels as m (m.id)}
-              <option value={m.id}>{m.name !== m.id ? `${m.name} (${m.id})` : m.id}</option>
-            {/each}
-          </select>
+            onchange={(v) => changePersonalModel(v)}
+            options={availableModels.map((m) => ({
+              value: m.id,
+              label: m.name !== m.id ? `${m.name} (${m.id})` : m.id,
+            }))}
+          />
         {:else}
           <span class="muted scope-note">
             {modelsError ? `モデル一覧を取得できませんでした（${modelsError}）` : 'アカウント既定モデルで実行されます'}
@@ -419,12 +413,16 @@
         <div class="ai-grid-2">
           <label class="field-lbl">
             <span>チーム共通 AI プロバイダ</span>
-            <select bind:value={aiConfig.provider} aria-label="AI プロバイダ">
-              <option value="http">OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)</option>
-              <option value="copilot-sdk">GitHub Copilot SDK (サーバー共通)</option>
-              <option value="cli">Copilot CLI ラッパーコマンド</option>
-              <option value="mock">Mock (オフライン検証用)</option>
-            </select>
+            <DarkSelect
+              bind:value={aiConfig.provider}
+              ariaLabel="AI プロバイダ"
+              options={[
+                { value: 'http', label: 'OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)' },
+                { value: 'copilot-sdk', label: 'GitHub Copilot SDK (サーバー共通)' },
+                { value: 'cli', label: 'Copilot CLI ラッパーコマンド' },
+                { value: 'mock', label: 'Mock (オフライン検証用)' },
+              ]}
+            />
           </label>
 
           <label class="field-lbl">
@@ -488,19 +486,15 @@
       <StatusBadge tone="neutral">{aiSession.team_provider}</StatusBadge>
     </div>
     {#if adminStatus.configured}
-      <form class="admin-login-form" onsubmit={handleInlineAdminLogin}>
-        <input
-          type="password"
-          bind:value={inlineAdminToken}
-          placeholder="管理者トークンでチーム共通設定を解除"
-          aria-label="管理者トークン"
-          autocomplete="off"
-        />
-        <button type="submit" class="btn secondary small" disabled={adminBusy || !inlineAdminToken.trim()}>
-          <Icon name="shield-check" size={13} />
-          管理者認証
-        </button>
-      </form>
+      <div class="admin-redirect-row">
+        <p class="muted scope-note" style="margin:0;">チーム共通 AI の変更には上部の「管理者認証」からログインしてください。</p>
+        {#if onRequestAdminLogin}
+          <button type="button" class="btn secondary small" disabled={adminBusy} onclick={onRequestAdminLogin}>
+            <Icon name="shield-check" size={13} />
+            管理者認証を開く
+          </button>
+        {/if}
+      </div>
     {:else}
       <p class="muted scope-note">チーム共通 AI の変更はサーバー管理者権限が必要です。</p>
     {/if}
@@ -635,8 +629,14 @@
   .oauth-btn {
     text-decoration: none;
   }
-  .personal-pat-form,
-  .admin-login-form {
+  .admin-redirect-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .personal-pat-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
@@ -669,7 +669,7 @@
     border-top: 1px solid var(--border);
     flex-wrap: wrap;
   }
-  .dynamic-model-row select {
+  .dynamic-model-row :global(.ds-root) {
     max-width: 320px;
   }
   .field-inline-lbl {

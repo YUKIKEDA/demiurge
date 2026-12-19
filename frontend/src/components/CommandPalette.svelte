@@ -11,6 +11,7 @@
     type PaletteCommand,
   } from '../lib/commandPalette';
   import { featureLabel } from '../lib/features';
+  import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY, type NavTabId } from '../lib/glossary';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -267,6 +268,7 @@
     aria-label="コマンドパレット"
     data-testid="command-palette"
     tabindex="-1"
+    use:focusTrap={{ onEscape: onClose, initialFocus: '.cp-input' }}
   >
     <div class="cp-input-row">
       <Icon name="search" size={16} class="ico-muted" />

@@ -3,6 +3,7 @@
   // @relation(SPEC-017)
   import type { GitHubProjectV2, GitHubWorkspaceIssue } from '../../lib/api';
   import { featureLabel } from '../../lib/features';
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
@@ -124,18 +125,40 @@
                   {/if}
                 </div>
                 <div class="kanban-card-foot">
-                  <select
-                    class="proj-status-select"
-                    aria-label={`#${iss.number} のプロジェクトステータス`}
-                    value={iss.project_item?.status_id || ''}
-                    disabled={!canManage}
-                    onchange={(e) => onUpdateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
-                  >
-                    <option value="">ステータス未設定</option>
-                    {#each projectOptionsFor(iss) as opt (opt.id)}
-                      <option value={opt.id}>{opt.name}</option>
+                  <div style="display:flex;align-items:center;gap:4px;min-width:0;flex:1;">
+                    {#each [projectOptionsFor(iss)] as opts}
+                      {@const optIdx = opts.findIndex((o) => o.id === (iss.project_item?.status_id || ''))}
+                      <DarkSelect
+                        size="sm"
+                        ariaLabel={`#${iss.number} のプロジェクトステータス`}
+                        value={iss.project_item?.status_id || ''}
+                        disabled={!canManage}
+                        onchange={(v) => onUpdateProjectStatus(iss, v)}
+                        options={[
+                          { value: '', label: 'ステータス未設定' },
+                          ...opts.map((opt) => ({ value: opt.id, label: opt.name })),
+                        ]}
+                      />
+                      {#if canManage && opts.length > 1}
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          disabled={optIdx <= 0}
+                          aria-label={`#${iss.number} を前の列へ移動`}
+                          title="前の列へ移動"
+                          onclick={() => opts[optIdx - 1] && onUpdateProjectStatus(iss, opts[optIdx - 1].id)}
+                        >←</button>
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          disabled={optIdx < 0 || optIdx >= opts.length - 1}
+                          aria-label={`#${iss.number} を次の列へ移動`}
+                          title="次の列へ移動"
+                          onclick={() => opts[optIdx + 1] && onUpdateProjectStatus(iss, opts[optIdx + 1].id)}
+                        >→</button>
+                      {/if}
                     {/each}
-                  </select>
+                  </div>
                   <div class="kanban-card-btns">
                     <button
                       type="button"
@@ -376,11 +399,6 @@
   .assignee-text {
     font-size: var(--text-xs);
     color: var(--muted);
-  }
-  .proj-status-select {
-    width: auto;
-    font-size: var(--text-xs);
-    padding: 3px 24px 3px 8px;
   }
   .unregistered-tray {
     display: flex;
