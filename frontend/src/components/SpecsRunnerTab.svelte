@@ -132,10 +132,10 @@
   let runnerRunning = $state(false);
   let runnerStreamLines = $state<string[]>([]);
   let runnerAbort: AbortController | null = null;
-  let showImpact = $state(false);
+  type DetailSubTab = 'content' | 'dag' | 'impact' | 'history';
+  let detailSubTab = $state<DetailSubTab>('content');
   let impactData = $state<ItemImpactResponse | null>(null);
   let impactLoading = $state(false);
-  let showRevisions = $state(false);
   let revisions = $state<ItemRevision[]>([]);
   let revisionsLoading = $state(false);
   let rollingBackRevision = $state(false);
@@ -202,6 +202,7 @@
       editMode = false;
       return;
     }
+    detailSubTab = 'content';
     editMode = true;
     scheduleEditLint();
   }
@@ -244,9 +245,8 @@
       selectedACCoverage = null;
       selectedImpls = [];
       selectedTests = [];
-      showImpact = false;
+      detailSubTab = 'content';
       impactData = null;
-      showRevisions = false;
       revisions = [];
       editMode = false;
     }
@@ -334,13 +334,13 @@
       editComponent = res.item.component;
       editChangeNote = '';
       liveLintPreview = res.ears || null;
-      if (showImpact) {
-        loadImpact(res.item.key);
+      if (detailSubTab === 'impact') {
+        void loadImpact(res.item.key);
       } else {
         impactData = null;
       }
-      if (showRevisions) {
-        loadRevisions(res.item.key);
+      if (detailSubTab === 'history') {
+        void loadRevisions(res.item.key);
       } else {
         revisions = [];
       }
@@ -408,11 +408,13 @@
     }
   }
 
-  async function toggleRevisions() {
+  function selectDetailSubTab(next: DetailSubTab) {
+    detailSubTab = next;
     if (!selectedItem) return;
-    showRevisions = !showRevisions;
-    if (showRevisions) {
-      await loadRevisions(selectedItem.key);
+    if (next === 'impact') {
+      void loadImpact(selectedItem.key);
+    } else if (next === 'history') {
+      void loadRevisions(selectedItem.key);
     }
   }
 
@@ -563,13 +565,6 @@
     }
   }
 
-  async function toggleImpact() {
-    if (!selectedItem) return;
-    showImpact = !showImpact;
-    if (showImpact) {
-      await loadImpact(selectedItem.key);
-    }
-  }
 
   async function loadPromptPreview() {
     if (!selectedItem) return;
@@ -909,26 +904,6 @@
             <button
               type="button"
               class="btn secondary small"
-              onclick={toggleImpact}
-              data-testid="toggle-impact-btn"
-              aria-expanded={showImpact}
-            >
-              <Icon name="network" size={13} />
-              影響範囲
-            </button>
-            <button
-              type="button"
-              class="btn secondary small"
-              onclick={toggleRevisions}
-              data-testid="toggle-revisions-btn"
-              aria-expanded={showRevisions}
-            >
-              <Icon name="clock" size={13} />
-              履歴
-            </button>
-            <button
-              type="button"
-              class="btn secondary small"
               onclick={toggleEditMode}
             >
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
@@ -959,31 +934,74 @@
           />
         </div>
 
-        <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} onDeleteLink={deleteLink} {deletingLinkId} />
+        <div class="detail-subtabs" role="tablist" aria-label="仕様詳細サブタブ" data-testid="spec-detail-subtabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailSubTab === 'content'}
+            class="detail-subtab {detailSubTab === 'content' ? 'active' : ''}"
+            data-testid="spec-subtab-content"
+            onclick={() => selectDetailSubTab('content')}
+          >
+            <Icon name="file-code" size={13} />
+            仕様本文・受入条件
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailSubTab === 'dag'}
+            class="detail-subtab {detailSubTab === 'dag' ? 'active' : ''}"
+            data-testid="spec-subtab-dag"
+            onclick={() => selectDetailSubTab('dag')}
+          >
+            <Icon name="git-branch" size={13} />
+            依存グラフ ({selectedLinks.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailSubTab === 'impact'}
+            class="detail-subtab {detailSubTab === 'impact' ? 'active' : ''}"
+            data-testid="spec-subtab-impact"
+            onclick={() => selectDetailSubTab('impact')}
+          >
+            <Icon name="network" size={13} />
+            影響範囲
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailSubTab === 'history'}
+            class="detail-subtab {detailSubTab === 'history' ? 'active' : ''}"
+            data-testid="spec-subtab-history"
+            onclick={() => selectDetailSubTab('history')}
+          >
+            <Icon name="clock" size={13} />
+            変更履歴
+          </button>
+        </div>
 
-        {#if showRevisions}
+        {#if detailSubTab === 'dag'}
+          <DagGraph current={selectedItem} links={selectedLinks} onSelectKey={selectItem} onDeleteLink={deleteLink} {deletingLinkId} />
+        {:else if detailSubTab === 'history'}
           <RevisionHistoryPanel
             itemKey={selectedItem.key}
             {revisions}
             loading={revisionsLoading}
             rollingBack={rollingBackRevision}
             hasUnsavedChanges={isDirty}
-            onClose={() => (showRevisions = false)}
+            onClose={() => (detailSubTab = 'content')}
             onRollback={rollbackRevision}
           />
-        {/if}
-
-        {#if showImpact}
+        {:else if detailSubTab === 'impact'}
           <ImpactAnalysisPanel
             impact={impactData}
             loading={impactLoading}
-            onClose={() => (showImpact = false)}
+            onClose={() => (detailSubTab = 'content')}
             onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
             onSelectKey={selectItem}
           />
-        {/if}
-
-        {#if editMode}
+        {:else if editMode}
           <div class="grid-3">
             <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
             <DarkSelect
@@ -1036,7 +1054,7 @@
           <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
         {/if}
 
-        {#if selectedItem.item_type === 'spec'}
+        {#if detailSubTab === 'content' && selectedItem.item_type === 'spec'}
           <div class="impl-actions-section">
             <div class="impl-actions-head">
               <strong>この仕様をもとに実装を進める</strong>
@@ -1137,7 +1155,8 @@
     </div>
   </div>
 
-  <!-- Collapsible bottom drawer for implementation job history (SPEC-017) -->
+  <!-- Collapsible bottom drawer for implementation job history (SPEC-017): hidden when 0 jobs -->
+  {#if jobs.length > 0}
   <div class="jobs-drawer" class:expanded={jobsExpanded}>
     <button
       type="button"
@@ -1213,6 +1232,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 </div>
 
 <SpecsExportModal
@@ -1598,6 +1618,38 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .detail-subtabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 3px;
+    margin-bottom: 10px;
+    border-radius: 7px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .detail-subtab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .detail-subtab:hover {
+    color: var(--text);
+  }
+  .detail-subtab.active {
+    background: var(--panel-2);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .detail-meta-strip {
     display: flex;

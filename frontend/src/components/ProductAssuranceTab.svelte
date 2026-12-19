@@ -20,6 +20,7 @@
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
   import DarkSelect from './DarkSelect.svelte';
+  import GitOpsSyncModal from './ui/GitOpsSyncModal.svelte';
   import Modal from './ui/Modal.svelte';
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
@@ -1690,59 +1691,41 @@
   </Modal>
 {/if}
 
-{#if syncModalOpen}
-  <Modal size="md" ariaLabel="戦略 GitOps 同期" onClose={() => (syncModalOpen = false)}>
-    {#snippet header()}
-      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
-        <Icon name="git-pull-request" size={16} />
-        戦略テーマ & product.md GitOps 同期
-      </h3>
-    {/snippet}
-    <div class="modal-body" style="padding:0;">
-        {#if syncingGitOps && !syncDiff}
-          <p class="muted">差分を確認中...</p>
-        {:else if syncDiff}
-          <div class="sub-box">
-            <div class="sub-box-head">
-              <span>specs/product.md</span>
-              <span class="badge {syncDiff.product_diff.has_changes ? 'warn' : 'ok'}">
-                {syncDiff.product_diff.has_changes ? 'Git 未コミット差分あり' : '同期済み'}
-              </span>
-            </div>
-            {#if syncDiff.product_diff.git_head_diff}
-              <pre class="diff-pre">{syncDiff.product_diff.git_head_diff}</pre>
-            {/if}
-          </div>
-          <div class="sub-box">
-            <div class="sub-box-head">
-              <span>specs/strategy/*.md 差分一覧</span>
-            </div>
-            {#if syncDiff.themes.length === 0}
-              <p class="muted small-txt">差分はありません。</p>
-            {:else}
-              <ul class="sync-list">
-                {#each syncDiff.themes as d (d.key)}
-                  <li>
-                    <span class="mono">{d.key}</span>
-                    <span>{d.title}</span>
-                    <span class="badge {d.status === 'in_sync' ? 'ok' : 'warn'}">{d.status}</span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
+<GitOpsSyncModal
+  open={syncModalOpen}
+  title="戦略テーマ & product.md GitOps 同期"
+  ariaLabel="戦略 GitOps 同期"
+  syncing={syncingGitOps}
+  loaded={Boolean(syncDiff)}
+  emptyText="specs/strategy/*.md の差分はありません。"
+  items={(syncDiff?.themes || []).map((d) => ({
+    key: d.key,
+    title: d.title,
+    stateLabel: d.status,
+    inSync: d.status === 'in_sync',
+  }))}
+  importLabel="Git → DB へ取り込む"
+  exportLabel="DB → specs/strategy/ へ書き出す"
+  onClose={() => (syncModalOpen = false)}
+  onImport={runStrategyImport}
+  onExport={runStrategyExport}
+>
+  {#snippet extraTop()}
+    {#if syncDiff}
+      <div class="sub-box">
+        <div class="sub-box-head">
+          <span>specs/product.md</span>
+          <span class="badge {syncDiff.product_diff.has_changes ? 'warn' : 'ok'}">
+            {syncDiff.product_diff.has_changes ? 'Git 未コミット差分あり' : '同期済み'}
+          </span>
+        </div>
+        {#if syncDiff.product_diff.git_head_diff}
+          <pre class="diff-pre">{syncDiff.product_diff.git_head_diff}</pre>
         {/if}
-    </div>
-    {#snippet footer()}
-      <button type="button" class="btn secondary" onclick={runStrategyImport} disabled={syncingGitOps}>
-        Git → DB へ取り込む
-      </button>
-      <button type="button" class="btn" onclick={runStrategyExport} disabled={syncingGitOps}>
-        DB → specs/strategy/ へ書き出す
-      </button>
-    {/snippet}
-  </Modal>
-{/if}
+      </div>
+    {/if}
+  {/snippet}
+</GitOpsSyncModal>
 
 <style>
   .assurance-shell {
@@ -2821,20 +2804,5 @@
     border-radius: 8px;
     padding: 10px;
     background: rgba(56, 189, 248, 0.05);
-  }
-  .sync-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .sync-list li {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
   }
 </style>

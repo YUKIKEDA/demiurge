@@ -11,16 +11,31 @@
   import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
+  import MarketDiagnosisView, { type UpstreamPrefill } from './discovery/MarketDiagnosisView.svelte';
+  import GitOpsSyncModal from './ui/GitOpsSyncModal.svelte';
   import Modal from './ui/Modal.svelte';
 
   interface Props {
     onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
+    onSendToIntake?: (prompt: string) => void;
+    onApprovedProposal?: (primaryKey?: string) => void;
     canManage?: boolean;
     onRequestAdminLogin?: () => void;
   }
 
-  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin }: Props = $props();
+  let {
+    onNotify,
+    onOpenSpec,
+    onSendToIntake,
+    onApprovedProposal,
+    canManage = false,
+    onRequestAdminLogin,
+  }: Props = $props();
+
+  type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals';
+  let subView = $state<DiscoverySubView>('insights');
+  let upstreamPrefill = $state<UpstreamPrefill | null>(null);
 
   let data = $state<DiscoveryListResponse | null>(null);
   let loading = $state(true);
@@ -312,18 +327,55 @@
         <span class="badge neutral">全 {data.insights.length} 件</span>
       {/if}
     </div>
-    <div class="row-actions" style="margin-top:0;">
-      <button type="button" class="btn secondary small" onclick={openSyncModal}>
-        <Icon name="git-branch" size={14} />
-        GitOps 同期・差分確認
-      </button>
-      <button type="button" class="btn primary small" onclick={openCreateModal}>
-        <Icon name="plus" size={14} />
-        新規インサイト登録
-      </button>
+    <div class="disc-header-right">
+      <div class="disc-subtabs" role="tablist" aria-label="市場・顧客分析ビュー" data-testid="discovery-subview-tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'insights'}
+          class="disc-subtab {subView === 'insights' ? 'active' : ''}"
+          data-testid="discovery-subtab-insights"
+          onclick={() => (subView = 'insights')}
+        >
+          インサイト・現場の声
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'watch_diagnosis'}
+          class="disc-subtab {subView === 'watch_diagnosis' ? 'active' : ''}"
+          data-testid="discovery-subtab-watch"
+          onclick={() => (subView = 'watch_diagnosis')}
+        >
+          市場ウォッチ &amp; 価値診断
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'proposals'}
+          class="disc-subtab {subView === 'proposals' ? 'active' : ''}"
+          data-testid="discovery-subtab-proposals"
+          onclick={() => (subView = 'proposals')}
+        >
+          提案・承認キュー
+        </button>
+      </div>
+      <div class="row-actions" style="margin-top:0;">
+        <button type="button" class="btn secondary small" onclick={openSyncModal}>
+          <Icon name="git-branch" size={14} />
+          GitOps 同期
+        </button>
+        {#if subView === 'insights'}
+          <button type="button" class="btn primary small" onclick={openCreateModal}>
+            <Icon name="plus" size={14} />
+            新規インサイト
+          </button>
+        {/if}
+      </div>
     </div>
   </div>
 
+  {#if subView === 'insights'}
   <!-- Compact 1-row Mechanical Traceability Gap Strip -->
   {#if data && (data.gaps.unlinked_stories.length > 0 || data.gaps.unaddressed_high_priority_insights.length > 0)}
     <section class="gaps-strip" data-testid="discovery-gaps-strip">
@@ -459,10 +511,38 @@
             </div>
             <h3>{selectedInsight.title}</h3>
           </div>
-          <button type="button" class="btn secondary small" onclick={() => openEditModal(selectedInsight)}>
-            <Icon name="pencil" size={13} />
-            編集
-          </button>
+          <div class="row-actions" style="margin-top:0;">
+            <button
+              type="button"
+              class="btn ghost small"
+              onclick={() => {
+                upstreamPrefill = {
+                  sourceType: 'voice',
+                  sourceRef: selectedInsight.key,
+                  sourceText: `${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim(),
+                };
+                subView = 'proposals';
+              }}
+            >
+              <Icon name="layers" size={13} />
+              提案キューへ送る
+            </button>
+            {#if onSendToIntake}
+              <button
+                type="button"
+                class="btn secondary small"
+                data-testid="insight-to-intake-btn"
+                onclick={() => onSendToIntake(`[${selectedInsight.key}] ${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim())}
+              >
+                <Icon name="sparkles" size={13} />
+                仕様作成へ送る
+              </button>
+            {/if}
+            <button type="button" class="btn secondary small" onclick={() => openEditModal(selectedInsight)}>
+              <Icon name="pencil" size={13} />
+              編集
+            </button>
+          </div>
         </div>
 
         <div class="meta-grid">
@@ -550,6 +630,22 @@
       {/if}
     </section>
   </div>
+  {:else}
+    <MarketDiagnosisView
+      mode={subView}
+      {canManage}
+      {onRequestAdminLogin}
+      prefill={upstreamPrefill}
+      onConsumedPrefill={() => (upstreamPrefill = null)}
+      onSwitchToProposals={(pf) => {
+        upstreamPrefill = pf;
+        subView = 'proposals';
+      }}
+      onSendToIntake={(prompt) => onSendToIntake?.(prompt)}
+      onApprovedProposal={(key) => onApprovedProposal?.(key)}
+      {onNotify}
+    />
+  {/if}
 </div>
 
 {#if showEditorModal}
@@ -651,43 +747,25 @@
   </Modal>
 {/if}
 
-{#if showSyncModal}
-  <Modal
-    title="specs/discovery GitOps 同期・差分確認"
-    ariaLabel="GitOps 同期・差分確認"
-    size="md"
-    onClose={() => (showSyncModal = false)}
-  >
-      {#if syncing && !syncDiff}
-        <div class="muted">差分を確認中...</div>
-      {:else if syncDiff}
-        <p class="muted small-txt">
-          対象ディレクトリ: <code>{syncDiff.discovery_dir}</code>（同期済 {syncDiff.in_sync_count} 件 / 差分あり {syncDiff.dirty_count} 件）
-        </p>
-        {#if syncDiff.items.length === 0}
-          <div class="muted">対象ファイル・レコードはありません。</div>
-        {:else}
-          <div class="diff-list">
-            {#each syncDiff.items as item (item.key)}
-              <div class="diff-row">
-                <code>{item.key}</code>
-                <span class="badge {item.sync_state === 'in_sync' ? 'ok' : 'warn'}">{item.sync_state}</span>
-                <span class="diff-title">{item.title}</span>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      {/if}
-    {#snippet footer()}
-      <button type="button" class="btn secondary" disabled={syncing} onclick={runSyncImport}>
-        Git → DB 取り込み
-      </button>
-      <button type="button" class="btn primary" disabled={syncing} onclick={runSyncExport}>
-        DB → specs/discovery へ出力
-      </button>
-    {/snippet}
-  </Modal>
-{/if}
+<GitOpsSyncModal
+  open={showSyncModal}
+  title="specs/discovery GitOps 同期・差分確認"
+  ariaLabel="GitOps 同期・差分確認"
+  {syncing}
+  loaded={Boolean(syncDiff)}
+  summaryText={syncDiff ? `対象: ${syncDiff.discovery_dir}（同期済 ${syncDiff.in_sync_count} 件 / 差分あり ${syncDiff.dirty_count} 件）` : ''}
+  items={(syncDiff?.items || []).map((it) => ({
+    key: it.key,
+    title: it.title,
+    stateLabel: it.sync_state,
+    inSync: it.sync_state === 'in_sync',
+  }))}
+  importLabel="Git → DB 取り込み"
+  exportLabel="DB → specs/discovery へ出力"
+  onClose={() => (showSyncModal = false)}
+  onImport={runSyncImport}
+  onExport={runSyncExport}
+/>
 
 <style>
   .discovery-shell {
@@ -949,25 +1027,34 @@
     flex: 1;
     min-width: 0;
   }
-  .diff-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .diff-row {
+  .disc-header-right {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
-    padding: 6px 8px;
-    border: 1px solid var(--border, #263042);
-    border-radius: 6px;
+    flex-wrap: wrap;
   }
-  .diff-title {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .disc-subtabs {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .disc-subtab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .disc-subtab.active {
+    background: var(--bg-elev);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .pad-msg,
   .empty-detail,
