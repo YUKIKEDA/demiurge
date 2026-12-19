@@ -2,7 +2,7 @@
   // @relation(SPEC-013)
   // @relation(SPEC-014)
   import { untrack } from 'svelte';
-  import { GLOSSARY } from '../lib/glossary';
+  import { GLOSSARY, testExecStatusJa } from '../lib/glossary';
   import type { AssuranceReport, CodeEvidence, ReqAssurance, SpecAssurance, StoryAssurance } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import {
@@ -36,6 +36,8 @@
     report: AssuranceReport;
     requirements: ReqAssurance[];
     unlinkedSpecs: SpecAssurance[];
+    selectedNodeId?: string | null;
+    onSelectNodeId?: (id: string | null) => void;
     onOpenSpec: (key: string) => void;
     onInspectorOpenChange?: (open: boolean) => void;
   }
@@ -52,7 +54,15 @@
     return INSPECTOR_DEFAULT_WIDTH;
   }
 
-  let { report, requirements, unlinkedSpecs, onOpenSpec, onInspectorOpenChange }: Props = $props();
+  let {
+    report,
+    requirements,
+    unlinkedSpecs,
+    selectedNodeId = undefined,
+    onSelectNodeId,
+    onOpenSpec,
+    onInspectorOpenChange,
+  }: Props = $props();
 
   let graph = $derived(
     buildAssuranceGraph(report, requirements, unlinkedSpecs, report.stories, report.direct_requirements),
@@ -65,6 +75,24 @@
   // Right inspector collapse & drag resize state
   let inspectorWidth = $state(loadInspectorWidth());
   let inspectorCollapsed = $state(false);
+
+  function setSelection(next: string | null, notifyParent = true) {
+    if (selectedId === next) return;
+    selectedId = next;
+    inspectorCollapsed = false;
+    if (notifyParent) {
+      onSelectNodeId?.(next);
+    }
+  }
+
+  $effect(() => {
+    if (selectedNodeId === undefined) return;
+    const incoming = selectedNodeId || null;
+    if (incoming !== selectedId) {
+      selectedId = incoming;
+      inspectorCollapsed = false;
+    }
+  });
 
   $effect(() => {
     const isOpen = Boolean(selectedId) && !inspectorCollapsed;
@@ -207,8 +235,7 @@
         window.requestAnimationFrame(() => fitToView());
       } else if (selectedId) {
         e.preventDefault();
-        selectedId = null;
-        inspectorCollapsed = false;
+        setSelection(null);
       }
     };
     window.addEventListener('keydown', onWinKeyDown);
@@ -294,8 +321,7 @@
       return;
     }
     if (selectedId !== null) {
-      selectedId = null;
-      inspectorCollapsed = false;
+      setSelection(null);
     }
   }
 
@@ -305,11 +331,9 @@
       return;
     }
     if (selectedId === node.id) {
-      selectedId = null;
-      inspectorCollapsed = false;
+      setSelection(null);
     } else {
-      selectedId = node.id;
-      inspectorCollapsed = false;
+      setSelection(node.id);
     }
   }
 
@@ -331,7 +355,7 @@
         isMaximized = false;
         window.requestAnimationFrame(() => fitToView());
       } else {
-        selectedId = null;
+        setSelection(null);
       }
     }
   }
@@ -435,8 +459,7 @@
   // Clear selection if selected node disappears after perspective switch
   $effect(() => {
     if (selectedId && !graph.nodes.some((n) => n.id === selectedId)) {
-      selectedId = null;
-      inspectorCollapsed = false;
+      setSelection(null, false);
     }
   });
 
@@ -653,8 +676,7 @@
             onmouseleave={() => (hoveredId = null)}
             onclick={() => onNodeClick(node)}
             ondblclick={() => {
-              selectedId = node.id;
-              inspectorCollapsed = false;
+              setSelection(node.id);
               focusNode(node);
             }}
           >
@@ -834,7 +856,7 @@
                     type="button"
                     class="btn ghost small"
                     onclick={() => {
-                      selectedId = `req:${rq.req.key}`;
+                      setSelection(`req:${rq.req.key}`);
                     }}
                   >
                     <Icon name="target" size={12} />
@@ -857,7 +879,7 @@
                     type="button"
                     class="btn ghost small"
                     onclick={() => {
-                      selectedId = `spec:${sp.spec.key}`;
+                      setSelection(`spec:${sp.spec.key}`);
                     }}
                   >
                     <Icon name="file-code" size={12} />
@@ -879,12 +901,20 @@
               <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
             {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
               {@const detail = getSelectedEvidence(selectedNode)!}
+              <SpecMetaStrip
+                itemType="spec"
+                status={detail.spec.spec.status}
+                component={detail.spec.spec.component}
+                verdict={detail.spec.assurance_status}
+                prNumber={detail.spec.latest_pr_check?.pr_number}
+                showExecutionEnv={true}
+              />
               <div class="ev-detail-meta">
                 <code>{detail.ev.symbol}</code>
                 <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
                 {#if detail.ev.is_test}
                   <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
-                    {detail.ev.status?.toUpperCase() || 'NOT RUN'}
+                    {testExecStatusJa(detail.ev.status)}
                     {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
                       · {formatDurationMS(detail.ev.duration_ms)}
                     {/if}

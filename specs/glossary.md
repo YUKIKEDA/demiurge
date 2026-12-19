@@ -1,9 +1,15 @@
 ---
-version: 1.1.0
+version: 1.2.0
 locale: ja-JP
 spec_key: SPEC-011
 identifier_rule: "本文および画面ラベルでは「仕様」に統一し、SPEC-xxx 形式は識別子のみで使用する。"
 terms:
+  - id: nav_discovery
+    preferred: 市場・顧客分析
+    deprecated:
+      - Discovery Hub
+    category: navigation
+    help: "生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリーの一次根拠をトレースする画面です。"
   - id: nav_assurance
     preferred: 品質ダッシュボード
     deprecated:
@@ -22,6 +28,12 @@ terms:
       - Traceability
     category: navigation
     help: "要件・仕様・Pull Request・コード紐づけ・テスト・AI照合の対応関係を多条件フィルタ付きで確認する画面です。"
+  - id: nav_tasks
+    preferred: タスク・リリース
+    deprecated:
+      - Tasks & Releases
+    category: navigation
+    help: "GitHub Issues / Projects v2 のタスク操作と、Milestones によるリリース計画・品質準備率確認・リリース下書き生成を行う画面です。"
   - id: nav_intake
     preferred: 要件・仕様作成
     deprecated:
@@ -103,6 +115,12 @@ forbidden_ui_terms:
   - EARS 受け入れ条件
   - AI Grill
   - GitHub 未設定
+  - ローカル実行型
+  - GitHub委譲型
+  - DAG 依存グラフ
+  - FTS5検索
+  - LINT FAIL
+  - NOT RUN
 ---
 
 # Demiurge ユビキタス言語辞書

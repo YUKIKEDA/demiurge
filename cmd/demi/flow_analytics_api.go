@@ -293,7 +293,7 @@ func (s *Server) handleFlowAnalytics(w http.ResponseWriter, r *http.Request) {
 
 	insight := "仕様の改訂回数や検証 NG が多い領域ほど下流の実装・レビュー滞留が長期化する傾向があります。"
 	if topReworkComp != "" && topReworkScore > 0 {
-		insight = "現在「" + topReworkComp + "」領域で仕様手戻り・検証 NG 率が最も高く、上流 SPEC の受け入れ条件（EARS）事前固定がリードタイム短縮に有効です。"
+		insight = "現在「" + topReworkComp + "」領域で仕様手戻り・検証 NG 率が最も高く、上流仕様の受け入れ条件を事前に明確化することがリードタイム短縮に有効です。"
 	}
 
 	writeJSON(w, http.StatusOK, FlowBottleneckReport{

@@ -95,7 +95,7 @@ func enrichMatrixWithMockPRs(rows []db.TraceMatrixRow) []db.TraceMatrixRow {
 			details, _ := json.Marshal(map[string]any{
 				"structural": map[string]any{
 					"status":     "ok",
-					"summary":    "EARS PASS (3件の条件を検証済) / 実装証跡 3件 / テスト保証 2件",
+					"summary":    "記述ルール準拠 (3件の条件を検証済) / 実装証跡 3件 / テスト保証 2件",
 					"impl_files": []string{"internal/github/workspace.go", "cmd/demi/github_workspace_api.go", "frontend/src/components/TasksReleasesTab.svelte"},
 					"test_files": []string{"internal/github/workspace_test.go", "cmd/demi/github_workspace_api_test.go"},
 				},
@@ -138,7 +138,7 @@ func enrichMatrixWithMockPRs(rows []db.TraceMatrixRow) []db.TraceMatrixRow {
 			details, _ := json.Marshal(map[string]any{
 				"structural": map[string]any{
 					"status":     "ok",
-					"summary":    "EARS PASS (3件の条件を検証済) / 実装証跡 3件 / テスト保証 2件",
+					"summary":    "記述ルール準拠 (3件の条件を検証済) / 実装証跡 3件 / テスト保証 2件",
 					"impl_files": []string{"internal/github/workspace.go", "cmd/demi/github_workspace_api.go", "frontend/src/components/TasksReleasesTab.svelte"},
 					"test_files": []string{"internal/github/workspace_test.go", "cmd/demi/github_workspace_api_test.go"},
 				},
@@ -180,7 +180,7 @@ func enrichMatrixWithMockPRs(rows []db.TraceMatrixRow) []db.TraceMatrixRow {
 			details, _ := json.Marshal(map[string]any{
 				"structural": map[string]any{
 					"status":     "ok",
-					"summary":    "EARS PASS (3件の条件を検証済) / 実装証跡 2件 / テスト保証 1件",
+					"summary":    "記述ルール準拠 (3件の条件を検証済) / 実装証跡 2件 / テスト保証 1件",
 					"impl_files": []string{"frontend/src/components/TraceMatrixTab.svelte", "frontend/src/lib/matrixFilter.ts"},
 					"test_files": []string{"internal/verify/ui_contract_test.go"},
 				},

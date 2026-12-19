@@ -67,11 +67,11 @@
   let aiSession = $state<AISessionStatus>({
     connected: false,
     effective_scope: 'mock',
-    effective_provider: 'mock-copilot-sdk',
+    effective_provider: 'mock',
     oauth_available: false,
     local_cli_detected: false,
     team_configured: false,
-    team_provider: 'mock-copilot-sdk',
+    team_provider: 'mock',
   });
   let personalMethod = $state<'oauth' | 'local-cli' | 'pat'>('pat');
   let availableModels = $state<AvailableModel[]>([]);
@@ -85,7 +85,7 @@
     cli_cmd: '',
     api_url: '',
     token_set: false,
-    active_name: 'mock-copilot-sdk',
+    active_name: 'mock',
     configured: false,
     reason: '',
   });

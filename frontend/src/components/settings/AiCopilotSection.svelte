@@ -9,6 +9,7 @@
     type AdminStatus,
     type AvailableModel,
   } from '../../lib/api';
+  import { aiConnectionModeJa, aiProviderJa } from '../../lib/glossary';
   import type { NotifyFn } from '../../lib/toast';
   import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
@@ -208,7 +209,7 @@
     </div>
     <div class="gh-stat-item">
       <span class="gh-stat-label">アクティブプロバイダ</span>
-      <span class="gh-stat-val"><code>{aiSession.effective_provider}</code></span>
+      <span class="gh-stat-val">{aiProviderJa(aiSession.effective_provider)}</span>
     </div>
   </div>
   <p class="muted scope-note">
@@ -224,7 +225,7 @@
       個人 GitHub Copilot 接続（開発者向け・このブラウザのみ有効）
     </h4>
     {#if aiSession.connected}
-      <StatusBadge tone="ok">接続済 ({aiSession.mode})</StatusBadge>
+      <StatusBadge tone="ok">接続済（{aiConnectionModeJa(aiSession.mode)}）</StatusBadge>
     {/if}
   </div>
 
@@ -232,7 +233,7 @@
     <div class="connected-panel">
       <div class="connected-row">
         <div class="connected-meta">
-          <span>アカウント: <strong>{aiSession.login || 'personal'}</strong></span>
+          <span>アカウント: <strong>{aiSession.login || '個人アカウント'}</strong></span>
           {#if aiSession.model}
             <span class="muted">現在のモデル: <code>{aiSession.model}</code></span>
           {/if}
@@ -381,7 +382,7 @@
       <Icon name={testResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
       <div>
         {#if testResult.ok}
-          <strong>疎通OK</strong> ({testResult.provider} · {testResult.latency_ms}ms)
+          <strong>疎通OK</strong>（{aiProviderJa(testResult.provider)} · {testResult.latency_ms}ms）
         {:else}
           <strong>接続失敗:</strong> {testResult.error}
         {/if}
@@ -405,7 +406,7 @@
         <Icon name="sliders" size={13} class="ico-muted" />
         管理者設定: チーム共通 AI（QC・マネジメント含む全員の既定）
       </span>
-      <StatusBadge tone="neutral">{aiConfig.provider}</StatusBadge>
+      <StatusBadge tone="neutral">{aiProviderJa(aiConfig.provider)}</StatusBadge>
     </button>
 
     {#if showAdminAI}
@@ -483,7 +484,7 @@
         <Icon name="server" size={13} class="ico-muted" />
         チーム共通 AI（サーバー既定）
       </h4>
-      <StatusBadge tone="neutral">{aiSession.team_provider}</StatusBadge>
+      <StatusBadge tone="neutral">{aiProviderJa(aiSession.team_provider)}</StatusBadge>
     </div>
     {#if adminStatus.configured}
       <div class="admin-redirect-row">

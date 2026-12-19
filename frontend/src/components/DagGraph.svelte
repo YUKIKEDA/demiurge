@@ -2,6 +2,8 @@
   // @relation(SPEC-002)
   // @relation(SPEC-020)
   import type { Item, ItemLink } from '../lib/api';
+  import { GLOSSARY, linkTypeJa } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
 
   interface Props {
     current: Item;
@@ -31,7 +33,10 @@
 </script>
 
 <div class="dag-box">
-  <div class="dag-title">DAG 依存グラフ（クリックで遷移）</div>
+  <div class="dag-title">
+    <span>{GLOSSARY.dependencyGraph.label}（クリックで遷移）</span>
+    <HelpTooltip text={GLOSSARY.dependencyGraph.help} label="依存関係グラフの説明" align="left" />
+  </div>
   {#if parents.length === 0 && children.length === 0}
     <p class="muted" style="margin:6px 0 0; font-size:12px;">関連リンクなし</p>
   {:else}
@@ -45,7 +50,7 @@
       {#each parents as p, i (`p-${p.key}-${p.type}-${i}`)}
         {@const py = nodeY(i, parents.length)}
         <line x1="250" y1={centerY} x2="155" y2={py} stroke="#949db3" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="200" y={(centerY + py) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{p.type}</text>
+        <text x="200" y={(centerY + py) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{linkTypeJa(p.type)}</text>
         <g
           class="node"
           role="button"
@@ -68,7 +73,7 @@
       {#each children as c, i (`c-${c.key}-${c.type}-${i}`)}
         {@const cy = nodeY(i, children.length)}
         <line x1="490" y1={cy} x2="395" y2={centerY} stroke="#949db3" stroke-width="1.5" marker-end="url(#arrow)" />
-        <text x="442" y={(centerY + cy) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{c.type}</text>
+        <text x="442" y={(centerY + cy) / 2 - 4} fill="#a6adbb" font-size="12" text-anchor="middle">{linkTypeJa(c.type)}</text>
         <g
           class="node"
           role="button"
@@ -98,7 +103,7 @@
                   {lk.source_key}
                 </button>
                 <span class="dag-link-arrow" aria-hidden="true">→</span>
-                <span class="dag-link-type">{lk.link_type}</span>
+                <span class="dag-link-type">{linkTypeJa(lk.link_type)}</span>
                 <span class="dag-link-arrow" aria-hidden="true">→</span>
                 <button
                   type="button"
@@ -135,6 +140,9 @@
     margin-bottom: 12px;
   }
   .dag-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: var(--text-xs);
     color: var(--muted);
     font-weight: 600;

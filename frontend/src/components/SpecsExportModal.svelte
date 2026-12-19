@@ -7,6 +7,7 @@
     type SpecsPRResult,
   } from '../lib/api';
   import { computeLineDiff, summarizeDiff } from '../lib/diff';
+  import { toRepoRelativeSpecPath } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
   import Modal from './ui/Modal.svelte';
@@ -151,7 +152,7 @@
         method: 'POST',
         body: JSON.stringify({ keys: selectedExportKeys }),
       });
-      onNotify(`${res.written_count} 件の仕様を ${res.specs_dir} へ書き出しました`, 'success');
+      onNotify(`${res.written_count} 件の仕様を ${toRepoRelativeSpecPath(res.specs_dir, 'specs/')} へ書き出しました`, 'success');
       await loadPreview();
       onSynced?.();
     } catch (e) {
@@ -241,7 +242,7 @@
       {/if}
 
       {#if loading && !plan}
-        <div class="sync-empty muted">SQLite と specs/*.md の差分を確認中...</div>
+        <div class="sync-empty muted">データベースと specs/*.md の差分を確認中...</div>
       {:else if plan}
         <div class="sync-summary-bar">
           <div class="sync-badges">
@@ -251,7 +252,7 @@
             {#if diskOnlyCount > 0}
               <span class="badge danger">ディスクのみ {diskOnlyCount}</span>
             {/if}
-            <span class="muted sync-dir-label">出力先: <code>{plan.specs_dir}</code></span>
+            <span class="muted sync-dir-label">出力先: <code>{toRepoRelativeSpecPath(plan.specs_dir, 'specs/')}</code></span>
           </div>
           <label class="sync-filter-toggle">
             <input type="checkbox" bind:checked={showOnlyChanged} />
@@ -263,7 +264,7 @@
           <div class="sync-file-list" data-testid="specs-export-file-list">
             {#if visibleFiles.length === 0}
               <div class="sync-empty muted">
-                SQLite と specs/*.md は完全に同期済みです。
+                データベースと specs/*.md は完全に同期済みです。
               </div>
             {:else}
               {#each visibleFiles as file (file.rel_path)}

@@ -728,7 +728,7 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 	if onEvent != nil {
 		onEvent(LiveProgressEvent{
 			Type:    "start",
-			Message: "静的スキャンと go test -json を開始しています...",
+			Message: "静的スキャンと自動テストを開始しています...",
 		})
 	}
 
@@ -739,7 +739,7 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 	if onEvent != nil {
 		onEvent(LiveProgressEvent{
 			Type:    "static_done",
-			Message: "静的スキャン完了。go test -json を実行中...",
+			Message: "静的スキャン完了。自動テストを実行中...",
 		})
 	}
 
@@ -1336,10 +1336,10 @@ func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.Trace
 		behSummary := "ローカルライブテスト未実行"
 		if anyFail {
 			behStatus = "failure"
-			behSummary = "ローカル go test -json で FAIL 検出"
+			behSummary = "ローカル自動テストで失敗を検出"
 		} else if allPass {
 			behStatus = "success"
-			behSummary = fmt.Sprintf("ローカル go test -json PASS (%d件)", len(sa.Tests))
+			behSummary = fmt.Sprintf("ローカル自動テスト合格 (%d件)", len(sa.Tests))
 		}
 
 		verdict := "warning"
@@ -1353,7 +1353,7 @@ func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.Trace
 		det, _ := json.Marshal(VerificationDetails{
 			Structural: StructuralResult{
 				Status:    structStatus,
-				Summary:   fmt.Sprintf("EARS %s / 実装 %d件 / テスト %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
+				Summary:   fmt.Sprintf("記述ルール %s / 実装証跡 %d件 / テスト保証 %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
 				ImplFiles: implFiles,
 				TestFiles: testFiles,
 			},
@@ -1366,7 +1366,7 @@ func (e *AssuranceEngine) EnrichTraceMatrix(ctx context.Context, rows []db.Trace
 		out[i].LatestCheck = &db.ConsistencyCheck{
 			CheckedSHA:  "local",
 			Verdict:     verdict,
-			Summary:     fmt.Sprintf("ローカル検証: EARS %s, 実装 %d件, テスト %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
+			Summary:     fmt.Sprintf("ローカル検証: 記述ルール %s, 実装証跡 %d件, テスト保証 %d件", sa.EARS.Summary, len(sa.Implementations), len(sa.Tests)),
 			DetailsJSON: string(det),
 		}
 	}

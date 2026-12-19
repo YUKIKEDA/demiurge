@@ -3,6 +3,7 @@
   // @relation(SPEC-017)
   import type { GitHubProjectV2, GitHubWorkspaceIssue } from '../../lib/api';
   import { featureLabel } from '../../lib/features';
+  import { issueStateJa } from '../../lib/glossary';
   import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
@@ -50,8 +51,7 @@
   }
 
   function issueStateText(iss: GitHubWorkspaceIssue): string {
-    if (iss.state === 'open') return 'Open';
-    return iss.state_reason === 'not_planned' ? '対応しない' : '完了';
+    return issueStateJa(iss.state, iss.state_reason);
   }
 </script>
 

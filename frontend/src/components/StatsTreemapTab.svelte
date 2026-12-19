@@ -14,14 +14,35 @@
   import Icon from './Icon.svelte';
 
   interface Props {
+    initialView?: string;
+    onRouteChange?: (patch: { view?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onSelectComponent: (comp: string) => void;
     onOpenDiscovery?: () => void;
   }
-  let { onNotify, onSelectComponent, onOpenDiscovery }: Props = $props();
+  let {
+    initialView = '',
+    onRouteChange,
+    onNotify,
+    onSelectComponent,
+    onOpenDiscovery,
+  }: Props = $props();
 
   type SubView = 'coverage' | 'flow';
   let subView = $state<SubView>('coverage');
+
+  function switchSubView(next: SubView) {
+    if (subView === next) return;
+    subView = next;
+    onRouteChange?.({ view: next === 'flow' ? 'flow' : '' });
+  }
+
+  $effect(() => {
+    const next: SubView = initialView === 'flow' ? 'flow' : 'coverage';
+    if (subView !== next) {
+      subView = next;
+    }
+  });
 
   let stats = $state<ComponentStat[]>([]);
   let diagnostics = $state<StrategyCoverageDiagnostics | null>(null);
@@ -89,7 +110,7 @@
           role="tab"
           aria-selected={subView === 'coverage'}
           class="mode-seg-btn {subView === 'coverage' ? 'active' : ''}"
-          onclick={() => (subView = 'coverage')}
+          onclick={() => switchSubView('coverage')}
           data-testid="coverage-subtab-btn"
         >
           カバレッジ・戦略ギャップ
@@ -99,7 +120,7 @@
           role="tab"
           aria-selected={subView === 'flow'}
           class="mode-seg-btn {subView === 'flow' ? 'active' : ''}"
-          onclick={() => (subView = 'flow')}
+          onclick={() => switchSubView('flow')}
           data-testid="flow-subtab-btn"
         >
           開発フロー・ボトルネック

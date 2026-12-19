@@ -186,7 +186,7 @@ export function buildAssuranceGraph(
     activeLayers.push({
       layer: 'impl',
       label: `${colNum++}. 実装証跡`,
-      sublabel: '@relation シンボル',
+      sublabel: '実装シンボル・位置',
     });
     activeLayers.push({
       layer: 'test',
@@ -278,7 +278,7 @@ export function buildAssuranceGraph(
   if (unlinkedSpecs.length > 0) {
     directGroups.push({
       id: 'req:UNLINKED',
-      key: 'UNLINKED',
+      key: '要件未接続',
       title: 'REQ 未接続の仕様',
       subtitle: `${unlinkedSpecs.length} SPEC`,
       status: 'warn',
@@ -351,8 +351,8 @@ export function buildAssuranceGraph(
                 w: COL_W.impl,
                 h: LEAF_H,
                 key: '実装未検出',
-                title: '@relation 未配置',
-                fullTitle: `${sp.spec.key} の実装コードに @relation が見つかりません`,
+                title: '実装証跡なし',
+                fullTitle: `${sp.spec.key} に紐づく実装コード証跡が見つかりません`,
                 subtitle: sp.spec.key,
                 status: 'warn',
                 missing: true,
@@ -395,7 +395,7 @@ export function buildAssuranceGraph(
                 w: COL_W.test,
                 h: LEAF_H,
                 key: 'テスト未検出',
-                title: '@relation テストなし',
+                title: '保証テストなし',
                 fullTitle: `${sp.spec.key} の保証テストが見つかりません`,
                 subtitle: sp.spec.key,
                 status: 'warn',

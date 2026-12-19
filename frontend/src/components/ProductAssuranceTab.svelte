@@ -25,11 +25,14 @@
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import EvidencePanel from './EvidencePanel.svelte';
-  import { GLOSSARY } from '../lib/glossary';
+  import { GLOSSARY, syncStateJa } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
+    initialView?: string;
+    initialItem?: string;
+    onRouteChange?: (patch: { view?: string; item?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
     canManage?: boolean;
@@ -37,7 +40,16 @@
     onDetailOpenChange?: (open: boolean) => void;
   }
 
-  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin, onDetailOpenChange }: Props = $props();
+  let {
+    initialView = '',
+    initialItem = '',
+    onRouteChange,
+    onNotify,
+    onOpenSpec,
+    canManage = false,
+    onRequestAdminLogin,
+    onDetailOpenChange,
+  }: Props = $props();
   const STRAT_JA: Record<string, string> = { active: '進行中', achieved: '達成', paused: '保留', archived: 'アーカイブ' };
   const sumMd = (m = '') => m.replace(/^##\s*背景・目的\s*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*`>~_-]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -69,7 +81,37 @@
       liveAbort = null;
     };
   });
+  function toViewMode(v?: string): 'graph' | 'list' | 'strategy' {
+    return v === 'list' || v === 'strategy' ? v : 'graph';
+  }
   let viewMode = $state<'graph' | 'list' | 'strategy'>('graph');
+  let selectedGraphNodeId = $state<string | null>(null);
+
+  function switchViewMode(next: 'graph' | 'list' | 'strategy') {
+    if (viewMode === next) return;
+    viewMode = next;
+    if (next === 'strategy') {
+      selectedGraphNodeId = null;
+      void loadStrategy(false);
+    } else if (next === 'list') {
+      selectedGraphNodeId = null;
+    }
+    onRouteChange?.({ view: next === 'graph' ? '' : next, item: '' });
+  }
+
+  $effect(() => {
+    const nextView = toViewMode(initialView);
+    if (viewMode !== nextView) {
+      viewMode = nextView;
+      if (nextView === 'strategy') {
+        void loadStrategy(false);
+      }
+    }
+    const nextNode = initialView === 'strategy' ? null : initialItem || null;
+    if (selectedGraphNodeId !== nextNode) {
+      selectedGraphNodeId = nextNode;
+    }
+  });
   let statusFilter = $state<'all' | 'verified' | 'static_ok' | 'warning' | 'failed' | 'drift'>('all');
   let searchText = $state('');
   let charterView = $state(false);
@@ -390,7 +432,7 @@
   async function runLiveVerify() {
     if (runningLive) return;
     runningLive = true;
-    liveStreamStatus = '静的スキャンと go test -json を開始しています...';
+    liveStreamStatus = '静的スキャンと自動テストを開始しています...';
     liveStreamCounts = { passed: 0, failed: 0, skipped: 0, total: 0 };
     liveStreamLogs = [];
 
@@ -655,9 +697,9 @@
       <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
     <div class="segmented" role="tablist" aria-label="表示切替">
-      <button type="button" class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}" onclick={() => (viewMode = 'graph')}><Icon name="network" size={13} /> 全体グラフ</button>
-      <button type="button" class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}" onclick={() => (viewMode = 'list')}><Icon name="list" size={13} /> リスト</button>
-      <button type="button" class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}" onclick={() => { viewMode = 'strategy'; loadStrategy(false); }}><Icon name="target" size={13} /> 戦略・KPI</button>
+      <button type="button" class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}" onclick={() => switchViewMode('graph')}><Icon name="network" size={13} /> 全体グラフ</button>
+      <button type="button" class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}" onclick={() => switchViewMode('list')}><Icon name="list" size={13} /> リスト</button>
+      <button type="button" class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}" onclick={() => switchViewMode('strategy')}><Icon name="target" size={13} /> 戦略・KPI</button>
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
@@ -743,7 +785,7 @@
         {#if report.product.repo_url}
           <a class="btn ghost small" href={report.product.repo_url} target="_blank" rel="noreferrer">
             <Icon name="external-link" size={13} />
-            Repository
+            リポジトリを開く
           </a>
         {/if}
       </div>
@@ -845,7 +887,7 @@
           style="width:{pct(report.summary.impl_covered, report.summary.total_specs)}%; background:{report.summary.impl_covered === report.summary.total_specs ? 'var(--blue)' : 'var(--amber)'};"
         ></div>
       </div>
-      <div class="kpi-sub">@relation 実装シンボル抽出済</div>
+      <div class="kpi-sub">コード内の実装シンボル抽出済</div>
     </div>
 
     <div class="kpi-tile">
@@ -872,7 +914,7 @@
         {:else if report.live_run_status === 'failed'}
           FAIL {report.summary.live_tests_failed}件 ({formatDurationMS(report.live_run_duration_ms)})
         {:else if report.live_run_status === 'running'}
-          go test -json 実行中...
+          自動テスト実行中...
         {:else if report.live_run_status === 'unavailable'}
           実行不可: {report.live_run_error || 'go未検出'}
         {:else}
@@ -888,7 +930,8 @@
       <div class="insight-head">
         <span class="insight-title">
           <Icon name="bar-chart" size={14} class="ico-muted" />
-          品質保証スコア推移
+          {GLOSSARY.scoreTrends.label}
+          <HelpTooltip text={GLOSSARY.scoreTrends.help} label="品質保証スコア推移の説明" align="left" />
         </span>
         <div class="trend-meta">
           {#if trends && trends.snapshots.length >= 2}
@@ -925,11 +968,11 @@
         </div>
       {:else if sparkPoints.length === 1}
         <div class="trend-empty muted">
-          初回スナップショット（{sparkPoints[0].snap.assurance_score.toFixed(1)}%）を記録済です。次回のテスト再実行または <code>-self-check</code> で推移グラフが表示されます。
+          初回スナップショット（{sparkPoints[0].snap.assurance_score.toFixed(1)}%）を記録済です。次回のテスト再実行または CI 検証で推移グラフが表示されます。
         </div>
       {:else}
         <div class="trend-empty muted">
-          テスト再実行または <code>-self-check</code> を実行すると、コミットごとの品質スコア推移が自動で蓄積されます。
+          テスト再実行または CI 検証を実行すると、コミットごとの品質スコア推移が自動で蓄積されます。
         </div>
       {/if}
     </div>
@@ -948,7 +991,7 @@
           <Icon name="check-circle" size={16} class="ico-ok" />
           <div>
             <strong>全仕様 100% 品質保証を達成中</strong>
-            <div class="muted tiny-txt">優先対応が必要な未カバー・EARS 違反・失敗テストはありません。</div>
+            <div class="muted tiny-txt">優先対応が必要な未カバー・記述ルール違反・失敗テストはありません。</div>
           </div>
         </div>
       {:else if nextActions.length === 0}
@@ -1245,6 +1288,11 @@
       {report}
       requirements={filteredReqs}
       unlinkedSpecs={filteredUnlinked}
+      selectedNodeId={selectedGraphNodeId}
+      onSelectNodeId={(id) => {
+        selectedGraphNodeId = id;
+        onRouteChange?.({ view: '', item: id ?? '' });
+      }}
       {onOpenSpec}
       onInspectorOpenChange={onDetailOpenChange}
     />
@@ -1419,7 +1467,7 @@
         <div class="req-header">
           <div class="req-title-block">
             <Icon name="alert-triangle" size={15} class="ico-warn" />
-            <span class="req-key">UNLINKED</span>
+            <span class="req-key">要件未接続</span>
             <h3 class="req-title">REQ 未接続の仕様 ({filteredUnlinked.length}件)</h3>
           </div>
           <span class="badge warn">REQ リンク未設定</span>
@@ -1517,7 +1565,7 @@
             <input type="text" bind:value={charterDraft.tagline} />
           </label>
           <label>
-            目的 (Purpose) *
+            目的 *
             <textarea rows="3" bind:value={charterDraft.purpose}></textarea>
           </label>
           <div class="sub-box">
@@ -1558,7 +1606,7 @@
             ></textarea>
           </label>
           <label>
-            非目標 Non-Goals (1行につき1項目) *
+            非目標 (1行につき1項目) *
             <textarea
               rows="4"
               value={charterDraft.non_goals.join('\n')}
@@ -1670,16 +1718,16 @@
               bind:value={themeForm.status}
               ariaLabel="ステータス"
               options={[
-                { value: 'active', label: 'active' },
-                { value: 'achieved', label: 'achieved' },
-                { value: 'paused', label: 'paused' },
-                { value: 'archived', label: 'archived' },
+                { value: 'active', label: '進行中' },
+                { value: 'achieved', label: '達成' },
+                { value: 'paused', label: '保留' },
+                { value: 'archived', label: 'アーカイブ済' },
               ]}
             />
           </label>
         </div>
         <label>
-          戦略目的 (Objective)
+          戦略目的
           <textarea rows="3" bind:value={themeForm.objective}></textarea>
         </label>
     </div>
@@ -1701,7 +1749,7 @@
   items={(syncDiff?.themes || []).map((d) => ({
     key: d.key,
     title: d.title,
-    stateLabel: d.status,
+    stateLabel: syncStateJa(d.status),
     inSync: d.status === 'in_sync',
   }))}
   importLabel="Git → DB へ取り込む"

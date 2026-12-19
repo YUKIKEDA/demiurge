@@ -12,9 +12,17 @@
     type UpstreamProposalResponse,
     type WatchlistRunResult,
   } from '../../lib/api';
-  import { FEATURE_CATALOG } from '../../lib/features';
+  import { FEATURE_CATALOG, ITEM_TYPE_JA } from '../../lib/features';
+  import {
+    parseApprovedKeys,
+    proposalStatusJa,
+    severityJa,
+    strategyActionJa,
+    triggerModeJa,
+  } from '../../lib/glossary';
   import type { NotifyFn } from '../../lib/toast';
   import DarkSelect from '../DarkSelect.svelte';
+  import HelpTooltip from '../HelpTooltip.svelte';
   import Icon from '../Icon.svelte';
 
   export interface UpstreamPrefill {
@@ -84,13 +92,7 @@
   let showDeferBox = $state(false);
   let lintingCascade = $state(false);
 
-  const ITEM_TYPE_LABEL: Record<string, string> = {
-    story: 'ユーザーストーリー (story)',
-    req: '業務要件 (req)',
-    spec: '外部仕様・受け入れ条件 (spec)',
-    adr: '設計判断記録 (adr)',
-    task: 'タスク (task)',
-  };
+  const ITEM_TYPE_LABEL: Record<string, string> = ITEM_TYPE_JA;
 
   let selectedProposal = $derived(
     queueList.find((q) => q.queue_item.id === selectedProposalId) ?? null,
@@ -345,7 +347,7 @@
   async function approveQueuedProposal() {
     if (!selectedProposal || !editCascade) return;
     if (activeConflicts.length > 0 && !overrideReason.trim()) {
-      onNotify('非目標（non_goals）との衝突があるため、例外理由を入力してください', 'error');
+      onNotify('プロダクト方針の非目標と衝突するため、例外理由を入力してください', 'error');
       return;
     }
     queueSubmitting = true;
@@ -574,7 +576,7 @@
                   bind:value={selectedReportId}
                   options={reports.map((rep) => ({
                     value: rep.report.id,
-                    label: `${rep.report.created_at.slice(0, 16)} (${rep.report.trigger_mode})`,
+                    label: `${rep.report.created_at.slice(0, 16)}（${triggerModeJa(rep.report.trigger_mode)}）`,
                   }))}
                 />
               {/if}
@@ -617,7 +619,7 @@
                     <span
                       class="badge {g.severity === 'high' ? 'ng' : g.severity === 'medium' ? 'warn' : 'neutral'}"
                     >
-                      {g.severity}
+                      {severityJa(g.severity)}
                     </span>
                     <strong>{g.title}</strong>
                     <div style="margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap;">
@@ -660,7 +662,7 @@
             {/if}
 
             {#if selectedReport.non_goal_boundaries.length > 0}
-              <h4 class="diag-subh">非目標（non_goals）境界チェック</h4>
+              <h4 class="diag-subh">非目標との境界チェック</h4>
               <ul class="diag-ul">
                 {#each selectedReport.non_goal_boundaries as b, idx (idx)}
                   <li>{b}</li>
@@ -813,7 +815,14 @@
           <div class="card" data-testid="upstream-proposal-detail">
             <div class="diag-head">
               <div>
-                <h3 class="mt-0 mb-0 section-h3">提案レビュー（Human-in-the-Loop）</h3>
+                <h3 class="mt-0 mb-0 section-h3">
+                  提案レビュー・採択判断
+                  <HelpTooltip
+                    text="AI が生成した段階的ドラフトを人間が最終確認し、非目標との衝突有無と受け入れ条件の記述ルール準拠を検査したうえで正式採番します。"
+                    label="提案レビューの説明"
+                    align="left"
+                  />
+                </h3>
                 <p class="muted mt-4 mb-0">{editCascade.summary}</p>
               </div>
               <div class="diag-actions">
@@ -868,7 +877,7 @@
               <div class="strategy-box mt-8">
                 <div class="wl-item-info">
                   <span class="badge info">
-                    戦略見直し案: {editCascade.strategy_proposal.action}
+                    戦略見直し案: {strategyActionJa(editCascade.strategy_proposal.action)}
                   </span>
                   {#if editCascade.strategy_proposal.theme_key}
                     <code>{editCascade.strategy_proposal.theme_key}</code>
@@ -989,9 +998,9 @@
               {/if}
             {:else}
               <div class="muted mt-8">
-                状態: <strong>{selectedProposal.queue_item.status}</strong>
-                {#if selectedProposal.queue_item.approved_keys_json && selectedProposal.queue_item.approved_keys_json !== '[]'}
-                  — 採番キー: <code>{selectedProposal.queue_item.approved_keys_json}</code>
+                状態: <strong>{proposalStatusJa(selectedProposal.queue_item.status)}</strong>
+                {#if parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}
+                  — 採番キー: <code>{parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}</code>
                 {/if}
                 {#if selectedProposal.queue_item.defer_reason}
                   — 見送り理由: {selectedProposal.queue_item.defer_reason}

@@ -129,7 +129,7 @@
   {#if mockMode}
     <div class="gh-banner mock">
       <Icon name="flask" size={14} />
-      <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / Draft Release / PR・AI 照合を確認できます。</span>
+      <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / リリース下書き / PR・AI 照合を確認できます。</span>
     </div>
   {:else if configured}
     <div class="gh-banner ok">
@@ -220,7 +220,7 @@
             <Icon name="git-branch" size={13} class="ico-muted" />
             <code>{r.owner}/{r.repo}</code>
             <StatusBadge tone="neutral">{r.default_branch}</StatusBadge>
-            {#if r.local_path}
+            {#if r.local_path && adminStatus.can_manage}
               <span class="muted gh-local-path">{r.local_path}</span>
             {/if}
           </div>
