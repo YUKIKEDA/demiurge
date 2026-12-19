@@ -41,6 +41,7 @@
     onEnableGitHubMock?: () => void;
     canManage?: boolean;
     onRequestAdminLogin?: () => void;
+    onDrawerOpenChange?: (open: boolean) => void;
   }
   let {
     onNotify,
@@ -50,6 +51,7 @@
     onEnableGitHubMock,
     canManage = false,
     onRequestAdminLogin,
+    onDrawerOpenChange,
   }: Props = $props();
 
   let rows = $state<TraceMatrixRow[]>([]);
@@ -59,16 +61,16 @@
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
   type MatrixColKey = 'spec' | 'req' | 'feature' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
   const DEFAULT_COL_WIDTHS: Record<MatrixColKey, number> = {
-    spec: 340,
-    req: 104,
-    feature: 136,
-    pr: 84,
-    structural: 150,
-    behavioral: 165,
-    semantic: 135,
-    overall: 120,
+    spec: 256,
+    req: 92,
+    feature: 118,
+    pr: 76,
+    structural: 104,
+    behavioral: 96,
+    semantic: 92,
+    overall: 114,
   };
-  const COL_STORAGE_KEY = 'demiurge.matrixColWidths.v1';
+  const COL_STORAGE_KEY = 'demiurge.matrixColWidths.v2';
 
   function loadColWidths(): Record<MatrixColKey, number> {
     try {
@@ -123,6 +125,15 @@
   let ciFilter = $state<MatrixCIFilter>(INITIAL_MATRIX_FILTER.ciStatus);
   let prFilter = $state<MatrixPRFilter>(INITIAL_MATRIX_FILTER.prFilter);
   let driftFilter = $state<MatrixDriftFilter>(INITIAL_MATRIX_FILTER.driftFilter ?? '');
+  let mobileFiltersOpen = $state(false);
+  let activeFilterCount = $derived(
+    [keyword.trim(), reqKeyFilter, componentFilter, verdictFilter, ciFilter, prFilter, driftFilter].filter(Boolean).length,
+  );
+
+  $effect(() => {
+    onDrawerOpenChange?.(Boolean(selectedRow));
+    return () => onDrawerOpenChange?.(false);
+  });
 
   $effect(() => {
     void githubConfigured;
@@ -218,7 +229,33 @@
 
 <!-- Multi-condition filter bar (SPEC-015) -->
 <div class="card matrix-filter-bar" role="region" aria-label="関連マトリクス絞り込み">
-  <div class="matrix-filter-grid">
+  <div class="matrix-filter-meta">
+    <div class="filter-meta-left">
+      <button
+        type="button"
+        class="btn secondary small filter-collapse-btn"
+        data-testid="matrix-filter-toggle-btn"
+        aria-expanded={mobileFiltersOpen}
+        onclick={() => (mobileFiltersOpen = !mobileFiltersOpen)}
+      >
+        <Icon name="sliders" size={13} />
+        フィルタ{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+      </button>
+      <span class="badge neutral count-badge" data-testid="matrix-count-badge">
+        表示 {filteredRows.length} / {rows.length} 件
+      </span>
+    </div>
+    <button
+      type="button"
+      class="btn ghost small"
+      onclick={resetFilters}
+      disabled={!activeFilter}
+    >
+      <Icon name="rotate-ccw" size={13} />
+      条件リセット
+    </button>
+  </div>
+  <div class="matrix-filter-grid" class:mobile-open={mobileFiltersOpen}>
     <div class="search-wrap">
       <Icon name="search" size={14} class="search-ico" />
       <input
@@ -290,20 +327,6 @@
         { value: 'ok', label: 'ドリフトなし' },
       ]}
     />
-  </div>
-  <div class="matrix-filter-meta">
-    <span class="badge neutral count-badge" data-testid="matrix-count-badge">
-      表示 {filteredRows.length} / {rows.length} 件
-    </span>
-    <button
-      type="button"
-      class="btn ghost small"
-      onclick={resetFilters}
-      disabled={!activeFilter}
-    >
-      <Icon name="rotate-ccw" size={13} />
-      条件リセット
-    </button>
   </div>
 </div>
 
@@ -398,7 +421,7 @@
             {GLOSSARY.stageSemantic.label}
             <span class="col-resizer" class:active={resizingCol === 'semantic'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('semantic', e)}></span>
           </th>
-          <th class="resizable-th">
+          <th class="sticky-col-right resizable-th" data-testid="matrix-th-overall">
             {GLOSSARY.overallVerdict.label}
             <span class="col-resizer" class:active={resizingCol === 'overall'} role="separator" aria-orientation="vertical" onpointerdown={(e) => startColResize('overall', e)}></span>
           </th>
@@ -434,8 +457,8 @@
                   <span class="spec-title-text">{r.spec_title}</span>
                 {/if}
               </td>
-              <td><code>{r.req_key || '-'}</code></td>
-              <td><span class="badge neutral">{featureLabel(r.component)}</span></td>
+              <td>{#if r.req_key}<code>{r.req_key}</code>{:else}<span class="empty-cell">—</span>{/if}</td>
+              <td>{#if r.component}<span class="badge neutral">{featureLabel(r.component)}</span>{:else}<span class="empty-cell">—</span>{/if}</td>
               <td>
                 {#if r.pr_number}
                   <a class="pr-link" href={r.pr_url} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>
@@ -443,7 +466,7 @@
                     #{r.pr_number}
                   </a>
                 {:else}
-                  <span class="muted">ローカル</span>
+                  <span class="empty-cell" title="ローカルのみ">—</span>
                 {/if}
               </td>
               <td>
@@ -453,7 +476,7 @@
                     {structuralStatusJa(det.structural.status)}
                   </span>
                 {:else}
-                  <span class="muted">未実行</span>
+                  <span class="empty-cell">—</span>
                 {/if}
               </td>
               <td>
@@ -464,19 +487,19 @@
                 {:else if ci === 'pending'}
                   <span class="status-cell ico-warn"><Icon name="clock" size={14} /> {ciStatusJa(ci)}</span>
                 {:else}
-                  <span class="muted">未実行</span>
+                  <span class="empty-cell">—</span>
                 {/if}
               </td>
               <td>
-                {#if sem}
+                {#if sem && sem.verdict !== 'unverified'}
                   <span class="badge {verdictClass(sem.verdict)}">
                     {verdictJa(sem.verdict)}
                   </span>
                 {:else}
-                  <span class="muted">未実行</span>
+                  <span class="empty-cell">—</span>
                 {/if}
               </td>
-              <td>
+              <td class="sticky-col-right" data-testid="matrix-td-overall-{r.spec_key}">
                 <div class="overall-cell">
                   <span class="badge {verdictClass(v)}">
                     <Icon name={verdictIcon(v)} size={12} />
@@ -871,18 +894,27 @@
     overflow: hidden;
   }
   .matrix-header {
-    margin-bottom: 12px;
-    padding-bottom: 8px;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
     flex-shrink: 0;
   }
   .matrix-filter-bar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px;
-    margin-bottom: 12px;
+    gap: 6px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
     flex-shrink: 0;
     min-width: 0;
+  }
+  .filter-meta-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .filter-collapse-btn {
+    display: none;
   }
   .matrix-filter-grid {
     display: grid;
@@ -949,11 +981,16 @@
   }
   .table-card th,
   .table-card td {
-    padding: 10px 14px;
+    padding: 8px 10px;
     white-space: nowrap;
     box-sizing: border-box;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .empty-cell {
+    color: var(--muted);
+    opacity: 0.65;
+    user-select: none;
   }
   .table-card .sticky-col {
     position: sticky;
@@ -966,11 +1003,24 @@
     z-index: 4;
     background: var(--bg-elev);
   }
+  .table-card .sticky-col-right {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    box-shadow: -2px 0 8px rgba(0, 0, 0, 0.24);
+  }
+  .table-card thead .sticky-col-right {
+    z-index: 4;
+    background: var(--bg-elev);
+  }
   tbody tr.clickable:hover td {
     background: var(--panel-hover);
     cursor: pointer;
   }
-  tbody tr.clickable:hover .sticky-col {
+  tbody tr.clickable:hover .sticky-col,
+  tbody tr.clickable:hover .sticky-col-right {
     background: var(--panel-hover);
   }
   .spec-cell {
@@ -1072,6 +1122,12 @@
     .matrix-shell {
       overflow: visible;
       flex: none;
+    }
+    .filter-collapse-btn {
+      display: inline-flex;
+    }
+    .matrix-filter-grid:not(.mobile-open) {
+      display: none;
     }
     .desktop-table-card {
       display: none;
@@ -1185,38 +1241,6 @@
     font-weight: 600;
     line-height: 1.45;
     color: var(--text);
-  }
-  .drawer-meta-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .meta-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--text-xs);
-    padding: 3px 8px;
-    border-radius: 6px;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    color: var(--text);
-  }
-  .meta-pill-lbl {
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-  .meta-pill code {
-    font-family: var(--mono);
-    font-size: var(--text-xs);
-    color: var(--text);
-  }
-  .meta-pill-link {
-    color: var(--info);
-    text-decoration: none;
-  }
-  .meta-pill-link:hover {
-    border-color: var(--info);
   }
   .drawer-kpi-row {
     display: grid;

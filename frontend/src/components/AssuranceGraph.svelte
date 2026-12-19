@@ -37,6 +37,7 @@
     requirements: ReqAssurance[];
     unlinkedSpecs: SpecAssurance[];
     onOpenSpec: (key: string) => void;
+    onInspectorOpenChange?: (open: boolean) => void;
   }
 
   const STORAGE_INSPECTOR_WIDTH = 'demi.inspector.width';
@@ -51,7 +52,7 @@
     return INSPECTOR_DEFAULT_WIDTH;
   }
 
-  let { report, requirements, unlinkedSpecs, onOpenSpec }: Props = $props();
+  let { report, requirements, unlinkedSpecs, onOpenSpec, onInspectorOpenChange }: Props = $props();
 
   let graph = $derived(
     buildAssuranceGraph(report, requirements, unlinkedSpecs, report.stories, report.direct_requirements),
@@ -64,6 +65,12 @@
   // Right inspector collapse & drag resize state
   let inspectorWidth = $state(loadInspectorWidth());
   let inspectorCollapsed = $state(false);
+
+  $effect(() => {
+    const isOpen = Boolean(selectedId) && !inspectorCollapsed;
+    onInspectorOpenChange?.(isOpen);
+    return () => onInspectorOpenChange?.(false);
+  });
   let resizingInspector = $state(false);
   let graphBodyEl = $state<HTMLDivElement | null>(null);
   let inspResizeStartX = 0;

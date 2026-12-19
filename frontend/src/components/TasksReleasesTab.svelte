@@ -452,7 +452,7 @@
         <label class="repo-picker" title="表示・操作対象の GitHub リポジトリ">
           <span class="repo-picker-label">
             <Icon name="git-branch" size={12} />
-            対象リポジトリ
+            <span class="picker-lbl-text">対象リポジトリ</span>
           </span>
           <DarkSelect
             size="sm"
@@ -473,7 +473,7 @@
           <label class="project-picker-inner">
             <span class="repo-picker-label">
               <Icon name="layers" size={12} />
-              対象プロジェクト
+              <span class="picker-lbl-text">対象プロジェクト</span>
             </span>
             <DarkSelect
               size="sm"
@@ -888,27 +888,31 @@
     overflow: hidden;
   }
   .tasks-header {
-    margin-bottom: 10px;
-    padding-bottom: 8px;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
     flex-shrink: 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
+  }
+  .tasks-header h2 {
+    font-size: 16px;
+    white-space: nowrap;
   }
   .header-left,
   .header-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
   }
   .repo-picker {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 3px 4px 3px 10px;
+    gap: 6px;
+    padding: 2px 3px 2px 8px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--panel);
@@ -922,20 +926,33 @@
     color: var(--muted);
     white-space: nowrap;
   }
+  @media (max-width: 1480px) {
+    .picker-lbl-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  }
   .repo-picker :global(.ds-root) {
-    min-width: 160px;
+    min-width: 124px;
   }
   .project-picker {
-    gap: 6px;
-    padding-right: 6px;
+    gap: 5px;
+    padding-right: 5px;
   }
   .project-picker-inner {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
   }
   .project-picker-inner :global(.ds-root) {
-    min-width: 150px;
+    min-width: 120px;
   }
   .proj-link {
     display: inline-flex;

@@ -9,6 +9,7 @@
   import { renderMarkdown } from '../lib/markdown';
   import type { NotifyFn } from '../lib/toast';
   import DarkSelect from './DarkSelect.svelte';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
   import Modal from './ui/Modal.svelte';
 
@@ -297,14 +298,19 @@
 
 <div class="discovery-shell">
   <div class="header disc-header">
-    <div>
+    <div class="disc-title-row">
       <h2>
-        <Icon name="compass" size={20} class="ico-ok" />
+        <Icon name="compass" size={18} class="ico-ok" />
         市場・顧客分析（Discovery）
+        <HelpTooltip
+          text="生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします"
+          label="市場・顧客分析の説明"
+          align="left"
+        />
       </h2>
-      <div class="muted subtitle">
-        生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします
-      </div>
+      {#if data}
+        <span class="badge neutral">全 {data.insights.length} 件</span>
+      {/if}
     </div>
     <div class="row-actions" style="margin-top:0;">
       <button type="button" class="btn secondary small" onclick={openSyncModal}>
@@ -318,50 +324,45 @@
     </div>
   </div>
 
-  <!-- Mechanical Traceability Gap Alerts -->
+  <!-- Compact 1-row Mechanical Traceability Gap Strip -->
   {#if data && (data.gaps.unlinked_stories.length > 0 || data.gaps.unaddressed_high_priority_insights.length > 0)}
     <section class="gaps-strip" data-testid="discovery-gaps-strip">
       {#if data.gaps.unaddressed_high_priority_insights.length > 0}
-        <div class="gap-box warn">
-          <div class="gap-title">
-            <Icon name="alert-triangle" size={14} class="ico-warn" />
-            <strong>高優先度・STORY 未起票の課題 ({data.gaps.unaddressed_high_priority_insights.length}件)</strong>
-          </div>
-          <div class="gap-chips">
-            {#each data.gaps.unaddressed_high_priority_insights as ins (ins.key)}
-              <button
-                type="button"
-                class="gap-chip"
-                onclick={() => (selectedKey = ins.key)}
-                title={ins.title}
-              >
-                <code>{ins.key}</code>
-                <span>{ins.title}</span>
-              </button>
-            {/each}
-          </div>
+        <div class="gap-inline-group">
+          <span class="gap-inline-label warn">
+            <Icon name="alert-triangle" size={13} class="ico-warn" />
+            高優先度・未起票 ({data.gaps.unaddressed_high_priority_insights.length})
+          </span>
+          {#each data.gaps.unaddressed_high_priority_insights as ins (ins.key)}
+            <button
+              type="button"
+              class="gap-chip"
+              onclick={() => (selectedKey = ins.key)}
+              title={ins.title}
+            >
+              <code>{ins.key}</code>
+              <span>{ins.title}</span>
+            </button>
+          {/each}
         </div>
       {/if}
-
       {#if data.gaps.unlinked_stories.length > 0}
-        <div class="gap-box info">
-          <div class="gap-title">
-            <Icon name="info" size={14} />
-            <strong>根拠インサイト未接続の STORY ({data.gaps.unlinked_stories.length}件)</strong>
-          </div>
-          <div class="gap-chips">
-            {#each data.gaps.unlinked_stories as st (st.key)}
-              <button
-                type="button"
-                class="gap-chip"
-                onclick={() => onOpenSpec(st.key)}
-                title={st.title}
-              >
-                <code>{st.key}</code>
-                <span>{st.title}</span>
-              </button>
-            {/each}
-          </div>
+        <div class="gap-inline-group">
+          <span class="gap-inline-label">
+            <Icon name="info" size={13} class="ico-info" />
+            根拠未接続 STORY ({data.gaps.unlinked_stories.length})
+          </span>
+          {#each data.gaps.unlinked_stories as st (st.key)}
+            <button
+              type="button"
+              class="gap-chip"
+              onclick={() => onOpenSpec(st.key)}
+              title={st.title}
+            >
+              <code>{st.key}</code>
+              <span>{st.title}</span>
+            </button>
+          {/each}
         </div>
       {/if}
     </section>
@@ -701,35 +702,49 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+    margin-bottom: 0;
+    padding-bottom: 6px;
     flex-shrink: 0;
+  }
+  .disc-title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .disc-title-row h2 {
+    font-size: 16px;
   }
   .gaps-strip {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .gap-box {
-    border-radius: 8px;
-    padding: 8px 10px;
-    border: 1px solid var(--border, #263042);
-    background: var(--surface, #111827);
-  }
-  .gap-box.warn {
-    border-color: rgba(245, 158, 11, 0.4);
-  }
-  .gap-title {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    margin-bottom: 6px;
-  }
-  .gap-chips {
-    display: flex;
     flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    background: var(--surface, #111827);
+    flex-shrink: 0;
+  }
+  .gap-inline-group {
+    display: inline-flex;
+    align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .gap-inline-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-sec);
+    white-space: nowrap;
+  }
+  .gap-inline-label.warn {
+    color: var(--amber);
   }
   .gap-chip {
     display: inline-flex;
