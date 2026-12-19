@@ -6,10 +6,11 @@
     type DiscoverySyncDiffReport,
     type Item,
   } from '../lib/api';
-  import { focusTrap } from '../lib/focusTrap';
   import { renderMarkdown } from '../lib/markdown';
   import type { NotifyFn } from '../lib/toast';
+  import DarkSelect from './DarkSelect.svelte';
   import Icon from './Icon.svelte';
+  import Modal from './ui/Modal.svelte';
 
   interface Props {
     onNotify: NotifyFn;
@@ -526,12 +527,15 @@
           {/if}
 
           <div class="link-existing-row">
-            <select bind:value={linkStoryKey}>
-              <option value="">既存 STORY を選択して紐づけ...</option>
-              {#each availableStoriesToLink as st (st.key)}
-                <option value={st.key}>{st.key}: {st.title}</option>
-              {/each}
-            </select>
+            <DarkSelect
+              bind:value={linkStoryKey}
+              ariaLabel="紐づける STORY を選択"
+              size="sm"
+              options={[
+                { value: '', label: '既存 STORY を選択して紐づけ...' },
+                ...availableStoriesToLink.map((st) => ({ value: st.key, label: `${st.key}: ${st.title}` })),
+              ]}
+            />
             <button
               type="button"
               class="btn secondary small"
@@ -548,15 +552,12 @@
 </div>
 
 {#if showEditorModal}
-  <div class="modal-backdrop" role="presentation" onclick={() => (showEditorModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label="インサイト登録・編集" use:focusTrap={{ onEscape: () => (showEditorModal = false) }}>
-    <div class="modal-head">
-      <h3>{editingKey ? `${editingKey} を編集` : '新規インサイト登録'}</h3>
-      <button type="button" class="btn ghost small" onclick={() => (showEditorModal = false)}>
-        <Icon name="x" size={15} />
-      </button>
-    </div>
-    <div class="modal-body">
+  <Modal
+    title={editingKey ? `${editingKey} を編集` : '新規インサイト登録'}
+    ariaLabel="インサイト登録・編集"
+    size="md"
+    onClose={() => (showEditorModal = false)}
+  >
       <div class="form-row">
         <label for="ins-title">タイトル *</label>
         <input id="ins-title" type="text" bind:value={formTitle} placeholder="例: 監査証跡の手動集計負荷が高い" />
@@ -564,20 +565,30 @@
       <div class="form-grid-2">
         <div class="form-row">
           <label for="ins-src">情報源区分 *</label>
-          <select id="ins-src" bind:value={formSourceType}>
-            <option value="manual_voice">生の現場の声（手動入力）</option>
-            <option value="auto_market_signal">AI 市場シグナル（自動収集）</option>
-          </select>
+          <DarkSelect
+            id="ins-src"
+            bind:value={formSourceType}
+            ariaLabel="情報源区分"
+            options={[
+              { value: 'manual_voice', label: '生の現場の声（手動入力）' },
+              { value: 'auto_market_signal', label: 'AI 市場シグナル（自動収集）' },
+            ]}
+          />
         </div>
         <div class="form-row">
           <label for="ins-kind">分析種別</label>
-          <select id="ins-kind" bind:value={formKind}>
-            <option value="pain_point">顧客課題</option>
-            <option value="customer_voice">顧客の声</option>
-            <option value="opportunity">事業機会</option>
-            <option value="competitor">競合動向</option>
-            <option value="market_trend">市場トレンド</option>
-          </select>
+          <DarkSelect
+            id="ins-kind"
+            bind:value={formKind}
+            ariaLabel="分析種別"
+            options={[
+              { value: 'pain_point', label: '顧客課題' },
+              { value: 'customer_voice', label: '顧客の声' },
+              { value: 'opportunity', label: '事業機会' },
+              { value: 'competitor', label: '競合動向' },
+              { value: 'market_trend', label: '市場トレンド' },
+            ]}
+          />
         </div>
       </div>
       <div class="form-grid-2">
@@ -587,13 +598,19 @@
         </div>
         <div class="form-row">
           <label for="ins-sev">重要度 (1=最高 〜 5=低)</label>
-          <select id="ins-sev" bind:value={formSeverity}>
-            <option value={1}>P1 (最重要)</option>
-            <option value={2}>P2 (高)</option>
-            <option value={3}>P3 (中)</option>
-            <option value={4}>P4 (低)</option>
-            <option value={5}>P5 (参考)</option>
-          </select>
+          <DarkSelect
+            id="ins-sev"
+            value={String(formSeverity)}
+            ariaLabel="重要度"
+            onchange={(v) => (formSeverity = Number(v))}
+            options={[
+              { value: '1', label: 'P1 (最重要)' },
+              { value: '2', label: 'P2 (高)' },
+              { value: '3', label: 'P3 (中)' },
+              { value: '4', label: 'P4 (低)' },
+              { value: '5', label: 'P5 (参考)' },
+            ]}
+          />
         </div>
       </div>
       <div class="form-grid-2">
@@ -609,37 +626,37 @@
       {#if editingKey}
         <div class="form-row">
           <label for="ins-status">ステータス</label>
-          <select id="ins-status" bind:value={formStatus}>
-            <option value="active">active（未対応）</option>
-            <option value="addressed">addressed（STORY 接続済）</option>
-            <option value="archived">archived</option>
-          </select>
+          <DarkSelect
+            id="ins-status"
+            bind:value={formStatus}
+            ariaLabel="ステータス"
+            options={[
+              { value: 'active', label: 'active（未対応）' },
+              { value: 'addressed', label: 'addressed（STORY 接続済）' },
+              { value: 'archived', label: 'archived' },
+            ]}
+          />
         </div>
       {/if}
       <div class="form-row">
         <label for="ins-md">詳細メモ（Markdown）</label>
         <textarea id="ins-md" rows="5" bind:value={formSummary}></textarea>
       </div>
-    </div>
-    <div class="modal-foot">
-      <button type="button" class="btn ghost" onclick={() => (showEditorModal = false)}>キャンセル</button>
+    {#snippet footer()}
       <button type="button" class="btn primary" disabled={saving} onclick={saveInsight}>
         {saving ? '保存中...' : '保存する'}
       </button>
-    </div>
-  </div>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if showSyncModal}
-  <div class="modal-backdrop" role="presentation" onclick={() => (showSyncModal = false)}></div>
-  <div class="modal-box" role="dialog" aria-modal="true" aria-label="GitOps 同期・差分確認" use:focusTrap={{ onEscape: () => (showSyncModal = false) }}>
-    <div class="modal-head">
-      <h3>specs/discovery GitOps 同期・差分確認</h3>
-      <button type="button" class="btn ghost small" onclick={() => (showSyncModal = false)}>
-        <Icon name="x" size={15} />
-      </button>
-    </div>
-    <div class="modal-body">
+  <Modal
+    title="specs/discovery GitOps 同期・差分確認"
+    ariaLabel="GitOps 同期・差分確認"
+    size="md"
+    onClose={() => (showSyncModal = false)}
+  >
       {#if syncing && !syncDiff}
         <div class="muted">差分を確認中...</div>
       {:else if syncDiff}
@@ -660,16 +677,15 @@
           </div>
         {/if}
       {/if}
-    </div>
-    <div class="modal-foot">
+    {#snippet footer()}
       <button type="button" class="btn secondary" disabled={syncing} onclick={runSyncImport}>
         Git → DB 取り込み
       </button>
       <button type="button" class="btn primary" disabled={syncing} onclick={runSyncExport}>
         DB → specs/discovery へ出力
       </button>
-    </div>
-  </div>
+    {/snippet}
+  </Modal>
 {/if}
 
 <style>
@@ -914,7 +930,7 @@
     display: flex;
     gap: 8px;
   }
-  .link-existing-row select {
+  .link-existing-row :global(.ds-root) {
     flex: 1;
     min-width: 0;
   }

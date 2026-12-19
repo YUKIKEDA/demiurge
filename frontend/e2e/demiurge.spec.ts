@@ -434,7 +434,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(countBadge).toHaveText(initialBadgeText);
 
     // REQ 絞り込み (REQ-006 は SPEC-011/012/013/015/017 の 5 件)
-    await page.getByLabel('要件絞り込み').selectOption('REQ-006');
+    await page.getByLabel('要件絞り込み').click();
+    await page.getByRole('option', { name: /^REQ-006\b/ }).click();
     const req6Count = await page.locator('.desktop-table-card tbody tr').count();
     expect(req6Count).toBeGreaterThanOrEqual(5);
     await expect(countBadge).toContainText(`表示 ${req6Count} / ${totalRows} 件`);
@@ -979,7 +980,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await issueDialog.getByTestId('issue-spec-search').fill('SPEC-021');
     await expect(issueDialog.getByTestId('spec-option-SPEC-021')).toBeVisible();
     await issueDialog.getByTestId('spec-option-SPEC-021').click();
-    await issueDialog.locator('#issue-label-pick').selectOption('enhancement');
+    await issueDialog.locator('#issue-label-pick').click();
+    await issueDialog.getByRole('option', { name: 'enhancement', exact: true }).click();
     await issueDialog.locator('#issue-title-input').fill('[SPEC-021] モック動作確認用Issue');
     await issueDialog.getByRole('button', { name: 'Issue を作成' }).click();
     await expect(page.getByTestId('tasks-releases-tab')).toContainText('[SPEC-021] モック動作確認用Issue');

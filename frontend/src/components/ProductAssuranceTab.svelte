@@ -19,6 +19,7 @@
   import type { NotifyFn } from '../lib/toast';
   import { formatDurationMS } from '../lib/ears';
   import { featureLabel } from '../lib/features';
+  import DarkSelect from './DarkSelect.svelte';
   import Modal from './ui/Modal.svelte';
   import AssuranceGraph from './AssuranceGraph.svelte';
   import EarsCardList from './EarsCardList.svelte';
@@ -86,6 +87,7 @@
   let charterDiff = $state<ProductCharterDiff | null>(null);
   let savingCharter = $state(false);
   let diffingCharter = $state(false);
+  let showCharterDiff = $state(false);
 
   let themeModalOpen = $state(false);
   let editingThemeKey = $state<string | null>(null);
@@ -141,6 +143,7 @@
       non_goals: [...(p.non_goals || [])],
     };
     charterDiff = null;
+    showCharterDiff = false;
     charterModalOpen = true;
     previewCharterDiff();
   }
@@ -1206,20 +1209,18 @@
                     </span>
                   {/each}
                   <div class="story-add-inline">
-                    <select
-                      class="dark-select"
+                    <DarkSelect
+                      size="sm"
+                      ariaLabel="紐づける STORY を選択"
                       value={linkStoryChoice[th.key] || ''}
-                      onchange={(e) =>
-                        (linkStoryChoice = {
-                          ...linkStoryChoice,
-                          [th.key]: (e.currentTarget as HTMLSelectElement).value,
-                        })}
-                    >
-                      <option value="">+ STORY を選択...</option>
-                      {#each allStories.filter((s) => !th.linked_stories.includes(s.key)) as st (st.key)}
-                        <option value={st.key}>{st.key}: {st.title}</option>
-                      {/each}
-                    </select>
+                      onchange={(v) => (linkStoryChoice = { ...linkStoryChoice, [th.key]: v })}
+                      options={[
+                        { value: '', label: '+ STORY を選択...' },
+                        ...allStories
+                          .filter((s) => !th.linked_stories.includes(s.key))
+                          .map((st) => ({ value: st.key, label: `${st.key}: ${st.title}` })),
+                      ]}
+                    />
                     <button
                       class="btn secondary small"
                       disabled={!linkStoryChoice[th.key]}
@@ -1489,18 +1490,14 @@
 
 
 {#if charterModalOpen && charterDraft && canManage}
-  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="プロダクト方針の編集">
-    <div class="modal-panel wide">
-      <div class="modal-head">
-        <h3>
-          <Icon name="compass" size={16} />
-          specs/product.md 編集 & GitOps 差分確認
-        </h3>
-        <button class="btn ghost small" onclick={() => (charterModalOpen = false)}>
-          <Icon name="x" size={14} />
-        </button>
-      </div>
-      <div class="modal-body two-col">
+  <Modal size="xl" ariaLabel="プロダクト方針の編集" onClose={() => (charterModalOpen = false)}>
+    {#snippet header()}
+      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
+        <Icon name="compass" size={16} />
+        specs/product.md 編集 & GitOps 差分確認
+      </h3>
+    {/snippet}
+    <div class="modal-body two-col" style="padding:0;">
         <div class="form-col">
           <div class="field-row two">
             <label>
@@ -1575,11 +1572,16 @@
         <div class="diff-col">
           <div class="sub-box-head">
             <span>GitOps 差分プレビュー (specs/product.md)</span>
-            <button class="btn secondary small" onclick={previewCharterDiff} disabled={diffingCharter}>
-              差分を再計算
-            </button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn ghost small" onclick={() => (showCharterDiff = !showCharterDiff)}>
+                {showCharterDiff ? '差分を隠す' : '差分を表示'}
+              </button>
+              <button type="button" class="btn secondary small" onclick={() => { showCharterDiff = true; previewCharterDiff(); }} disabled={diffingCharter}>
+                差分を再計算
+              </button>
+            </div>
           </div>
-          {#if charterDiff}
+          {#if charterDiff && (showCharterDiff || Boolean(charterDiff.unified_diff))}
             {#if charterDiff.unified_diff}
               <pre class="diff-pre">{charterDiff.unified_diff}</pre>
             {:else}
@@ -1591,6 +1593,8 @@
               </div>
               <pre class="diff-pre">{charterDiff.git_head_diff}</pre>
             {/if}
+          {:else}
+            <p class="muted small-txt">変更発生時または「差分を表示」クリック時に差分プレビューを表示します。</p>
           {/if}
           <div class="pr-guide-box">
             <div class="sub-box-head">
@@ -1602,30 +1606,24 @@
             </p>
           </div>
         </div>
-      </div>
-      <div class="modal-foot">
-        <button class="btn ghost" onclick={() => (charterModalOpen = false)}>閉じる</button>
-        <button class="btn" onclick={saveCharter} disabled={savingCharter}>
-          {savingCharter ? '保存中...' : 'specs/product.md を保存'}
-        </button>
-      </div>
     </div>
-  </div>
+    {#snippet footer()}
+      <button type="button" class="btn" onclick={saveCharter} disabled={savingCharter}>
+        {savingCharter ? '保存中...' : 'specs/product.md を保存'}
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if themeModalOpen && canManage}
-  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="戦略テーマ編集">
-    <div class="modal-panel">
-      <div class="modal-head">
-        <h3>
-          <Icon name="target" size={16} />
-          {editingThemeKey ? `${editingThemeKey} を編集` : '新規戦略テーマを作成'}
-        </h3>
-        <button class="btn ghost small" onclick={() => (themeModalOpen = false)}>
-          <Icon name="x" size={14} />
-        </button>
-      </div>
-      <div class="modal-body">
+  <Modal size="md" ariaLabel="戦略テーマ編集" onClose={() => (themeModalOpen = false)}>
+    {#snippet header()}
+      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
+        <Icon name="target" size={16} />
+        {editingThemeKey ? `${editingThemeKey} を編集` : '新規戦略テーマを作成'}
+      </h3>
+    {/snippet}
+    <div class="modal-body" style="padding:0;">
         <label>
           テーマ名 *
           <input type="text" placeholder="例: 6層品質保証チェーンの完全自動化" bind:value={themeForm.title} />
@@ -1665,42 +1663,40 @@
           </label>
           <label>
             ステータス
-            <select class="dark-select" bind:value={themeForm.status}>
-              <option value="active">active</option>
-              <option value="achieved">achieved</option>
-              <option value="paused">paused</option>
-              <option value="archived">archived</option>
-            </select>
+            <DarkSelect
+              bind:value={themeForm.status}
+              ariaLabel="ステータス"
+              options={[
+                { value: 'active', label: 'active' },
+                { value: 'achieved', label: 'achieved' },
+                { value: 'paused', label: 'paused' },
+                { value: 'archived', label: 'archived' },
+              ]}
+            />
           </label>
         </div>
         <label>
           戦略目的 (Objective)
           <textarea rows="3" bind:value={themeForm.objective}></textarea>
         </label>
-      </div>
-      <div class="modal-foot">
-        <button class="btn ghost" onclick={() => (themeModalOpen = false)}>キャンセル</button>
-        <button class="btn" onclick={saveTheme} disabled={savingTheme}>
-          {savingTheme ? '保存中...' : '保存'}
-        </button>
-      </div>
     </div>
-  </div>
+    {#snippet footer()}
+      <button type="button" class="btn" onclick={saveTheme} disabled={savingTheme}>
+        {savingTheme ? '保存中...' : '保存'}
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 {#if syncModalOpen}
-  <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="戦略 GitOps 同期">
-    <div class="modal-panel">
-      <div class="modal-head">
-        <h3>
-          <Icon name="git-pull-request" size={16} />
-          戦略テーマ & product.md GitOps 同期
-        </h3>
-        <button class="btn ghost small" onclick={() => (syncModalOpen = false)}>
-          <Icon name="x" size={14} />
-        </button>
-      </div>
-      <div class="modal-body">
+  <Modal size="md" ariaLabel="戦略 GitOps 同期" onClose={() => (syncModalOpen = false)}>
+    {#snippet header()}
+      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
+        <Icon name="git-pull-request" size={16} />
+        戦略テーマ & product.md GitOps 同期
+      </h3>
+    {/snippet}
+    <div class="modal-body" style="padding:0;">
         {#if syncingGitOps && !syncDiff}
           <p class="muted">差分を確認中...</p>
         {:else if syncDiff}
@@ -1734,17 +1730,16 @@
             {/if}
           </div>
         {/if}
-      </div>
-      <div class="modal-foot">
-        <button class="btn secondary" onclick={runStrategyImport} disabled={syncingGitOps}>
-          Git → DB へ取り込む
-        </button>
-        <button class="btn" onclick={runStrategyExport} disabled={syncingGitOps}>
-          DB → specs/strategy/ へ書き出す
-        </button>
-      </div>
     </div>
-  </div>
+    {#snippet footer()}
+      <button type="button" class="btn secondary" onclick={runStrategyImport} disabled={syncingGitOps}>
+        Git → DB へ取り込む
+      </button>
+      <button type="button" class="btn" onclick={runStrategyExport} disabled={syncingGitOps}>
+        DB → specs/strategy/ へ書き出す
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 <style>
@@ -2740,58 +2735,6 @@
     display: inline-flex;
     gap: 6px;
     align-items: center;
-  }
-  .dark-select {
-    background: #141923;
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-size: 12px;
-  }
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 8, 15, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    z-index: 60;
-  }
-  .modal-panel {
-    width: min(640px, 100%);
-    max-height: 90dvh;
-    background: #101521;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .modal-panel.wide {
-    width: min(1040px, 100%);
-  }
-  .modal-head,
-  .modal-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border);
-  }
-  .modal-foot {
-    border-bottom: 0;
-    border-top: 1px solid var(--border);
-    justify-content: flex-end;
-    gap: 8px;
-  }
-  .modal-head h3 {
-    margin: 0;
-    font-size: 15px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
   .modal-body {
     padding: 14px 16px;

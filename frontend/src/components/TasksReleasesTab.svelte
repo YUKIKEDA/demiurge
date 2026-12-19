@@ -25,6 +25,7 @@
   import ProjectBoardView from './tasks/ProjectBoardView.svelte';
   import ReleasesPlanView from './tasks/ReleasesPlanView.svelte';
   import EmptyState from './ui/EmptyState.svelte';
+  import DarkSelect from './DarkSelect.svelte';
   import Modal from './ui/Modal.svelte';
 
   interface Props {
@@ -453,17 +454,18 @@
             <Icon name="git-branch" size={12} />
             対象リポジトリ
           </span>
-          <select
-            class="repo-select"
+          <DarkSelect
+            size="sm"
+            fullWidth={false}
             bind:value={selectedRepoKey}
             onchange={() => loadAll()}
-            aria-label="対象リポジトリ"
-            data-testid="repo-picker-select"
-          >
-            {#each overview.repos as r (r.id)}
-              <option value={`${r.owner}/${r.repo}`}>{r.owner}/{r.repo}</option>
-            {/each}
-          </select>
+            ariaLabel="対象リポジトリ"
+            testId="repo-picker-select"
+            options={overview.repos.map((r) => ({
+              value: `${r.owner}/${r.repo}`,
+              label: `${r.owner}/${r.repo}`,
+            }))}
+          />
         </label>
       {/if}
       {#if overview?.configured && overview.projects_available && primaryProject}
@@ -473,16 +475,14 @@
               <Icon name="layers" size={12} />
               対象プロジェクト
             </span>
-            <select
-              class="repo-select project-select"
+            <DarkSelect
+              size="sm"
+              fullWidth={false}
               bind:value={selectedProjectId}
-              aria-label="対象プロジェクト"
-              data-testid="project-picker-select"
-            >
-              {#each overview.projects as pr (pr.id)}
-                <option value={pr.id}>{pr.title}</option>
-              {/each}
-            </select>
+              ariaLabel="対象プロジェクト"
+              testId="project-picker-select"
+              options={overview.projects.map((pr) => ({ value: pr.id, label: pr.title }))}
+            />
           </label>
           <a
             class="proj-link header-proj-link"
@@ -791,19 +791,28 @@
     <div class="field-row two">
       <label class="strategy-field">
         紐づく戦略テーマ / ストーリー
-        <select class="dark-select" bind:value={strategyForm.strategy_key}>
-          <option value="">（未紐づけ）</option>
-          {#each coverageDiagnostics?.strategy_sources || [] as srcNode (srcNode.key)}
-            <option value={srcNode.key}>{srcNode.key}: {srcNode.title}</option>
-          {/each}
-        </select>
+        <DarkSelect
+          bind:value={strategyForm.strategy_key}
+          ariaLabel="紐づく戦略テーマ / ストーリー"
+          options={[
+            { value: '', label: '（未紐づけ）' },
+            ...(coverageDiagnostics?.strategy_sources || []).map((srcNode) => ({
+              value: srcNode.key,
+              label: `${srcNode.key}: ${srcNode.title}`,
+            })),
+          ]}
+        />
       </label>
       <label class="strategy-field">
         計画方式
-        <select class="dark-select" bind:value={strategyForm.planning_mode}>
-          <option value="time_boxed">計画線先行（期日固定・スコープ調整）</option>
-          <option value="scope_boxed">機能先行（機能固定・期日調整）</option>
-        </select>
+        <DarkSelect
+          bind:value={strategyForm.planning_mode}
+          ariaLabel="計画方式"
+          options={[
+            { value: 'time_boxed', label: '計画線先行（期日固定・スコープ調整）' },
+            { value: 'scope_boxed', label: '機能先行（機能固定・期日調整）' },
+          ]}
+        />
       </label>
     </div>
     <label class="strategy-field">
@@ -834,10 +843,15 @@
       {:else}
         {#each strategyForm.deferred_items as item, idx (idx)}
           <div class="deferred-edit-row">
-            <select class="dark-select" bind:value={item.category}>
-              <option value="deferred">Deferred (延期)</option>
-              <option value="wont">Won't (非対象)</option>
-            </select>
+            <DarkSelect
+              size="sm"
+              bind:value={item.category}
+              ariaLabel="スコープ外区分"
+              options={[
+                { value: 'deferred', label: 'Deferred (延期)' },
+                { value: 'wont', label: "Won't (非対象)" },
+              ]}
+            />
             <input type="text" placeholder="対象機能・項目名 *" bind:value={item.title} />
             <input type="text" placeholder="見送り理由 *" bind:value={item.reason} />
             <button
@@ -908,15 +922,8 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  .repo-select {
-    width: auto;
+  .repo-picker :global(.ds-root) {
     min-width: 160px;
-    padding: 4px 28px 4px 9px;
-    font-family: var(--sans);
-    font-size: 12px;
-    border-color: transparent;
-    background-color: var(--bg);
-    font-variant-numeric: tabular-nums;
   }
   .project-picker {
     gap: 6px;
@@ -927,9 +934,7 @@
     align-items: center;
     gap: 6px;
   }
-  .project-select {
-    font-family: var(--sans);
-    font-weight: 600;
+  .project-picker-inner :global(.ds-root) {
     min-width: 150px;
   }
   .proj-link {
@@ -1097,14 +1102,6 @@
     grid-template-columns: 140px 1fr 1.4fr auto;
     gap: 6px;
     align-items: center;
-  }
-  .dark-select {
-    background: #141923;
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 12.5px;
   }
   .sub-box {
     border: 1px solid var(--border);

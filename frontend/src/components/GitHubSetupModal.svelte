@@ -294,6 +294,7 @@
       onReloadAIState={loadAIState}
       {onRefreshHealth}
       onLoginAdmin={loginAdmin}
+      onRequestAdminLogin={() => (showAdminLoginBox = true)}
       {onNotify}
     />
   {/if}

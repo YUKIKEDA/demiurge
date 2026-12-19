@@ -2,6 +2,7 @@
   import type { ItemRevision } from '../lib/api';
   import { computeLineDiff, summarizeDiff } from '../lib/diff';
   import { STATUS_JA } from '../lib/features';
+  import DarkSelect from './DarkSelect.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -161,20 +162,32 @@
         <div class="rev-diff-controls">
           <label class="rev-select-label">
             <span>比較元 (旧)</span>
-            <select bind:value={baseVersion} aria-label="比較元リビジョン" data-testid="diff-base-select">
-              {#each revisions as rev (rev.version)}
-                <option value={rev.version}>v{rev.version} — {rev.change_note || rev.title}</option>
-              {/each}
-            </select>
+            <DarkSelect
+              size="sm"
+              value={String(baseVersion)}
+              ariaLabel="比較元リビジョン"
+              testId="diff-base-select"
+              onchange={(v) => (baseVersion = Number(v))}
+              options={revisions.map((rev) => ({
+                value: String(rev.version),
+                label: `v${rev.version} — ${rev.change_note || rev.title}`,
+              }))}
+            />
           </label>
           <span class="rev-arrow muted" aria-hidden="true">→</span>
           <label class="rev-select-label">
             <span>比較先 (新)</span>
-            <select bind:value={targetVersion} aria-label="比較先リビジョン" data-testid="diff-target-select">
-              {#each revisions as rev (rev.version)}
-                <option value={rev.version}>v{rev.version} — {rev.change_note || rev.title}</option>
-              {/each}
-            </select>
+            <DarkSelect
+              size="sm"
+              value={String(targetVersion)}
+              ariaLabel="比較先リビジョン"
+              testId="diff-target-select"
+              onchange={(v) => (targetVersion = Number(v))}
+              options={revisions.map((rev) => ({
+                value: String(rev.version),
+                label: `v${rev.version} — ${rev.change_note || rev.title}`,
+              }))}
+            />
           </label>
         </div>
 
@@ -361,10 +374,6 @@
     min-width: 160px;
     font-size: var(--text-xs);
     color: var(--muted);
-  }
-  .rev-select-label select {
-    width: 100%;
-    font-size: 12px;
   }
   .rev-arrow {
     padding-bottom: 6px;

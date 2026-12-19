@@ -14,6 +14,9 @@
     options: SelectOption[];
     ariaLabel: string;
     placeholder?: string;
+    id?: string;
+    size?: 'sm' | 'md';
+    fullWidth?: boolean;
     testId?: string;
     disabled?: boolean;
     onchange?: (value: string) => void;
@@ -24,6 +27,9 @@
     options,
     ariaLabel,
     placeholder = '選択してください',
+    id,
+    size = 'md',
+    fullWidth = true,
     testId,
     disabled = false,
     onchange,
@@ -112,11 +118,12 @@
   });
 </script>
 
-<div class="ds-root" bind:this={rootEl}>
+<div class="ds-root {fullWidth ? '' : 'auto-width'}" bind:this={rootEl}>
   <button
     bind:this={triggerEl}
+    {id}
     type="button"
-    class="ds-trigger {open ? 'open' : ''}"
+    class="ds-trigger size-{size} {open ? 'open' : ''}"
     role="combobox"
     aria-haspopup="listbox"
     aria-expanded={open}
@@ -124,7 +131,7 @@
     aria-label={ariaLabel}
     data-testid={testId}
     {disabled}
-    onclick={() => (open ? closeMenu(false) : openMenu())}
+    onclick={(e) => { e.stopPropagation(); if (open) { closeMenu(false); } else { openMenu(); } }}
     onkeydown={onTriggerKeyDown}
   >
     <span class="ds-label">{selectedOption ? selectedOption.label : placeholder}</span>
@@ -132,7 +139,7 @@
   </button>
 
   {#if open}
-    <div id={listboxId} class="ds-menu" role="listbox" aria-label={ariaLabel}>
+    <div id={listboxId} class="ds-menu size-{size}" role="listbox" aria-label={ariaLabel}>
       {#each options as opt, idx (opt.value)}
         <button
           type="button"
@@ -140,7 +147,7 @@
           aria-selected={opt.value === value}
           class="ds-opt {opt.value === value ? 'selected' : ''} {idx === activeIndex ? 'active' : ''}"
           onmouseenter={() => (activeIndex = idx)}
-          onclick={() => selectOption(opt)}
+          onclick={(e) => { e.preventDefault(); e.stopPropagation(); selectOption(opt); }}
         >
           <span class="ds-opt-text">{opt.label}</span>
           {#if opt.value === value}
@@ -157,6 +164,10 @@
     position: relative;
     width: 100%;
     min-width: 0;
+  }
+  .ds-root.auto-width {
+    width: auto;
+    display: inline-block;
   }
   .ds-trigger {
     width: 100%;
@@ -177,6 +188,11 @@
     transition:
       border-color 140ms var(--ease-out),
       background-color 140ms var(--ease-out);
+  }
+  .ds-trigger.size-sm {
+    padding: 4px 8px 4px 10px;
+    font-size: 12px;
+    line-height: 1.35;
   }
   .ds-trigger:hover:not(:disabled) {
     border-color: rgba(238, 240, 245, 0.28);
@@ -219,6 +235,9 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .ds-menu.size-sm {
+    min-width: 140px;
   }
   .ds-opt {
     width: 100%;

@@ -9,7 +9,7 @@
     title?: string;
     titleId?: string;
     ariaLabel?: string;
-    size?: 'sm' | 'md' | 'lg';
+    size?: 'sm' | 'md' | 'lg' | 'xl';
     closeTestId?: string;
     footerAlign?: 'end' | 'between';
     disableEscape?: boolean;
@@ -102,6 +102,9 @@
   }
   .ui-modal-box.size-lg {
     width: min(760px, 94vw);
+  }
+  .ui-modal-box.size-xl {
+    width: min(1080px, 96vw);
   }
   .ui-modal-head {
     display: flex;

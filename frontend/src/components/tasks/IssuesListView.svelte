@@ -3,6 +3,7 @@
   // @relation(SPEC-017)
   import type { GitHubProjectV2, GitHubWorkspaceIssue, GitHubWorkspaceOverview } from '../../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../../lib/features';
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
@@ -112,32 +113,51 @@
         aria-label="Issue キーワード検索"
       />
     </div>
-    <select bind:value={featureFilter} aria-label="機能領域絞り込み" data-testid="tasks-feature-filter">
-      <option value="">すべての機能領域</option>
-      {#each FEATURE_CATALOG as f (f.id)}
-        <option value={f.id}>{f.label}</option>
-      {/each}
-    </select>
-    <select bind:value={milestoneFilter} aria-label="マイルストーン絞り込み">
-      <option value="">すべてのマイルストーン</option>
-      <option value="__none__">未割り当て</option>
-      {#each overview.milestones as m (m.number)}
-        <option value={String(m.number)}>{m.title}</option>
-      {/each}
-    </select>
-    <select bind:value={stateFilter} aria-label="状態絞り込み">
-      <option value="open">Open のみ</option>
-      <option value="closed">Closed のみ</option>
-      <option value="all">すべて</option>
-    </select>
+    <DarkSelect
+      size="sm"
+      fullWidth={false}
+      bind:value={featureFilter}
+      ariaLabel="機能領域絞り込み"
+      testId="tasks-feature-filter"
+      options={[
+        { value: '', label: 'すべての機能領域' },
+        ...FEATURE_CATALOG.map((f) => ({ value: f.id, label: f.label })),
+      ]}
+    />
+    <DarkSelect
+      size="sm"
+      fullWidth={false}
+      bind:value={milestoneFilter}
+      ariaLabel="マイルストーン絞り込み"
+      options={[
+        { value: '', label: 'すべてのマイルストーン' },
+        { value: '__none__', label: '未割り当て' },
+        ...overview.milestones.map((m) => ({ value: String(m.number), label: m.title })),
+      ]}
+    />
+    <DarkSelect
+      size="sm"
+      fullWidth={false}
+      bind:value={stateFilter}
+      ariaLabel="状態絞り込み"
+      options={[
+        { value: 'open', label: 'Open のみ' },
+        { value: 'closed', label: 'Closed のみ' },
+        { value: 'all', label: 'すべて' },
+      ]}
+    />
     {#if primaryProject && primaryProject.status_options.length > 0}
-      <select bind:value={projectStatusFilter} aria-label="プロジェクト状態絞り込み">
-        <option value="">プロジェクト状態: すべて</option>
-        <option value="__none__">プロジェクト未登録のみ</option>
-        {#each primaryProject.status_options as opt (opt.id)}
-          <option value={opt.name}>{opt.name}</option>
-        {/each}
-      </select>
+      <DarkSelect
+        size="sm"
+        fullWidth={false}
+        bind:value={projectStatusFilter}
+        ariaLabel="プロジェクト状態絞り込み"
+        options={[
+          { value: '', label: 'プロジェクト状態: すべて' },
+          { value: '__none__', label: 'プロジェクト未登録のみ' },
+          ...primaryProject.status_options.map((opt) => ({ value: opt.name, label: opt.name })),
+        ]}
+      />
     {/if}
   </div>
   <div class="filter-meta">
@@ -214,18 +234,18 @@
                     <Icon name="layers" size={11} />
                     {iss.project_item.project_title || primaryProject.title}
                   </span>
-                  <select
-                    class="proj-status-select"
-                    aria-label={`#${iss.number} のプロジェクトステータス`}
+                  <DarkSelect
+                    size="sm"
+                    fullWidth={false}
+                    ariaLabel={`#${iss.number} のプロジェクトステータス`}
                     value={iss.project_item.status_id || ''}
                     disabled={!canManage}
-                    onchange={(e) => onUpdateProjectStatus(iss, (e.currentTarget as HTMLSelectElement).value)}
-                  >
-                    <option value="">ステータス未設定</option>
-                    {#each projectOptionsFor(iss) as opt (opt.id)}
-                      <option value={opt.id}>{opt.name}</option>
-                    {/each}
-                  </select>
+                    onchange={(v) => onUpdateProjectStatus(iss, v)}
+                    options={[
+                      { value: '', label: 'ステータス未設定' },
+                      ...projectOptionsFor(iss).map((opt) => ({ value: opt.id, label: opt.name })),
+                    ]}
+                  />
                   <button
                     type="button"
                     class="btn ghost small"
@@ -463,11 +483,6 @@
     max-width: 150px;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .proj-status-select {
-    width: auto;
-    font-size: var(--text-xs);
-    padding: 3px 24px 3px 8px;
   }
   .add-proj-btn {
     border: 1px dashed var(--border-strong);
