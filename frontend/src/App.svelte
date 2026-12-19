@@ -91,6 +91,8 @@
   let prefillIssueSpecKey = $state('');
   let prefillIntakePrompt = $state('');
   let hasUnsavedSpecEdit = $state(false);
+  let hasUnsavedIntakeEdit = $state(false);
+  let hasUnsavedAnyEdit = $derived(hasUnsavedSpecEdit || hasUnsavedIntakeEdit);
   let viewportWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1440);
   let mobileSidebarOpen = $state(false);
   let rightDetailOpen = $state(false);
@@ -150,11 +152,12 @@
     if (!replace && routesEqual(currentRoute(), target)) {
       return true;
     }
-    if (!skipDirtyCheck && hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) {
+    if (!skipDirtyCheck && hasUnsavedAnyEdit && !confirmDiscardIfDirty(true)) {
       return false;
     }
-    if (!skipDirtyCheck && hasUnsavedSpecEdit) {
+    if (!skipDirtyCheck && hasUnsavedAnyEdit) {
       hasUnsavedSpecEdit = false;
+      hasUnsavedIntakeEdit = false;
     }
     applyRoute(target);
     const search = buildSearchFromRoute(target);
@@ -218,7 +221,7 @@
       }
       const state = e.state as Partial<HistoryEntryState> | null;
       const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
-      if (hasUnsavedSpecEdit && !routesEqual(currentRoute(), restored)) {
+      if (hasUnsavedAnyEdit && !routesEqual(currentRoute(), restored)) {
         if (!confirmDiscardIfDirty(true)) {
           const targetIdx = typeof state?.historyIndex === 'number' ? state.historyIndex : 0;
           const delta = historyIndex - targetIdx;
@@ -234,6 +237,7 @@
           return;
         }
         hasUnsavedSpecEdit = false;
+        hasUnsavedIntakeEdit = false;
       }
       applyRoute(restored);
       if (typeof state?.historyIndex === 'number') {
@@ -708,6 +712,12 @@
       <DiscoveryTab
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
+        onSendToIntake={(prompt) => {
+          prefillIntakePrompt = prompt;
+          navigate({ tab: 'intake', item: '', component: '' });
+        }}
+        onApprovedProposal={(primaryKey) =>
+          navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
@@ -758,7 +768,10 @@
     {:else if activeTab === 'intake'}
       <IntakeGrillTab
         onNotify={notify}
-        onApproved={(primaryKey) => navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
+        onApproved={(primaryKey) =>
+          navigate({ tab: 'specs', item: primaryKey || '', component: '' }, false, true)}
+        onOpenDiscovery={() => navigate({ tab: 'discovery', item: '', component: '' })}
+        onDirtyChange={(dirty) => (hasUnsavedIntakeEdit = dirty)}
         prefillPrompt={prefillIntakePrompt}
         onConsumedPrefill={() => (prefillIntakePrompt = '')}
       />
@@ -766,10 +779,7 @@
       <StatsTreemapTab
         onNotify={notify}
         onSelectComponent={handleSelectComponent}
-        onCreateFromGap={(prompt) => {
-          prefillIntakePrompt = prompt;
-          navigate({ tab: 'intake', item: '', component: '' });
-        }}
+        onOpenDiscovery={() => navigate({ tab: 'discovery', item: '', component: '' })}
       />
     {/if}
   </div>

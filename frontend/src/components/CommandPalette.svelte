@@ -34,6 +34,16 @@
 
   const staticCommands: PaletteCommand[] = [
     {
+      id: 'tab-discovery',
+      group: 'tabs',
+      title: GLOSSARY.navDiscovery.label,
+      subtitle: GLOSSARY.navDiscovery.help,
+      badge: 'タブ',
+      icon: 'compass',
+      keywords: 'discovery 市場 顧客分析 インサイト ウォッチ 価値診断 提案キュー',
+      tabId: 'discovery',
+    },
+    {
       id: 'tab-assurance',
       group: 'tabs',
       title: GLOSSARY.navAssurance.label,

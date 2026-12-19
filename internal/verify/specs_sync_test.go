@@ -272,3 +272,58 @@ func TestCreateSpecsPRFromWorktree(t *testing.T) {
 		t.Fatalf("expected pushed branch on remote bare repo: %v", err)
 	}
 }
+
+// @relation(SPEC-008)
+func TestPlanSpecsExportExcludesDiscoveryAndStrategyManagedFiles(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	specsDir := filepath.Join(tmp, "specs")
+
+	st, err := db.Open(filepath.Join(tmp, "managed.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	managedFiles := []string{
+		"product.md",
+		"glossary.md",
+		"discovery/INSIGHT-001.md",
+		"INSIGHT-002.md",
+		"strategy/STRAT-001.md", //nolint:misspell
+		"STRAT-002.md",          //nolint:misspell
+	}
+	for _, rel := range managedFiles {
+		p := filepath.Join(specsDir, filepath.FromSlash(rel))
+		if mkErr := os.MkdirAll(filepath.Dir(p), 0o755); mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		if wErr := os.WriteFile(p, []byte("---\nkey: TEST\n---\nbody\n"), 0o644); wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+
+	plan, err := PlanSpecsExport(ctx, st, specsDir)
+	if err != nil {
+		t.Fatalf("PlanSpecsExport: %v", err)
+	}
+	if plan.Summary.DiskOnly != 0 || len(plan.Files) != 0 {
+		t.Fatalf("expected 0 disk_only files for managed non-item files, got summary=%+v files=%+v", plan.Summary, plan.Files)
+	}
+
+	// A genuine unmanaged orphan under specs/spec/ must still be detected as disk_only.
+	orphanPath := filepath.Join(specsDir, "spec", "SPEC-999.md")
+	if mkErr := os.MkdirAll(filepath.Dir(orphanPath), 0o755); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	if wErr := os.WriteFile(orphanPath, []byte("---\nkey: SPEC-999\nitem_type: spec\ntitle: Orphan\n---\n"), 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	plan2, err := PlanSpecsExport(ctx, st, specsDir)
+	if err != nil {
+		t.Fatalf("PlanSpecsExport with orphan: %v", err)
+	}
+	if plan2.Summary.DiskOnly != 1 || len(plan2.Files) != 1 || plan2.Files[0].Key != "SPEC-999" {
+		t.Fatalf("expected SPEC-999 disk_only orphan, got summary=%+v files=%+v", plan2.Summary, plan2.Files)
+	}
+}
