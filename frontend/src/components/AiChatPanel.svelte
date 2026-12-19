@@ -12,12 +12,13 @@
     activeTab: NavTabId;
     selectedKey: string;
     health: HealthInfo | null;
+    overlay?: boolean;
     onClose: () => void;
     onOpenCopilotSettings: () => void;
     onNotify: NotifyFn;
   }
 
-  let { activeTab, selectedKey, health, onClose, onOpenCopilotSettings, onNotify }: Props = $props();
+  let { activeTab, selectedKey, health, overlay = false, onClose, onOpenCopilotSettings, onNotify }: Props = $props();
 
   interface ChatEntry {
     id: number;
@@ -190,7 +191,7 @@
   }
 </script>
 
-<aside class="ai-dock" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
+<aside class="ai-dock" class:overlay={overlay} data-testid="ai-chat-panel" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
   <div class="ai-dock-header">
     <div class="ai-dock-title">
       <Icon name="sparkles" size={16} class="ico-warn" />
@@ -344,13 +345,21 @@
     min-width: 0;
     overflow: hidden;
   }
-  @media (max-width: 1180px) {
+  .ai-dock.overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: min(390px, 94vw);
+    z-index: 55;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+  }
+  @media (max-width: 1366px) {
     .ai-dock {
       position: fixed;
       top: 0;
       right: 0;
-      width: min(400px, 94vw);
-      z-index: 48;
+      width: min(390px, 94vw);
+      z-index: 55;
       box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
     }
   }

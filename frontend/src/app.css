@@ -90,7 +90,7 @@ code,
   overflow: hidden;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   body {
     height: auto;
     min-height: 100dvh;

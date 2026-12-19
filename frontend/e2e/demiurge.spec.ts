@@ -1410,4 +1410,82 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(tid('add-theme-btn')).toBeVisible();
     expect(errs).toEqual([]);
   });
+
+  test('19. Issue #69: 関連マトリクス右端総合判定の常時可視化・390pxオフキャンバスシェル・AIチャットとドロワー競合解消', async ({ page }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+
+    // 1. 1440x900 & 1280x720 で関連マトリクスの右端「総合判定」列が見切れず全件視認できること
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+      await page.setViewportSize(vp);
+      await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+      const thOverall = page.getByTestId('matrix-th-overall');
+      await expect(thOverall).toBeVisible();
+      const box = await thOverall.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width);
+      const stickyPos = await thOverall.evaluate((el) => getComputedStyle(el).position);
+      expect(stickyPos).toBe('sticky');
+    }
+
+    // 2. 1440x900 で AI チャットパネルと詳細ドロワー／右インスペクタを併用してもメイン領域が潰れないこと
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId('ai-chat-toggle-btn').click();
+    const aiDock = page.getByTestId('ai-chat-panel');
+    await expect(aiDock).toBeVisible();
+    await page.locator('.desktop-table-card tbody tr.clickable').first().click();
+    await expect(page.getByTestId('matrix-detail-drawer')).toBeVisible();
+    await expect(aiDock).toHaveClass(/overlay/);
+    const mainWidthWithDrawer = await page.locator('main').evaluate((el) => el.getBoundingClientRect().width);
+    expect(mainWidthWithDrawer).toBeGreaterThanOrEqual(1100);
+    await page.keyboard.press('Escape');
+
+    // 品質ダッシュボードの右インスペクタ併用時も AI チャットが overlay になること
+    await expect(page.getByTestId('matrix-detail-drawer')).toHaveCount(0);
+    await page.locator('aside.sidebar').getByRole('button', { name: '品質ダッシュボード' }).click();
+    await expect(aiDock).not.toHaveClass(/overlay/);
+    await page.locator('.g-node.layer-spec').first().click();
+    await expect(page.locator('.inspector')).toBeVisible();
+    await expect(aiDock).toHaveClass(/overlay/);
+    const graphWidth = await page.locator('.graph-viewport').evaluate((el) => el.getBoundingClientRect().width);
+    expect(graphWidth).toBeGreaterThanOrEqual(680);
+    await page.getByTestId('ai-chat-toggle-btn').click();
+
+    // 3. 390x844 でサイドバーがオフキャンバス化され、トップバー見切れ・本文126px潰れ・フィルタ画面占領が起きないこと
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.matrix-card').first()).toBeVisible();
+    const mobileMetrics = await page.evaluate(() => {
+      const main = document.querySelector('main')!;
+      const bar = document.querySelector('.history-bar')!;
+      const filterBar = document.querySelector('.matrix-filter-bar')!;
+      const sidebar = document.querySelector('aside.sidebar')!;
+      return {
+        mainW: main.getBoundingClientRect().width,
+        barRight: bar.getBoundingClientRect().right,
+        filterH: filterBar.getBoundingClientRect().height,
+        sidebarRight: sidebar.getBoundingClientRect().right,
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(mobileMetrics.sidebarRight).toBeLessThanOrEqual(0);
+    expect(mobileMetrics.mainW).toBeGreaterThanOrEqual(350);
+    expect(mobileMetrics.barRight).toBeLessThanOrEqual(390);
+    expect(mobileMetrics.filterH).toBeLessThanOrEqual(90);
+    expect(mobileMetrics.docOverflow).toBeLessThanOrEqual(1);
+
+    // メニューボタンでオフキャンバスドロワーが開閉でき、フィルタ開閉パネルも動作すること
+    await page.getByTestId('mobile-menu-btn').click();
+    await expect(page.getByTestId('mobile-sidebar-backdrop')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('mobile-sidebar-backdrop')).toHaveCount(0);
+
+    const filterToggle = page.getByTestId('matrix-filter-toggle-btn');
+    await expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
+    await filterToggle.click();
+    await expect(filterToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByLabel('キーワード検索')).toBeVisible();
+
+    expect(errs).toEqual([]);
+  });
 });
