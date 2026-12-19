@@ -328,20 +328,6 @@
       ]}
     />
   </div>
-  <div class="matrix-filter-meta">
-    <span class="badge neutral count-badge" data-testid="matrix-count-badge">
-      表示 {filteredRows.length} / {rows.length} 件
-    </span>
-    <button
-      type="button"
-      class="btn ghost small"
-      onclick={resetFilters}
-      disabled={!activeFilter}
-    >
-      <Icon name="rotate-ccw" size={13} />
-      条件リセット
-    </button>
-  </div>
 </div>
 
 {#if !githubConfigured && onOpenGitHubSetup}

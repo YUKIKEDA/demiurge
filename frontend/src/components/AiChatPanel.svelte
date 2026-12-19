@@ -347,18 +347,24 @@
   }
   .ai-dock.overlay {
     position: fixed;
-    top: 0;
+    top: 48px;
     right: 0;
+    height: calc(100dvh - 48px);
     width: min(390px, 94vw);
+    border-top: 1px solid var(--border-strong);
+    border-top-left-radius: var(--r-md);
     z-index: 55;
     box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
   }
   @media (max-width: 1366px) {
     .ai-dock {
       position: fixed;
-      top: 0;
+      top: 48px;
       right: 0;
+      height: calc(100dvh - 48px);
       width: min(390px, 94vw);
+      border-top: 1px solid var(--border-strong);
+      border-top-left-radius: var(--r-md);
       z-index: 55;
       box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
     }
