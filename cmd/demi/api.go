@@ -948,7 +948,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	if pr1ID > 0 {
 		_ = s.Store.LinkItemPR(ctx, spec1.ID, pr1ID, "pr_body")
 		det1, _ := json.Marshal(verify.VerificationDetails{
-			Structural: verify.StructuralResult{Status: "ok", Summary: "実装 1件 + テスト 1件 に @relation(" + spec1.Key + ") 確認済", ImplFiles: []string{"internal/config/loader.go"}, TestFiles: []string{"internal/config/loader_test.go"}},
+			Structural: verify.StructuralResult{Status: "ok", Summary: "実装証跡 1件 + テスト保証 1件（" + spec1.Key + " 確認済）", ImplFiles: []string{"internal/config/loader.go"}, TestFiles: []string{"internal/config/loader_test.go"}},
 			Behavioral: verify.BehavioralResult{Status: "success", Summary: "全CIパス (2件)", Checks: []github.CheckDetail{{Name: "go test", Status: "completed", Conclusion: "success"}, {Name: "vet", Status: "completed", Conclusion: "success"}}},
 			Semantic: &ai.SemanticVerifyOutput{
 				Verdict: "inconsistent",

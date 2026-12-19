@@ -34,6 +34,9 @@
   import Icon from './Icon.svelte';
 
   interface Props {
+    initialItem?: string;
+    initialComponent?: string;
+    onRouteChange?: (patch: { item?: string; component?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     githubConfigured?: boolean;
@@ -44,6 +47,9 @@
     onDrawerOpenChange?: (open: boolean) => void;
   }
   let {
+    initialItem = '',
+    initialComponent = '',
+    onRouteChange,
     onNotify,
     onOpenSpec,
     githubConfigured = false,
@@ -56,7 +62,22 @@
 
   let rows = $state<TraceMatrixRow[]>([]);
   let specAssuranceMap = $state<Record<string, SpecAssurance>>({});
-  let selectedRow = $state<TraceMatrixRow | null>(null);
+  let selectedSpecKey = $state('');
+  let selectedRow = $derived<TraceMatrixRow | null>(
+    selectedSpecKey ? (rows.find((r) => r.spec_key === selectedSpecKey) ?? null) : null,
+  );
+
+  function openRowDrawer(row: TraceMatrixRow) {
+    if (selectedSpecKey === row.spec_key) return;
+    selectedSpecKey = row.spec_key;
+    onRouteChange?.({ item: row.spec_key, component: componentFilter });
+  }
+
+  function closeRowDrawer() {
+    if (!selectedSpecKey) return;
+    selectedSpecKey = '';
+    onRouteChange?.({ item: '', component: componentFilter });
+  }
 
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
   type MatrixColKey = 'spec' | 'req' | 'feature' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
@@ -131,6 +152,17 @@
   );
 
   $effect(() => {
+    const incomingItem = initialItem || '';
+    if (selectedSpecKey !== incomingItem) {
+      selectedSpecKey = incomingItem;
+    }
+    const incomingComp = initialComponent || '';
+    if (componentFilter !== incomingComp) {
+      componentFilter = incomingComp;
+    }
+  });
+
+  $effect(() => {
     onDrawerOpenChange?.(Boolean(selectedRow));
     return () => onDrawerOpenChange?.(false);
   });
@@ -169,6 +201,9 @@
     keyword = '';
     reqKeyFilter = '';
     componentFilter = '';
+    if (initialComponent) {
+      onRouteChange?.({ item: selectedSpecKey, component: '' });
+    }
     verdictFilter = '';
     ciFilter = '';
     prFilter = '';
@@ -207,7 +242,7 @@
 
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && selectedRow) {
-      selectedRow = null;
+      closeRowDrawer();
     }
   }
 </script>
@@ -267,6 +302,7 @@
     </div>
     <DarkSelect
       bind:value={componentFilter}
+      onchange={(v) => onRouteChange?.({ item: selectedSpecKey, component: v })}
       ariaLabel="機能領域絞り込み"
       testId="matrix-feature-filter"
       options={[
@@ -438,7 +474,7 @@
             {@const ci = resolveRowCIStatus(r)}
             {@const sem = det.semantic}
             {@const v = resolveRowVerdict(r)}
-            <tr class="clickable" onclick={() => (selectedRow = r)}>
+            <tr class="clickable" onclick={() => openRowDrawer(r)}>
               <td class="sticky-col spec-cell">
                 {#if onOpenSpec}
                   <button
@@ -541,11 +577,11 @@
         class="card matrix-card"
         role="button"
         tabindex="0"
-        onclick={() => (selectedRow = r)}
+        onclick={() => openRowDrawer(r)}
         onkeydown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            selectedRow = r;
+            openRowDrawer(r);
           }
         }}
       >
@@ -623,8 +659,8 @@
   {@const testList = drawerAssurance?.tests || []}
   {@const implTotal = implList.length > 0 ? implList.length : implFiles.length}
   {@const testTotal = testList.length > 0 ? testList.length : testFiles.length}
-  <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
-  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer" use:focusTrap={{ onEscape: () => (selectedRow = null) }}>
+  <div class="drawer-backdrop" role="presentation" onclick={closeRowDrawer}></div>
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer" use:focusTrap={{ onEscape: closeRowDrawer }}>
     <div class="drawer-header">
       <div class="drawer-title-group">
         <span class="drawer-key-chip">{selectedRow.spec_key}</span>
@@ -642,7 +678,7 @@
             data-testid="drawer-open-spec-btn"
             onclick={() => {
               const k = selectedRow?.spec_key;
-              selectedRow = null;
+              selectedSpecKey = '';
               if (k) onOpenSpec(k);
             }}
           >
@@ -650,7 +686,7 @@
             仕様詳細を開く
           </button>
         {/if}
-        <button type="button" class="btn ghost small icon-only-btn" aria-label="閉じる" onclick={() => (selectedRow = null)}>
+        <button type="button" class="btn ghost small icon-only-btn" aria-label="閉じる" onclick={closeRowDrawer}>
           <Icon name="x" size={15} />
         </button>
       </div>
@@ -671,7 +707,7 @@
             prUrl={selectedRow.pr_url}
             checkedSha={selectedRow.latest_check?.checked_sha}
             showExecutionEnv={true}
-            onSelectReq={onOpenSpec ? (k) => { selectedRow = null; onOpenSpec(k); } : undefined}
+            onSelectReq={onOpenSpec ? (k) => { selectedSpecKey = ''; onOpenSpec(k); } : undefined}
           />
         </div>
 

@@ -3,7 +3,7 @@
   import { type AIChatMessage, type AIChatResponse, type HealthInfo } from '../lib/api';
   import { focusTrap } from '../lib/focusTrap';
   import { parseSSEJson, readSSEStream } from '../lib/sse';
-  import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
+  import { aiProviderJa, GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import { renderMarkdown } from '../lib/markdown';
   import Icon from './Icon.svelte';
@@ -50,7 +50,7 @@
   let quickPrompts = $derived(
     selectedKey
       ? [
-          `${selectedKey} の受け入れ条件 (EARS) の抜け漏れをレビューして`,
+          `${selectedKey} の受け入れ条件の抜け漏れをレビューして`,
           `${selectedKey} の変更影響範囲とテスト観点を教えて`,
           `品質保証スコアと改善優先度を整理して`,
         ]
@@ -205,8 +205,8 @@
         title={health?.ai_scope === 'personal'
           ? `個人 Copilot (${health.ai_login || '接続済'}) — クリックして設定を開く`
           : health?.ai_scope === 'team'
-            ? `チーム共通 AI (${health.ai_provider}) — クリックして設定を開く`
-            : `${health?.ai_provider || 'mock-copilot-sdk'} — クリックして設定を開く`}
+            ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）— クリックして設定を開く`
+            : `${aiProviderJa(health?.ai_provider)} — クリックして設定を開く`}
         data-testid="ai-chat-provider-pill"
       >
         <Icon name="cpu" size={12} class="pill-ico" />
@@ -215,7 +215,7 @@
             ? `個人 (${health.ai_login || 'Copilot'})`
             : health?.ai_scope === 'team'
               ? 'チーム共通 AI'
-              : health?.ai_provider || 'mock-copilot-sdk'}
+              : aiProviderJa(health?.ai_provider)}
         </span>
       </button>
       {#if messages.length > 0}

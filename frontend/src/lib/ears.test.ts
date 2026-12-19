@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { assuranceBadgeClass, formatDurationMS, patternBadgeClass, patternLabel } from './ears';
+import {
+  assuranceBadgeClass,
+  formatDurationMS,
+  patternBadgeClass,
+  patternLabel,
+  patternLabelJa,
+} from './ears';
 
 describe('EARS display helpers', () => {
   it('maps all five official EARS patterns to labels and neutral badges', () => {
@@ -10,6 +16,12 @@ describe('EARS display helpers', () => {
     expect(patternLabel('optional_feature')).toBe('Optional feature');
     expect(patternBadgeClass('event_driven')).toBe('neutral');
     expect(patternBadgeClass('invalid')).toBe('ng');
+    expect(patternLabelJa('ubiquitous')).toBe('常時成立');
+    expect(patternLabelJa('event_driven')).toBe('イベント駆動');
+    expect(patternLabelJa('state_driven')).toBe('状態駆動');
+    expect(patternLabelJa('unwanted_behavior')).toBe('異常・境界条件');
+    expect(patternLabelJa('optional_feature')).toBe('オプション機能');
+    expect(patternLabelJa('invalid')).toBe('形式エラー');
   });
 
   it('formats durations and maps assurance badges cleanly', () => {

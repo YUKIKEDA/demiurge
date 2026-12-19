@@ -4,6 +4,7 @@
   import type { CodeEvidence } from '../lib/api';
   import { formatDurationMS } from '../lib/ears';
   import { GLOSSARY } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -50,6 +51,7 @@
         <span class="ev-col-title">
           <Icon name="code" size={14} class="ico-muted" />
           {GLOSSARY.implEvidence.label}
+          <HelpTooltip text={GLOSSARY.implEvidence.help} label="実装証跡の説明" align="left" />
         </span>
         <span class="ev-count">{implCount}件</span>
       </div>
@@ -98,7 +100,7 @@
       {:else}
         <div class="ev-empty">
           <Icon name="alert-triangle" size={13} />
-          実装コード内に <code>@relation</code> が見つかりません。
+          紐づく実装コード証跡がまだ登録されていません。
         </div>
       {/if}
     </div>
@@ -110,6 +112,7 @@
         <span class="ev-col-title">
           <Icon name="flask" size={14} class="ico-muted" />
           {GLOSSARY.testEvidence.label}
+          <HelpTooltip text={GLOSSARY.testEvidence.help} label="テスト保証の説明" align="left" />
         </span>
         <span class="ev-count">{testCount}件</span>
       </div>
@@ -133,9 +136,9 @@
                     {#if ev.status === 'pass'}
                       <span class="dur-tag ico-ok">{formatDurationMS(ev.duration_ms)}</span>
                     {:else if ev.status === 'fail'}
-                      <span class="badge ng">FAIL {formatDurationMS(ev.duration_ms)}</span>
+                      <span class="badge ng">失敗 {formatDurationMS(ev.duration_ms)}</span>
                     {:else if ev.status === 'skip'}
-                      <span class="badge neutral">SKIP</span>
+                      <span class="badge neutral">スキップ</span>
                     {:else}
                       <span class="dur-tag ico-muted">未実行</span>
                     {/if}
@@ -180,7 +183,7 @@
       {:else}
         <div class="ev-empty">
           <Icon name="alert-triangle" size={13} />
-          テストコード内に <code>@relation</code> が見つかりません。
+          紐づく自動テスト証跡がまだ登録されていません。
         </div>
       {/if}
     </div>

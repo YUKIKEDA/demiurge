@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ACCoverage, ACCoverageSummary, EARSPattern, EARSSpecLint } from '../lib/api';
-  import { patternLabel } from '../lib/ears';
+  import { patternLabelJa } from '../lib/ears';
   import { renderInline } from '../lib/markdown';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -74,7 +74,7 @@
             <span class="ac-id">{clause.id}</span>
             <span class="pat-tag">
               <Icon name={patternIcon(clause.pattern)} size={12} class={clause.pattern === 'invalid' ? 'ico-ng' : 'ico-muted'} />
-              {patternLabel(clause.pattern)}
+              {patternLabelJa(clause.pattern)}
             </span>
           </div>
           <div class="ears-head-right">
@@ -104,7 +104,7 @@
             {#if !clause.valid || clause.issues.length > 0}
               <span class="badge {clause.valid ? 'warn' : 'ng'}">
                 <Icon name={clause.valid ? 'alert-triangle' : 'x-circle'} size={11} />
-                {clause.valid ? 'WARN' : 'LINT FAIL'}
+                {clause.valid ? '要確認' : '記述ルール違反'}
               </span>
             {/if}
           </div>

@@ -24,8 +24,8 @@
   import ImpactAnalysisPanel from './ImpactAnalysisPanel.svelte';
   import RevisionHistoryPanel from './RevisionHistoryPanel.svelte';
   import SpecsExportModal from './SpecsExportModal.svelte';
-  import { FEATURE_CATALOG, STATUS_JA, featureLabel } from '../lib/features';
-  import { GLOSSARY } from '../lib/glossary';
+  import { FEATURE_CATALOG, ITEM_TYPE_JA, STATUS_JA, featureLabel } from '../lib/features';
+  import { GLOSSARY, jobModeJa, jobStatusJa, linkTypeJa } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -34,7 +34,10 @@
   interface Props {
     initialComponent?: string;
     initialKey?: string;
+    initialView?: string;
+    initialMode?: string;
     onSelectItem?: (key: string) => void;
+    onSubRouteChange?: (patch: { view?: string; mode?: string }, replace?: boolean) => void;
     onCreateNew?: () => void;
     onCreateIssue?: (key: string) => void;
     onDirtyChange?: (dirty: boolean) => void;
@@ -47,7 +50,10 @@
   let {
     initialComponent = '',
     initialKey = '',
+    initialView = '',
+    initialMode = '',
     onSelectItem,
+    onSubRouteChange,
     onCreateNew,
     onCreateIssue,
     onDirtyChange,
@@ -57,7 +63,7 @@
     onRequestAdminLogin,
   }: Props = $props();
 
-  const EARS_TEMPLATE = `## 受け入れ条件 (EARS)
+  const AC_TEMPLATE = `## 受け入れ条件
 
 ### AC-1 (Event-driven)
 - **事前条件:** （トリガーとなるイベントや条件を記述）
@@ -133,7 +139,37 @@
   let runnerStreamLines = $state<string[]>([]);
   let runnerAbort: AbortController | null = null;
   type DetailSubTab = 'content' | 'dag' | 'impact' | 'history';
+  function toDetailSubTab(v?: string): DetailSubTab {
+    return v === 'dag' || v === 'impact' || v === 'history' ? v : 'content';
+  }
   let detailSubTab = $state<DetailSubTab>('content');
+
+  function setPreferTreeMode(nextTree: boolean) {
+    if (preferTree === nextTree) return;
+    preferTree = nextTree;
+    onSubRouteChange?.({
+      mode: nextTree ? '' : 'flat',
+      view: detailSubTab === 'content' ? '' : detailSubTab,
+    });
+  }
+
+  $effect(() => {
+    const nextTree = initialMode !== 'flat';
+    if (preferTree !== nextTree) {
+      preferTree = nextTree;
+    }
+  });
+
+  $effect(() => {
+    const nextTab = toDetailSubTab(initialView);
+    if (detailSubTab !== nextTab) {
+      detailSubTab = nextTab;
+      if (selectedItem) {
+        if (nextTab === 'impact') void loadImpact(selectedItem.key);
+        else if (nextTab === 'history') void loadRevisions(selectedItem.key);
+      }
+    }
+  });
   let impactData = $state<ItemImpactResponse | null>(null);
   let impactLoading = $state(false);
   let revisions = $state<ItemRevision[]>([]);
@@ -371,7 +407,7 @@
 
 
   function insertTemplateForEdit() {
-    editBody = editBody.trim() ? `${editBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
+    editBody = editBody.trim() ? `${editBody.trimEnd()}\n\n${AC_TEMPLATE}` : AC_TEMPLATE;
     scheduleEditLint();
   }
 
@@ -409,7 +445,12 @@
   }
 
   function selectDetailSubTab(next: DetailSubTab) {
+    if (detailSubTab === next) return;
     detailSubTab = next;
+    onSubRouteChange?.({
+      view: next === 'content' ? '' : next,
+      mode: preferTree ? '' : 'flat',
+    });
     if (!selectedItem) return;
     if (next === 'impact') {
       void loadImpact(selectedItem.key);
@@ -462,7 +503,7 @@
   // @relation(SPEC-002)
   async function deleteLink(link: ItemLink) {
     if (!selectedItem) return;
-    if (!confirm(`リンク「${link.source_key} → ${link.target_key} (${link.link_type})」を解除しますか？`)) {
+    if (!confirm(`リンク「${link.source_key} → ${link.target_key}（${linkTypeJa(link.link_type)}）」を解除しますか？`)) {
       return;
     }
     deletingLinkId = link.id;
@@ -524,8 +565,8 @@
       if (streamErr) {
         throw new Error(streamErr);
       }
-      const statusText = finishedJob ? (finishedJob as ImplJob).status : 'succeeded';
-      onNotify(`実装ジョブ完了 (${mode}): ${statusText}`, 'success');
+      const statusText = jobStatusJa(finishedJob ? (finishedJob as ImplJob).status : 'succeeded');
+      onNotify(`実装ジョブ完了（${jobModeJa(mode)}）: ${statusText}`, 'success');
       jobsExpanded = true;
       await loadJobs();
       void loadItems();
@@ -590,11 +631,12 @@
         class="btn secondary"
         onclick={() => (exportModalOpen = true)}
         data-testid="specs-export-btn"
-        title="SQLite の仕様と specs/*.md の差分を確認して書き出し・PR 作成を行います"
+        title={GLOSSARY.gitopsSync.help}
       >
         <Icon name="git-branch" size={14} />
         GitOps 同期
       </button>
+      <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
       <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
         <Icon name="plus" size={14} />
         新規作成
@@ -608,7 +650,7 @@
       <input
         type="text"
         bind:value={searchQuery}
-        placeholder="FTS5検索 (例: リトライ / SPEC-001)"
+        placeholder="キーワード・IDで検索 (例: リトライ / SPEC-001)"
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
@@ -618,11 +660,7 @@
       ariaLabel="種別フィルタ"
       options={[
         { value: '', label: '全種別' },
-        { value: 'story', label: 'story (ユーザーストーリー)' },
-        { value: 'req', label: 'req (要件)' },
-        { value: 'spec', label: 'spec (外部仕様)' },
-        { value: 'adr', label: 'adr (意思決定)' },
-        { value: 'task', label: 'task' },
+        ...Object.entries(ITEM_TYPE_JA).map(([value, label]) => ({ value, label })),
       ]}
     />
     <DarkSelect
@@ -631,10 +669,10 @@
       ariaLabel="ステータスフィルタ"
       options={[
         { value: '', label: '全ステータス' },
-        { value: 'draft', label: 'draft' },
-        { value: 'approved', label: 'approved' },
-        { value: 'in_progress', label: 'in_progress' },
-        { value: 'done', label: 'done' },
+        { value: 'draft', label: STATUS_JA.draft },
+        { value: 'approved', label: STATUS_JA.approved },
+        { value: 'in_progress', label: STATUS_JA.in_progress },
+        { value: 'done', label: STATUS_JA.done },
       ]}
     />
     <DarkSelect
@@ -666,14 +704,14 @@
             class="lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
             disabled={hasActiveFilter}
             title={hasActiveFilter ? '検索・フィルタ中はフラット表示になります' : 'STORY → REQ → SPEC 階層表示'}
-            onclick={() => (preferTree = true)}
+            onclick={() => setPreferTreeMode(true)}
           >
             階層
           </button>
           <button
             type="button"
             class="lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
-            onclick={() => (preferTree = false)}
+            onclick={() => setPreferTreeMode(false)}
           >
             フラット
           </button>
@@ -990,14 +1028,14 @@
             loading={revisionsLoading}
             rollingBack={rollingBackRevision}
             hasUnsavedChanges={isDirty}
-            onClose={() => (detailSubTab = 'content')}
+            onClose={() => selectDetailSubTab('content')}
             onRollback={rollbackRevision}
           />
         {:else if detailSubTab === 'impact'}
           <ImpactAnalysisPanel
             impact={impactData}
             loading={impactLoading}
-            onClose={() => (detailSubTab = 'content')}
+            onClose={() => selectDetailSubTab('content')}
             onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
             onSelectKey={selectItem}
           />
@@ -1037,7 +1075,7 @@
             <input
               type="text"
               bind:value={editChangeNote}
-              placeholder="変更メモ（例: EARS条件を追記）"
+              placeholder="変更メモ（例: 受け入れ条件を追記）"
               aria-label="変更メモ"
               style="flex:1; min-width:200px;"
               data-testid="edit-change-note-input"
@@ -1192,9 +1230,9 @@
               {#each jobs as j (j.id)}
                 <tr>
                   <td><code>{j.item_key}</code></td>
-                  <td>{j.mode}</td>
+                  <td>{jobModeJa(j.mode)}</td>
                   <td>
-                    <span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{j.status}</span>
+                    <span class="badge {j.status === 'succeeded' ? 'ok' : j.status === 'failed' ? 'ng' : 'warn'}">{jobStatusJa(j.status)}</span>
                   </td>
                   <td>
                     {#if j.pr_url}

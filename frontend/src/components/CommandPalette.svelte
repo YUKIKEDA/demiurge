@@ -10,7 +10,7 @@
     type PaletteActionId,
     type PaletteCommand,
   } from '../lib/commandPalette';
-  import { featureLabel } from '../lib/features';
+  import { featureLabel, itemTypeJa } from '../lib/features';
   import { focusTrap } from '../lib/focusTrap';
   import { GLOSSARY, type NavTabId } from '../lib/glossary';
   import Icon, { type IconName } from './Icon.svelte';
@@ -127,7 +127,7 @@
       id: 'act-live-verify',
       group: 'actions',
       title: 'ライブテスト検証を再実行',
-      subtitle: 'go test 実測と構造検証を再実行します',
+      subtitle: '自動テスト実測と構造検証を再実行します',
       badge: '操作',
       icon: 'refresh',
       keywords: 'verify test live 検証 テスト 再実行',
@@ -165,7 +165,7 @@
       id: `item-${it.key}`,
       group: 'items',
       title: it.title,
-      subtitle: `${it.item_type.toUpperCase()} · ${featureLabel(it.component)}`,
+      subtitle: `${itemTypeJa(it.item_type)} · ${featureLabel(it.component)}`,
       badge: it.key,
       icon: itemIcon(it.item_type),
       keywords: `${it.key} ${it.title} ${it.component}`,
@@ -288,7 +288,7 @@
         type="text"
         class="cp-input"
         data-testid="command-palette-input"
-        placeholder="仕様・要件・ADR を検索、またはタブ・操作を入力… (例: FTS5 / タスク / 設定)"
+        placeholder="仕様・要件・ADR を検索、またはタブ・操作を入力… (例: 検索 / タスク / 設定)"
         aria-label="コマンドパレット検索"
       />
       {#if searching}
