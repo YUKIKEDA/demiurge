@@ -136,12 +136,14 @@ func (r *HybridRunner) BuildPrompt(ctx context.Context, specKey string) (db.Item
 	return spec, b.String(), nil
 }
 
+// @relation(SPEC-023#AC-4)
 // RunRequest は実装ランナー起動パラメータ
 type RunRequest struct {
-	SpecKey   string `json:"spec_key"`
-	Mode      string `json:"mode"` // "local" or "github"
-	RepoID    int64  `json:"repo_id,omitempty"`
-	StartedBy string `json:"started_by,omitempty"`
+	SpecKey       string           `json:"spec_key"`
+	Mode          string           `json:"mode"` // "local" or "github"
+	RepoID        int64            `json:"repo_id,omitempty"`
+	StartedBy     string           `json:"started_by,omitempty"`
+	AgentOverride ai.AgentExecutor `json:"-"`
 }
 
 // ProgressEvent describes a real-time status or log update emitted during a HybridRunner job.
@@ -217,7 +219,7 @@ func (r *HybridRunner) StartWithProgress(ctx context.Context, req RunRequest, on
 	if req.Mode == "github" {
 		return r.runGitHubDelegation(ctx, job, spec, prompt, targetRepo, emit)
 	}
-	return r.runLocalWorktree(ctx, job, spec, prompt, targetRepo, emit)
+	return r.runLocalWorktree(ctx, job, spec, prompt, targetRepo, req.AgentOverride, emit)
 }
 
 // @relation(SPEC-019)
@@ -259,7 +261,7 @@ func (r *HybridRunner) StartAsync(baseCtx context.Context, req RunRequest) (db.I
 			_, _ = r.runGitHubDelegation(jobCtx, runningJob, spec, prompt, targetRepo, noopEmit)
 			return
 		}
-		_, _ = r.runLocalWorktree(jobCtx, runningJob, spec, prompt, targetRepo, noopEmit)
+		_, _ = r.runLocalWorktree(jobCtx, runningJob, spec, prompt, targetRepo, req.AgentOverride, noopEmit)
 	}()
 
 	return job, nil
@@ -332,7 +334,7 @@ func shortJobSuffix(jobID string) string {
 	return fmt.Sprintf("%d", time.Now().UnixNano()%100000)
 }
 
-func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo, emit func(string, string, string)) (db.ImplJob, error) {
+func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spec db.Item, prompt string, repo *db.GitHubRepo, agentOverride ai.AgentExecutor, emit func(string, string, string)) (db.ImplJob, error) {
 	branch := fmt.Sprintf("demi/%s-%s-%s", strings.ToLower(spec.Key), time.Now().Format("20060102-150405"), shortJobSuffix(job.ID))
 	job.BranchName = branch
 
@@ -368,13 +370,24 @@ func (r *HybridRunner) runLocalWorktree(ctx context.Context, job db.ImplJob, spe
 	promptFile := filepath.Join(wtDir, ".demiurge-prompt.md")
 	_ = os.WriteFile(promptFile, []byte(prompt), 0o600)
 
-	agent, releaseAgent := r.acquireAgent()
+	var agent ai.AgentExecutor
+	var releaseAgent func()
+	if agentOverride != nil {
+		agent = agentOverride
+		releaseAgent = func() {}
+	} else {
+		agent, releaseAgent = r.acquireAgent()
+	}
 	defer releaseAgent()
 
 	switch {
 	case agent != nil:
+		agentTag := "agent"
+		if named, ok := agent.(interface{ Name() string }); ok && strings.TrimSpace(named.Name()) != "" {
+			agentTag = "agent:" + named.Name()
+		}
 		out, err := agent.RunAgentInWorkdir(ctx, wtDir, prompt)
-		fmt.Fprintf(&logBuf, "[copilot-sdk-agent] %s\n", out)
+		fmt.Fprintf(&logBuf, "[%s] %s\n", agentTag, out)
 		if err != nil {
 			job.Status = "failed"
 			job.LogText = logBuf.String()

@@ -57,7 +57,7 @@ type Config struct {
 	} `yaml:"github"`
 
 	AI struct {
-		Provider string `yaml:"provider"` // auto, copilot_sdk, http, cli, mock
+		Provider string `yaml:"provider"` // auto, copilot-sdk, anthropic, claude-cli, openai, codex-cli, gemini, antigravity-cli, gemini-cli, http, cli, mock
 		Model    string `yaml:"model"`
 		CLIPath  string `yaml:"cli_path"`
 		CLIUrl   string `yaml:"cli_url"`
@@ -233,6 +233,18 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("COPILOT_CLI_CMD"); v != "" {
 		cfg.AI.CLICmd = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AI_PROVIDER")); v != "" {
+		cfg.AI.Provider = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AI_MODEL")); v != "" {
+		cfg.AI.Model = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AI_API_URL")); v != "" {
+		cfg.AI.APIUrl = v
+	}
+	if v := strings.TrimSpace(os.Getenv("DEMI_AI_API_KEY")); v != "" {
+		cfg.AI.APIKey = v
 	}
 	if v := os.Getenv("DEMI_AGENT_CMD"); v != "" {
 		cfg.Runner.AgentCmd = v

@@ -1,21 +1,22 @@
 package ai
 
-// @relation(SPEC-018)
+// @relation(SPEC-018, SPEC-023#AC-1, SPEC-023#AC-3)
 
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 )
 
-// UserSession holds an authenticated caller's isolated personal Copilot SDK client.
+// UserSession holds an authenticated caller's isolated personal AI client.
 type UserSession struct {
 	ID        string
-	Mode      string // "oauth" | "pat" | "local-cli"
+	Provider  string // canonical provider ID ("copilot-sdk", "anthropic", "claude-cli", "openai", "codex-cli", "gemini", "antigravity-cli", "gemini-cli")
+	Mode      string // "oauth" | "pat" | "api-key" | "local-cli"
 	Login     string
 	Model     string
 	Token     string
@@ -25,18 +26,20 @@ type UserSession struct {
 
 // SessionStatus is the safe public snapshot returned by GET /api/ai/session.
 type SessionStatus struct {
-	Connected         bool   `json:"connected"`
-	Mode              string `json:"mode,omitempty"`
-	Login             string `json:"login,omitempty"`
-	Model             string `json:"model,omitempty"`
-	EffectiveScope    string `json:"effective_scope"` // "personal" | "team" | "mock"
-	EffectiveProvider string `json:"effective_provider"`
-	OAuthAvailable    bool   `json:"oauth_available"`
-	LocalCLIDetected  bool   `json:"local_cli_detected"`
-	LocalCLIPath      string `json:"local_cli_path,omitempty"`
-	TeamConfigured    bool   `json:"team_configured"`
-	TeamProvider      string `json:"team_provider"`
-	TeamReason        string `json:"team_reason,omitempty"`
+	Connected         bool            `json:"connected"`
+	Provider          string          `json:"provider,omitempty"`
+	Mode              string          `json:"mode,omitempty"`
+	Login             string          `json:"login,omitempty"`
+	Model             string          `json:"model,omitempty"`
+	EffectiveScope    string          `json:"effective_scope"` // "personal" | "team" | "mock"
+	EffectiveProvider string          `json:"effective_provider"`
+	OAuthAvailable    bool            `json:"oauth_available"`
+	LocalCLIDetected  bool            `json:"local_cli_detected"`
+	LocalCLIPath      string          `json:"local_cli_path,omitempty"`
+	DetectedCLIs      map[string]bool `json:"detected_clis,omitempty"`
+	TeamConfigured    bool            `json:"team_configured"`
+	TeamProvider      string          `json:"team_provider"`
+	TeamReason        string          `json:"team_reason,omitempty"`
 }
 
 // OAuthConfig holds optional server-level GitHub OAuth App credentials.
@@ -60,42 +63,9 @@ func (o OAuthConfig) Configured() bool {
 	return o.ClientID != "" && o.ClientSecret != ""
 }
 
-var (
-	copilotCLICacheMu       sync.Mutex
-	copilotCLICachedEnv     string
-	copilotCLICachedFound   bool
-	copilotCLICachedPath    string
-	copilotCLICachedChecked time.Time
-)
-
 // DetectLocalCopilotCLI checks if the `copilot` binary is available on PATH, caching PATH scans briefly.
 func DetectLocalCopilotCLI() (bool, string) {
-	custom := strings.TrimSpace(os.Getenv("COPILOT_CLI_PATH"))
-	if custom != "" {
-		if _, err := os.Stat(custom); err == nil {
-			return true, custom
-		}
-	}
-
-	copilotCLICacheMu.Lock()
-	defer copilotCLICacheMu.Unlock()
-	if !copilotCLICachedChecked.IsZero() &&
-		copilotCLICachedEnv == custom &&
-		time.Since(copilotCLICachedChecked) < 30*time.Second {
-		return copilotCLICachedFound, copilotCLICachedPath
-	}
-
-	found := false
-	resolved := ""
-	if p, err := exec.LookPath("copilot"); err == nil && p != "" {
-		found = true
-		resolved = p
-	}
-	copilotCLICachedEnv = custom
-	copilotCLICachedFound = found
-	copilotCLICachedPath = resolved
-	copilotCLICachedChecked = time.Now()
-	return found, resolved
+	return DetectAICLI("copilot-sdk")
 }
 
 // SessionStore manages isolated per-user AI sessions keyed by HttpOnly cookie ID.
@@ -142,7 +112,29 @@ func (s *SessionStore) Get(id string) *UserSession {
 	return s.sessions[id]
 }
 
-// Delete removes and cleanly closes any SDK client bound to id.
+// UpdateModel thread-safely updates the active model on the session and its underlying client.
+func (s *SessionStore) UpdateModel(id, model string) (*UserSession, bool) {
+	if id == "" {
+		return nil, false
+	}
+	m := strings.TrimSpace(model)
+	s.mu.Lock()
+	sess, ok := s.sessions[id]
+	if !ok || sess == nil || sess.Client == nil {
+		s.mu.Unlock()
+		return nil, false
+	}
+	sess.Model = m
+	cl := sess.Client
+	s.mu.Unlock()
+
+	if setter, ok := cl.(ModelSetter); ok {
+		setter.SetModel(m)
+	}
+	return sess, true
+}
+
+// Delete removes and cleanly closes any closable client bound to id.
 func (s *SessionStore) Delete(id string) {
 	if id == "" {
 		return
@@ -152,8 +144,8 @@ func (s *SessionStore) Delete(id string) {
 	delete(s.sessions, id)
 	s.mu.Unlock()
 	if ok && sess != nil {
-		if c, ok := sess.Client.(*CopilotSDKClient); ok {
-			_ = c.Close()
+		if closer, ok := sess.Client.(io.Closer); ok && closer != nil {
+			_ = closer.Close()
 		}
 	}
 }

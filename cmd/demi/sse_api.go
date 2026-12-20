@@ -150,7 +150,7 @@ func (s *Server) handleRunAssuranceVerifyStream(w http.ResponseWriter, r *http.R
 	_ = sw.Send("done", rep)
 }
 
-// @relation(SPEC-010)
+// @relation(SPEC-010, SPEC-023#AC-4)
 func (s *Server) handleStartRunnerStream(w http.ResponseWriter, r *http.Request) {
 	actor, ok := s.requireAdmin(w, r, "runner.start", "runner")
 	if !ok {
@@ -166,6 +166,13 @@ func (s *Server) handleStartRunnerStream(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	req.StartedBy = actor
+	cl, rel, scope, _, _ := s.resolveAIForRequest(r)
+	defer rel()
+	if scope == "personal" {
+		if execAgent, isAgent := cl.(ai.AgentExecutor); isAgent {
+			req.AgentOverride = execAgent
+		}
+	}
 
 	sw, err := newSSEWriter(w)
 	if err != nil {

@@ -1,6 +1,7 @@
 <script lang="ts">
   // @relation(SPEC-018)
   // @relation(SPEC-020)
+  // @relation(SPEC-023)
   import {
     apiFetch,
     type AIProviderConfig,
@@ -15,7 +16,9 @@
   import Icon from '../Icon.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
 
-  type PersonalAuthMethod = 'oauth' | 'local-cli' | 'pat';
+  type PersonalFamily = 'copilot' | 'claude' | 'openai' | 'gemini';
+  type PersonalAuthMethod = 'oauth' | 'local-cli' | 'pat' | 'api-key';
+  type PersonalCLIProvider = 'copilot-sdk' | 'claude-cli' | 'codex-cli' | 'antigravity-cli' | 'gemini-cli';
 
   interface Props {
     adminStatus: AdminStatus;
@@ -55,7 +58,10 @@
     onNotify,
   }: Props = $props();
 
+  let personalFamily = $state<PersonalFamily>('copilot');
+  let selectedGeminiCLI = $state<'antigravity-cli' | 'gemini-cli'>('antigravity-cli');
   let personalToken = $state('');
+  let customModelInput = $state('');
   let connectingPersonal = $state(false);
   let disconnectingPersonal = $state(false);
   let connectError = $state('');
@@ -73,9 +79,114 @@
     }
   });
 
-  async function connectPersonalSession(mode: 'pat' | 'local-cli') {
-    if (mode === 'pat' && !personalToken.trim()) {
-      onNotify('個人用 Fine-grained PAT を入力してください', 'info');
+  function isCLIDetected(key: 'copilot' | 'claude' | 'codex' | 'antigravity' | 'gemini'): boolean {
+    if (key === 'copilot') {
+      return Boolean(aiSession.local_cli_detected || aiSession.detected_clis?.copilot);
+    }
+    return Boolean(aiSession.detected_clis?.[key]);
+  }
+
+  function selectFamily(family: PersonalFamily) {
+    personalFamily = family;
+    connectError = '';
+    personalToken = '';
+    if (family === 'copilot') {
+      if (aiSession.oauth_available) {
+        personalMethod = 'oauth';
+      } else if (isCLIDetected('copilot')) {
+        personalMethod = 'local-cli';
+      } else {
+        personalMethod = 'pat';
+      }
+      return;
+    }
+    if (family === 'claude') {
+      personalMethod = isCLIDetected('claude') ? 'local-cli' : 'api-key';
+      return;
+    }
+    if (family === 'openai') {
+      personalMethod = isCLIDetected('codex') ? 'local-cli' : 'api-key';
+      return;
+    }
+    if (isCLIDetected('antigravity')) {
+      selectedGeminiCLI = 'antigravity-cli';
+      personalMethod = 'local-cli';
+    } else if (isCLIDetected('gemini')) {
+      selectedGeminiCLI = 'gemini-cli';
+      personalMethod = 'local-cli';
+    } else {
+      personalMethod = 'api-key';
+    }
+  }
+
+  function currentPersonalTarget(): { provider: string; mode: 'pat' | 'api-key' | 'local-cli' } {
+    if (personalFamily === 'copilot') {
+      return {
+        provider: 'copilot-sdk',
+        mode: personalMethod === 'local-cli' ? 'local-cli' : 'pat',
+      };
+    }
+    if (personalFamily === 'claude') {
+      return personalMethod === 'local-cli'
+        ? { provider: 'claude-cli', mode: 'local-cli' }
+        : { provider: 'anthropic', mode: 'api-key' };
+    }
+    if (personalFamily === 'openai') {
+      return personalMethod === 'local-cli'
+        ? { provider: 'codex-cli', mode: 'local-cli' }
+        : { provider: 'openai', mode: 'api-key' };
+    }
+    return personalMethod === 'local-cli'
+      ? { provider: selectedGeminiCLI, mode: 'local-cli' }
+      : { provider: 'gemini', mode: 'api-key' };
+  }
+
+  function tokenPlaceholder(): string {
+    if (personalFamily === 'claude') return 'Anthropic API キー (sk-ant-...)';
+    if (personalFamily === 'openai') return 'OpenAI API キー (sk-...)';
+    if (personalFamily === 'gemini') return 'Google Gemini API キー (AIza...)';
+    return '個人用 Fine-grained PAT (github_pat_... · Copilot Requests 権限)';
+  }
+
+  function tokenAriaLabel(): string {
+    if (personalFamily === 'claude') return '個人用 Anthropic API キー';
+    if (personalFamily === 'openai') return '個人用 OpenAI API キー';
+    if (personalFamily === 'gemini') return '個人用 Gemini API キー';
+    return '個人用 GitHub Copilot トークン';
+  }
+
+  function cliDetectedForSelection(): boolean {
+    if (personalFamily === 'claude') return isCLIDetected('claude');
+    if (personalFamily === 'openai') return isCLIDetected('codex');
+    if (personalFamily === 'gemini') {
+      return selectedGeminiCLI === 'antigravity-cli' ? isCLIDetected('antigravity') : isCLIDetected('gemini');
+    }
+    return isCLIDetected('copilot');
+  }
+
+  function cliCommandLabel(provider: PersonalCLIProvider): string {
+    switch (provider) {
+      case 'claude-cli':
+        return 'claude';
+      case 'codex-cli':
+        return 'codex';
+      case 'antigravity-cli':
+        return 'agy';
+      case 'gemini-cli':
+        return 'gemini';
+      default:
+        return 'copilot';
+    }
+  }
+
+  async function connectPersonalSession(providerOverride?: string, modeOverride?: 'pat' | 'api-key' | 'local-cli') {
+    const resolved = providerOverride && modeOverride ? { provider: providerOverride, mode: modeOverride } : currentPersonalTarget();
+    const needsToken = resolved.mode === 'pat' || resolved.mode === 'api-key';
+    if (needsToken && !personalToken.trim()) {
+      onNotify(
+        resolved.mode === 'pat' ? '個人用 Fine-grained PAT を入力してください' : '個人用 API キーを入力してください',
+        'info',
+      );
       return;
     }
     connectingPersonal = true;
@@ -85,17 +196,19 @@
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/connect', {
         method: 'POST',
         body: JSON.stringify({
-          mode,
-          token: mode === 'pat' ? personalToken.trim() : '',
+          provider: resolved.provider,
+          mode: resolved.mode,
+          token: needsToken ? personalToken.trim() : '',
         }),
       });
       onSessionUpdated(updated);
       personalToken = '';
+      customModelInput = updated.model || '';
       await Promise.all([onRefreshHealth(), onReloadModels()]);
       onNotify(
-        mode === 'local-cli'
-          ? 'ローカル Copilot CLI ログインで個人セッションを接続しました'
-          : '個人 Copilot セッションを接続しました（このブラウザのみ有効）',
+        resolved.mode === 'local-cli'
+          ? `${aiProviderJa(resolved.provider)} で個人セッションを接続しました`
+          : `${aiProviderJa(resolved.provider)} の個人セッションを接続しました（このブラウザのみ有効）`,
         'success',
       );
     } catch (err) {
@@ -108,16 +221,18 @@
   }
 
   async function changePersonalModel(modelId: string) {
-    if (!modelId) return;
+    const cleaned = modelId.trim();
+    if (!cleaned) return;
     switchingModel = true;
     try {
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/model', {
         method: 'POST',
-        body: JSON.stringify({ model: modelId }),
+        body: JSON.stringify({ model: cleaned }),
       });
       onSessionUpdated(updated);
+      customModelInput = cleaned;
       await onRefreshHealth();
-      onNotify(`個人セッションのモデルを ${modelId} に変更しました`, 'success');
+      onNotify(`個人セッションのモデルを ${cleaned} に変更しました`, 'success');
     } catch (err) {
       onNotify('モデル変更失敗: ' + (err as Error).message, 'error');
     } finally {
@@ -131,14 +246,28 @@
     try {
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/disconnect', { method: 'POST' });
       onSessionUpdated(updated);
+      customModelInput = '';
       onModelsCleared();
       await onRefreshHealth();
-      onNotify('個人 Copilot セッションを解除しました', 'success');
+      onNotify('個人 AI セッションを解除しました', 'success');
     } catch (err) {
       onNotify('解除失敗: ' + (err as Error).message, 'error');
     } finally {
       disconnectingPersonal = false;
     }
+  }
+
+  function isTeamCLIProvider(provider: string): boolean {
+    return (
+      provider === 'antigravity-cli' ||
+      provider === 'claude-cli' ||
+      provider === 'codex-cli' ||
+      provider === 'gemini-cli'
+    );
+  }
+
+  function isTeamAPIProvider(provider: string): boolean {
+    return provider === 'anthropic' || provider === 'openai' || provider === 'gemini';
   }
 
   async function saveTeamAIProviderConfig(e: SubmitEvent) {
@@ -161,7 +290,7 @@
       onConfigUpdated(updated);
       aiTokenInput = '';
       await Promise.all([onReloadAIState(), onRefreshHealth()]);
-      onNotify(`チーム共通 AI プロバイダを ${updated.active_name} へ更新しました`, 'success');
+      onNotify(`チーム共通 AI プロバイダを ${aiProviderJa(updated.active_name)} へ更新しました`, 'success');
     } catch (err) {
       onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message, 'error');
     } finally {
@@ -198,7 +327,7 @@
       >
         <Icon name={aiSession.effective_scope === 'mock' ? 'alert-triangle' : 'check-circle'} size={13} />
         {#if aiSession.effective_scope === 'personal'}
-          個人 Copilot ({aiSession.login || '接続中'})
+          個人 AI ({aiProviderJa(aiSession.effective_provider)} · {aiSession.login || '接続中'})
         {:else if aiSession.effective_scope === 'team'}
           チーム共通 AI（認証不要）
         {:else}
@@ -212,16 +341,16 @@
     </div>
   </div>
   <p class="muted scope-note">
-    GitHub Copilot を持たないメンバー（QC・マネジメント等）は個人ログイン不要でチーム共通 AI をそのまま利用できます。開発者が自分の Copilot 枠を使う場合のみ下の個人接続を行ってください。
+    個人ログイン不要でチーム共通 AI をそのまま利用できます。開発者が自分の GitHub Copilot / Claude / Codex / Gemini・Antigravity 枠を使う場合のみ下の個人接続を行ってください。
   </p>
 </section>
 
-<!-- Tier 1: Personal Developer Copilot Connection -->
+<!-- Tier 1: Personal Developer AI Connection -->
 <section class="gh-section">
   <div class="personal-head">
     <h4 class="gh-h4">
       <Icon name="users" size={13} class="ico-muted" />
-      個人 GitHub Copilot 接続（開発者向け・このブラウザのみ有効）
+      個人 AI 接続（開発者向け・このブラウザのみ有効）
     </h4>
     {#if aiSession.connected}
       <StatusBadge tone="ok">接続済（{aiConnectionModeJa(aiSession.mode)}）</StatusBadge>
@@ -270,28 +399,105 @@
             }))}
           />
         {:else}
-          <span class="muted scope-note">
-            {modelsError ? `モデル一覧を取得できませんでした（${modelsError}）` : 'アカウント既定モデルで実行されます'}
-          </span>
+          <form
+            class="custom-model-form"
+            onsubmit={(e) => {
+              e.preventDefault();
+              changePersonalModel(customModelInput);
+            }}
+          >
+            <input
+              type="text"
+              bind:value={customModelInput}
+              placeholder={modelsError ? '既定モデル (手動指定可)' : 'モデルIDを任意で指定'}
+              aria-label="カスタムモデルID"
+            />
+            <button type="submit" class="btn secondary small" disabled={switchingModel || !customModelInput.trim()}>
+              モデル適用
+            </button>
+          </form>
         {/if}
       </div>
     </div>
   {:else}
+    <!-- Provider Family Selector -->
+    <div class="method-segmented" role="radiogroup" aria-label="個人 AI ファミリ" data-testid="personal-provider-tabs">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={personalFamily === 'copilot'}
+        class="method-seg-btn {personalFamily === 'copilot' ? 'active' : ''}"
+        onclick={() => selectFamily('copilot')}
+      >
+        Copilot
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={personalFamily === 'claude'}
+        class="method-seg-btn {personalFamily === 'claude' ? 'active' : ''}"
+        onclick={() => selectFamily('claude')}
+      >
+        Claude
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={personalFamily === 'openai'}
+        class="method-seg-btn {personalFamily === 'openai' ? 'active' : ''}"
+        onclick={() => selectFamily('openai')}
+      >
+        Codex / OpenAI
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={personalFamily === 'gemini'}
+        class="method-seg-btn {personalFamily === 'gemini' ? 'active' : ''}"
+        onclick={() => selectFamily('gemini')}
+      >
+        Gemini / Antigravity
+      </button>
+    </div>
+
     <!-- Mutually Exclusive Connection Method Selector -->
-    <div class="method-segmented" role="radiogroup" aria-label="個人 Copilot 接続方式" data-testid="personal-method-tabs">
-      {#if aiSession.oauth_available}
+    <div class="method-segmented" role="radiogroup" aria-label="個人 AI 接続方式" data-testid="personal-method-tabs">
+      {#if personalFamily === 'copilot'}
+        {#if aiSession.oauth_available}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'oauth'}
+            class="method-seg-btn {personalMethod === 'oauth' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'oauth')}
+          >
+            <Icon name="git-branch" size={13} />
+            GitHub SSO
+          </button>
+        {/if}
+        {#if isCLIDetected('copilot')}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'local-cli'}
+            class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'local-cli')}
+          >
+            <Icon name="terminal" size={13} />
+            ローカル Copilot CLI
+          </button>
+        {/if}
         <button
           type="button"
           role="radio"
-          aria-checked={personalMethod === 'oauth'}
-          class="method-seg-btn {personalMethod === 'oauth' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'oauth')}
+          aria-checked={personalMethod === 'pat'}
+          class="method-seg-btn {personalMethod === 'pat' ? 'active' : ''}"
+          onclick={() => (personalMethod = 'pat')}
         >
-          <Icon name="git-branch" size={13} />
-          GitHub SSO
+          <Icon name="shield-check" size={13} />
+          個人 PAT
         </button>
-      {/if}
-      {#if aiSession.local_cli_detected}
+      {:else if personalFamily === 'claude'}
         <button
           type="button"
           role="radio"
@@ -300,23 +506,81 @@
           onclick={() => (personalMethod = 'local-cli')}
         >
           <Icon name="terminal" size={13} />
-          ローカル Copilot CLI
+          Claude Code CLI ({isCLIDetected('claude') ? '検出済' : '未検出'})
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'api-key'}
+          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
+          onclick={() => (personalMethod = 'api-key')}
+        >
+          <Icon name="shield-check" size={13} />
+          Anthropic API キー
+        </button>
+      {:else if personalFamily === 'openai'}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'local-cli'}
+          class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
+          onclick={() => (personalMethod = 'local-cli')}
+        >
+          <Icon name="terminal" size={13} />
+          Codex CLI ({isCLIDetected('codex') ? '検出済' : '未検出'})
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'api-key'}
+          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
+          onclick={() => (personalMethod = 'api-key')}
+        >
+          <Icon name="shield-check" size={13} />
+          OpenAI API キー
+        </button>
+      {:else}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli'}
+          class="method-seg-btn {personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli' ? 'active' : ''}"
+          onclick={() => {
+            selectedGeminiCLI = 'antigravity-cli';
+            personalMethod = 'local-cli';
+          }}
+        >
+          <Icon name="terminal" size={13} />
+          Antigravity CLI (agy · {isCLIDetected('antigravity') ? '検出済' : '未検出'})
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli'}
+          class="method-seg-btn {personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli' ? 'active' : ''}"
+          onclick={() => {
+            selectedGeminiCLI = 'gemini-cli';
+            personalMethod = 'local-cli';
+          }}
+        >
+          <Icon name="terminal" size={13} />
+          Gemini CLI ({isCLIDetected('gemini') ? '検出済' : '未検出'})
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalMethod === 'api-key'}
+          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
+          onclick={() => (personalMethod = 'api-key')}
+        >
+          <Icon name="shield-check" size={13} />
+          Gemini API キー
         </button>
       {/if}
-      <button
-        type="button"
-        role="radio"
-        aria-checked={personalMethod === 'pat'}
-        class="method-seg-btn {personalMethod === 'pat' ? 'active' : ''}"
-        onclick={() => (personalMethod = 'pat')}
-      >
-        <Icon name="shield-check" size={13} />
-        個人 PAT
-      </button>
     </div>
 
     <div class="method-panel">
-      {#if personalMethod === 'oauth' && aiSession.oauth_available}
+      {#if personalFamily === 'copilot' && personalMethod === 'oauth' && aiSession.oauth_available}
         <p class="muted scope-note">
           GitHub アカウント（SSO / OAuth）でサインインし、あなたの Copilot 枠でこのブラウザセッションを接続します。
         </p>
@@ -326,16 +590,22 @@
             GitHub アカウントでサインイン
           </a>
         </div>
-      {:else if personalMethod === 'local-cli' && aiSession.local_cli_detected}
+      {:else if personalMethod === 'local-cli'}
+        {@const target = currentPersonalTarget()}
+        {@const detected = cliDetectedForSelection()}
         <p class="muted scope-note">
-          ローカルにログイン済みの <code>copilot</code> CLI 認証情報をそのまま利用します（トークン入力不要）。
+          {#if detected}
+            ローカルにログイン済みの <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI 認証情報をそのまま利用します（トークン入力不要）。
+          {:else}
+            ローカルに <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI が見つかりません。インストールしてログイン後に再確認するか、API キー方式を選択してください。
+          {/if}
         </p>
         <div class="ai-actions-row">
           <button
             type="button"
             class="btn small"
-            disabled={connectingPersonal}
-            onclick={() => connectPersonalSession('local-cli')}
+            disabled={connectingPersonal || !detected}
+            onclick={() => connectPersonalSession(target.provider, 'local-cli')}
           >
             <Icon name="check-circle" size={13} />
             {connectingPersonal ? '接続中...' : 'ローカル CLI で個人接続'}
@@ -346,14 +616,14 @@
           class="personal-pat-form"
           onsubmit={(e) => {
             e.preventDefault();
-            connectPersonalSession('pat');
+            connectPersonalSession();
           }}
         >
           <input
             type="password"
             bind:value={personalToken}
-            placeholder="個人用 Fine-grained PAT (github_pat_... · Copilot Requests 権限)"
-            aria-label="個人用 GitHub Copilot トークン"
+            placeholder={tokenPlaceholder()}
+            aria-label={tokenAriaLabel()}
             autocomplete="off"
             data-testid="personal-pat-input"
           />
@@ -364,7 +634,7 @@
         </form>
       {/if}
       <p class="muted scope-note model-fetch-note">
-        利用可能なモデル一覧は接続後にアカウント権限から自動取得されます。
+        利用可能なモデル一覧は接続後にアカウント権限から自動取得されます（CLI で未対応の場合は手動指定できます）。
       </p>
     </div>
   {/if}
@@ -419,7 +689,14 @@
               options={[
                 { value: 'http', label: 'OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)' },
                 { value: 'copilot-sdk', label: 'GitHub Copilot SDK (サーバー共通)' },
-                { value: 'cli', label: 'Copilot CLI ラッパーコマンド' },
+                { value: 'antigravity-cli', label: 'Antigravity CLI (agy · ローカル)' },
+                { value: 'claude-cli', label: 'Claude Code CLI (ローカル)' },
+                { value: 'codex-cli', label: 'OpenAI Codex CLI (ローカル)' },
+                { value: 'gemini-cli', label: 'Google Gemini CLI (ローカル)' },
+                { value: 'anthropic', label: 'Claude API (Anthropic Messages API)' },
+                { value: 'openai', label: 'OpenAI / Codex API' },
+                { value: 'gemini', label: 'Google Gemini REST API' },
+                { value: 'cli', label: '汎用 CLI ラッパーコマンド' },
                 { value: 'mock', label: 'Mock (オフライン検証用)' },
               ]}
             />
@@ -441,13 +718,18 @@
           <div class="ai-grid-2">
             <label class="field-lbl">
               <span>Copilot CLI パス (任意: 空で自動検出)</span>
-              <input type="text" bind:value={aiConfig.cli_path} placeholder="例: copilot または /usr/local/bin/copilot" />
+              <input type="text" bind:value={aiConfig.cli_path} placeholder="例: copilot" />
             </label>
             <label class="field-lbl">
               <span>Copilot CLI サーバーURL (任意)</span>
               <input type="text" bind:value={aiConfig.cli_url} placeholder="例: http://127.0.0.1:4321" />
             </label>
           </div>
+        {:else if isTeamCLIProvider(aiConfig.provider)}
+          <label class="field-lbl">
+            <span>CLI バイナリパス (任意: 空で PATH から自動検出)</span>
+            <input type="text" bind:value={aiConfig.cli_path} placeholder="例: {cliCommandLabel(aiConfig.provider as PersonalCLIProvider)}" />
+          </label>
         {:else if aiConfig.provider === 'cli'}
           <label class="field-lbl">
             <span>CLI コマンド (<code>COPILOT_CLI_CMD</code>)</span>
@@ -458,9 +740,22 @@
             <span>Chat Completions URL (<code>COPILOT_API_URL</code>)</span>
             <input type="text" bind:value={aiConfig.api_url} placeholder="https://your-org-llm-proxy/v1/chat/completions" required />
           </label>
+        {:else if isTeamAPIProvider(aiConfig.provider)}
+          <label class="field-lbl">
+            <span>API エンドポイント URL 上書き (任意: 空で公式既定値)</span>
+            <input
+              type="text"
+              bind:value={aiConfig.api_url}
+              placeholder={aiConfig.provider === 'anthropic'
+                ? 'https://api.anthropic.com/v1/messages'
+                : aiConfig.provider === 'gemini'
+                  ? 'https://generativelanguage.googleapis.com/v1beta'
+                  : 'https://api.openai.com/v1/chat/completions'}
+            />
+          </label>
         {/if}
 
-        {#if aiConfig.provider !== 'mock'}
+        {#if aiConfig.provider !== 'mock' && !isTeamCLIProvider(aiConfig.provider)}
           <label class="field-lbl">
             <span>サーバー共通 API キー / トークン (任意・空欄で既存環境変数を維持)</span>
             <input type="password" bind:value={aiTokenInput} placeholder="sk-... または ghp_..." autocomplete="off" />
@@ -641,6 +936,17 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     align-items: center;
+  }
+  .custom-model-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    max-width: 340px;
+  }
+  .custom-model-form input {
+    min-width: 0;
+    flex: 1;
   }
   .connected-panel {
     display: flex;

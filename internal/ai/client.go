@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -108,24 +109,70 @@ func NewDefaultClient() Client {
 
 // CopilotHTTPClient はGitHub Copilot SDK / OpenAI互換Chat Completionsエンドポイントへ接続する
 type CopilotHTTPClient struct {
-	Endpoint string
-	Token    string
-	Model    string
-	HTTP     *http.Client
+	ProviderID string // optional canonical provider id ("openai" or empty for "http")
+	Endpoint   string
+	Token      string
+	Model      string
+	HTTP       *http.Client
+
+	mu sync.RWMutex
 }
 
-func (c *CopilotHTTPClient) Name() string { return "copilot-http:" + c.Model }
+func (c *CopilotHTTPClient) getModel() string {
+	c.mu.RLock()
+	m := strings.TrimSpace(c.Model)
+	c.mu.RUnlock()
+	if m == "" {
+		return "gpt-4o"
+	}
+	return m
+}
+
+// SetModel updates the active HTTP model in a thread-safe manner.
+func (c *CopilotHTTPClient) SetModel(model string) {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return
+	}
+	c.mu.Lock()
+	c.Model = m
+	c.mu.Unlock()
+}
+
+func (c *CopilotHTTPClient) supportsTemperature(model string) bool {
+	if NormalizeProvider(c.ProviderID) != "openai" {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(model))
+	for _, prefix := range []string{"o1", "o3", "o4", "gpt-5", "codex"} {
+		if strings.HasPrefix(lower, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *CopilotHTTPClient) Name() string {
+	model := c.getModel()
+	if NormalizeProvider(c.ProviderID) == "openai" {
+		return "openai:" + model
+	}
+	return "copilot-http:" + model
+}
 
 func (c *CopilotHTTPClient) Complete(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	model := c.getModel()
 	payload := map[string]any{
-		"model": c.Model,
+		"model": model,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt},
 			{"role": "user", "content": userPrompt},
 		},
-		"temperature": 0.2,
 	}
-	if !strings.Contains(systemPrompt, "PHASE:CHAT") {
+	if c.supportsTemperature(model) {
+		payload["temperature"] = 0.2
+	}
+	if !strings.Contains(systemPrompt, "PHASE:CHAT") && strings.TrimSpace(systemPrompt) != "ping" {
 		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 	buf, _ := json.Marshal(payload)

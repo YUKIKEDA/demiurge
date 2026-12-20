@@ -77,16 +77,19 @@ func (c *CopilotHTTPClient) CompleteStream(
 	systemPrompt, userPrompt string,
 	onDelta func(delta string) error,
 ) (string, error) {
+	model := c.getModel()
 	payload := map[string]any{
-		"model": c.Model,
+		"model": model,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt},
 			{"role": "user", "content": userPrompt},
 		},
-		"temperature": 0.2,
-		"stream":      true,
+		"stream": true,
 	}
-	if !strings.Contains(systemPrompt, "PHASE:CHAT") {
+	if c.supportsTemperature(model) {
+		payload["temperature"] = 0.2
+	}
+	if !strings.Contains(systemPrompt, "PHASE:CHAT") && strings.TrimSpace(systemPrompt) != "ping" {
 		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 	buf, _ := json.Marshal(payload)

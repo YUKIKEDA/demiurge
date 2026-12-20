@@ -532,7 +532,19 @@ export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise
 }
 
 export interface AIProviderConfig {
-  provider: 'copilot-sdk' | 'cli' | 'http' | 'mock' | string;
+  provider:
+    | 'copilot-sdk'
+    | 'anthropic'
+    | 'claude-cli'
+    | 'openai'
+    | 'codex-cli'
+    | 'gemini'
+    | 'antigravity-cli'
+    | 'gemini-cli'
+    | 'cli'
+    | 'http'
+    | 'mock'
+    | string;
   model: string;
   cli_path: string;
   cli_url: string;
@@ -546,7 +558,8 @@ export interface AIProviderConfig {
 
 export interface AISessionStatus {
   connected: boolean;
-  mode?: 'oauth' | 'pat' | 'local-cli' | '';
+  provider?: string;
+  mode?: 'oauth' | 'pat' | 'api-key' | 'local-cli' | '';
   login?: string;
   model?: string;
   effective_scope: 'personal' | 'team' | 'mock';
@@ -554,6 +567,7 @@ export interface AISessionStatus {
   oauth_available: boolean;
   local_cli_detected: boolean;
   local_cli_path?: string;
+  detected_clis?: Record<string, boolean>;
   team_configured: boolean;
   team_provider: string;
   team_reason?: string;

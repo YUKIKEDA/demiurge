@@ -3,6 +3,7 @@
   // @relation(SPEC-018)
   // @relation(SPEC-019)
   // @relation(SPEC-020)
+  // @relation(SPEC-023)
   import {
     apiFetch,
     type AIProviderConfig,
@@ -73,7 +74,7 @@
     team_configured: false,
     team_provider: 'mock',
   });
-  let personalMethod = $state<'oauth' | 'local-cli' | 'pat'>('pat');
+  let personalMethod = $state<'oauth' | 'local-cli' | 'pat' | 'api-key'>('pat');
   let availableModels = $state<AvailableModel[]>([]);
   let loadingModels = $state(false);
   let modelsError = $state('');

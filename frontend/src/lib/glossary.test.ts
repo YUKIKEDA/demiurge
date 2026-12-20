@@ -116,7 +116,16 @@ describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SP
     expect(releaseStateJa(false, false)).toBe('公開済');
     expect(aiProviderJa('mock-copilot-sdk')).toBe('オフライン検証 AI');
     expect(aiProviderJa('copilot-sdk')).toBe('GitHub Copilot SDK');
+    expect(aiProviderJa('github-copilot-sdk:gpt-5')).toBe('GitHub Copilot SDK');
+    expect(aiProviderJa('antigravity-cli:gemini-4-carbon-medium')).toBe('Antigravity CLI (Gemini)');
+    expect(aiProviderJa('gemini-cli')).toBe('Google Gemini CLI');
+    expect(aiProviderJa('gemini:gemini-2.5-pro')).toBe('Google Gemini API');
+    expect(aiProviderJa('claude-cli')).toBe('Claude Code CLI');
+    expect(aiProviderJa('anthropic:claude-sonnet-4-5')).toBe('Claude API (Anthropic)');
+    expect(aiProviderJa('codex-cli')).toBe('OpenAI Codex CLI');
+    expect(aiProviderJa('openai:gpt-5')).toBe('OpenAI / Codex API');
     expect(aiConnectionModeJa('local-cli')).toBe('ローカル CLI');
+    expect(aiConnectionModeJa('api-key')).toBe('個人 API キー');
   });
 
   it('scans all ../**/*.svelte files and bans internal jargon, raw enums, and raw server paths', () => {

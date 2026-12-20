@@ -1,6 +1,6 @@
 package main
 
-// @relation(SPEC-018)
+// @relation(SPEC-018, SPEC-023#AC-1, SPEC-023#AC-3)
 
 import (
 	"context"
@@ -57,6 +57,14 @@ func (s *Server) buildAISessionStatus(r *http.Request) ai.SessionStatus {
 
 	oauthCfg := ai.LoadOAuthConfigFromEnv()
 	cliDetected, cliPath := ai.DetectLocalCopilotCLI()
+	detectedPaths := ai.DetectLocalAICLIs()
+	detectedCLIs := map[string]bool{
+		"copilot":     detectedPaths["copilot"] != "",
+		"claude":      detectedPaths["claude"] != "",
+		"codex":       detectedPaths["codex"] != "",
+		"antigravity": detectedPaths["antigravity"] != "",
+		"gemini":      detectedPaths["gemini"] != "",
+	}
 
 	status := ai.SessionStatus{
 		EffectiveScope:    "mock",
@@ -64,6 +72,7 @@ func (s *Server) buildAISessionStatus(r *http.Request) ai.SessionStatus {
 		OAuthAvailable:    oauthCfg.Configured(),
 		LocalCLIDetected:  cliDetected,
 		LocalCLIPath:      cliPath,
+		DetectedCLIs:      detectedCLIs,
 		TeamConfigured:    teamDesc.Configured,
 		TeamProvider:      teamDesc.ActiveName,
 		TeamReason:        teamDesc.Reason,
@@ -76,6 +85,7 @@ func (s *Server) buildAISessionStatus(r *http.Request) ai.SessionStatus {
 		if ck, err := r.Cookie(aiSessionCookieName); err == nil && ck.Value != "" {
 			if sess := s.sessionStore().Get(ck.Value); sess != nil && sess.Client != nil {
 				status.Connected = true
+				status.Provider = sess.Provider
 				status.Mode = sess.Mode
 				status.Login = sess.Login
 				status.Model = sess.Model
@@ -105,68 +115,161 @@ func (s *Server) handleGetAISession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleConnectAISession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode  string `json:"mode"` // "pat" | "local-cli"
-		Token string `json:"token"`
-		Model string `json:"model"`
-		Login string `json:"login"`
+		Provider string `json:"provider"` // optional; defaults to "copilot-sdk"
+		Mode     string `json:"mode"`     // "pat" | "api-key" | "local-cli"
+		Token    string `json:"token"`
+		Model    string `json:"model"`
+		Login    string `json:"login"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	rawProvider := strings.TrimSpace(req.Provider)
+	provider := "copilot-sdk"
+	if rawProvider != "" {
+		provider = ai.NormalizeProvider(rawProvider)
+	}
 	mode := strings.TrimSpace(req.Mode)
 	model := strings.TrimSpace(req.Model)
-
-	var client ai.Client
+	token := strings.TrimSpace(req.Token)
 	login := strings.TrimSpace(req.Login)
 
-	switch mode {
-	case "pat":
-		tok := strings.TrimSpace(req.Token)
-		if tok == "" {
-			writeErr(w, http.StatusBadRequest, errors.New("個人用 GitHub / Copilot トークン（Fine-grained PAT）を入力してください"))
+	var client ai.Client
+	switch provider {
+	case "copilot-sdk":
+		switch mode {
+		case "pat":
+			if token == "" {
+				writeErr(w, http.StatusBadRequest, errors.New("個人用 GitHub / Copilot トークン（Fine-grained PAT）を入力してください"))
+				return
+			}
+			if login == "" {
+				login = "personal-pat"
+			}
+			client = &ai.CopilotSDKClient{
+				Model:            model,
+				Token:            token,
+				DisableAutoLogin: true, // Never fall back to server local credentials
+			}
+		case "local-cli":
+			detected, cliPath := ai.DetectLocalCopilotCLI()
+			if !detected {
+				writeErr(w, http.StatusBadRequest, errors.New("ローカルに copilot CLI が見つかりません（npm i -g @github/copilot 等でインストール後、copilot でログインしてください）"))
+				return
+			}
+			if login == "" {
+				login = "local-copilot-cli"
+			}
+			client = &ai.CopilotSDKClient{
+				Model:            model,
+				CLIPath:          cliPath,
+				DisableAutoLogin: false,
+			}
+		default:
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("unsupported personal session mode: %q", mode))
+			return
+		}
+
+	case "anthropic":
+		if mode != "api-key" && mode != "pat" {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("anthropic 個人接続は api-key モードのみ対応しています"))
+			return
+		}
+		if token == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("個人用 Anthropic API キー（sk-ant-...）を入力してください"))
 			return
 		}
 		if login == "" {
-			login = "personal-pat"
+			login = "anthropic-api"
 		}
-		client = &ai.CopilotSDKClient{
-			Model:            model,
-			Token:            tok,
-			DisableAutoLogin: true, // Never fall back to server local credentials
+		client = &ai.AnthropicClient{
+			Token: token,
+			Model: model,
 		}
-	case "local-cli":
-		detected, cliPath := ai.DetectLocalCopilotCLI()
+
+	case "openai":
+		if mode != "api-key" && mode != "pat" {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("openai 個人接続は api-key モードのみ対応しています"))
+			return
+		}
+		if token == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("個人用 OpenAI API キー（sk-...）を入力してください"))
+			return
+		}
+		if login == "" {
+			login = "openai-api"
+		}
+		client = &ai.CopilotHTTPClient{
+			ProviderID: "openai",
+			Endpoint:   "https://api.openai.com/v1/chat/completions",
+			Token:      token,
+			Model:      model,
+		}
+
+	case "gemini":
+		if mode != "api-key" && mode != "pat" {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("gemini 個人接続は api-key モードのみ対応しています"))
+			return
+		}
+		if token == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("個人用 Google Gemini API キーを入力してください"))
+			return
+		}
+		if login == "" {
+			login = "gemini-api"
+		}
+		client = &ai.GeminiClient{
+			Token: token,
+			Model: model,
+		}
+
+	case "antigravity-cli", "claude-cli", "codex-cli", "gemini-cli":
+		if mode != "local-cli" {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("%s 個人接続は local-cli モードのみ対応しています", provider))
+			return
+		}
+		detected, cliPath := ai.DetectAICLI(provider)
 		if !detected {
-			writeErr(w, http.StatusBadRequest, errors.New("ローカルに copilot CLI が見つかりません（npm i -g @github/copilot 等でインストール後、copilot でログインしてください）"))
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("ローカルに %s の CLI が見つかりません（インストールしてログインしてください）", provider))
 			return
 		}
 		if login == "" {
-			login = "local-copilot-cli"
+			login = "local-" + provider
 		}
-		client = &ai.CopilotSDKClient{
-			Model:            model,
-			CLIPath:          cliPath,
-			DisableAutoLogin: false,
+		base := &ai.AgentCLIClient{
+			Kind:    provider,
+			CLIPath: cliPath,
+			Model:   model,
 		}
+		if provider == "antigravity-cli" {
+			client = &ai.AntigravityCLIClient{AgentCLIClient: base}
+		} else {
+			client = base
+		}
+
 	default:
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("unsupported personal session mode: %q", mode))
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("個人セッションでは未対応のプロバイダです: %s", provider))
 		return
 	}
 
 	// Verify actual provider connectivity & authentication BEFORE persisting session or setting cookie.
-	verifyCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	verifyCtx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	if _, vErr := s.verifyAIClient(verifyCtx, client); vErr != nil {
 		if closer, ok := client.(io.Closer); ok {
 			_ = closer.Close()
 		}
-		logging.Audit(r.Context(), login, "ai.session.connect", mode, "failed",
+		logging.Audit(r.Context(), login, "ai.session.connect", provider+":"+mode, "failed",
 			"remote_addr", r.RemoteAddr,
 			"error", vErr.Error(),
 		)
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Copilot への接続検証に失敗しました（未接続のまま維持します）: %w", vErr))
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("%s への接続検証に失敗しました（未接続のまま維持します）: %w", provider, vErr))
 		return
+	}
+
+	if model == "" {
+		model = ai.DescribeClient(client).Model
 	}
 
 	// Replace any previous session cookie for this browser only after verification succeeds.
@@ -175,22 +278,24 @@ func (s *Server) handleConnectAISession(w http.ResponseWriter, r *http.Request) 
 	}
 
 	sessID, err := s.sessionStore().Create(&ai.UserSession{
-		Mode:   mode,
-		Login:  login,
-		Model:  model,
-		Token:  strings.TrimSpace(req.Token),
-		Client: client,
+		Provider: provider,
+		Mode:     mode,
+		Login:    login,
+		Model:    model,
+		Token:    token,
+		Client:   client,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	setSessionCookie(w, r, aiSessionCookieName, sessID, 12*60*60)
-	logging.Audit(r.Context(), login, "ai.session.connect", mode, "success", "remote_addr", r.RemoteAddr)
+	logging.Audit(r.Context(), login, "ai.session.connect", provider+":"+mode, "success", "remote_addr", r.RemoteAddr)
 
 	// Return status reflecting the newly created session.
 	status := s.buildAISessionStatus(nil)
 	status.Connected = true
+	status.Provider = provider
 	status.Mode = mode
 	status.Login = login
 	status.Model = model
@@ -305,10 +410,11 @@ func (s *Server) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Reques
 		s.sessionStore().Delete(oldCk.Value)
 	}
 	sessID, err := s.sessionStore().Create(&ai.UserSession{
-		Mode:  "oauth",
-		Login: login,
-		Model: "gpt-5",
-		Token: tokenRes.AccessToken,
+		Provider: "copilot-sdk",
+		Mode:     "oauth",
+		Login:    login,
+		Model:    "gpt-5",
+		Token:    tokenRes.AccessToken,
 		Client: &ai.CopilotSDKClient{
 			Model:            "gpt-5",
 			Token:            tokenRes.AccessToken,
@@ -387,14 +493,10 @@ func (s *Server) handleUpdateAISessionModel(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusUnauthorized, errors.New("個人 Copilot セッションが接続されていません"))
 		return
 	}
-	sess := s.sessionStore().Get(ck.Value)
-	if sess == nil || sess.Client == nil {
-		writeErr(w, http.StatusUnauthorized, errors.New("個人 Copilot セッションが見つかりません"))
+	sess, ok := s.sessionStore().UpdateModel(ck.Value, model)
+	if !ok || sess == nil {
+		writeErr(w, http.StatusUnauthorized, errors.New("個人 AI セッションが見つかりません"))
 		return
-	}
-	sess.Model = model
-	if sdk, ok := sess.Client.(*ai.CopilotSDKClient); ok {
-		sdk.Model = model
 	}
 	logging.Audit(r.Context(), sess.Login, "ai.session.model_change", model, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, s.buildAISessionStatus(r))
@@ -411,6 +513,6 @@ func (s *Server) verifyAIClient(ctx context.Context, cl ai.Client) ([]ai.Availab
 	if lister, ok := cl.(ai.ModelLister); ok {
 		return lister.ListModels(ctx)
 	}
-	_, err := cl.Complete(ctx, "ping", "reply ok")
+	_, err := cl.Complete(ctx, "PHASE:CHAT\nReply with OK only.", "OK")
 	return nil, err
 }

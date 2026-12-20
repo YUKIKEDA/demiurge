@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	copilot "github.com/github/copilot-sdk/go"
@@ -22,8 +23,9 @@ type CopilotSDKClient struct {
 	Token            string
 	DisableAutoLogin bool // true時はサーバー側のCLI認証や環境変数へフォールバックしない
 
-	mu     sync.Mutex
-	client *copilot.Client
+	mu      sync.Mutex
+	modelMu sync.RWMutex
+	client  *copilot.Client
 }
 
 func NewCopilotSDKClientFromEnv() *CopilotSDKClient {
@@ -43,8 +45,26 @@ func NewCopilotSDKClientFromEnv() *CopilotSDKClient {
 	}
 }
 
+func (c *CopilotSDKClient) getModel() string {
+	c.modelMu.RLock()
+	m := c.Model
+	c.modelMu.RUnlock()
+	return m
+}
+
+// SetModel updates the active Copilot SDK model in a thread-safe manner.
+func (c *CopilotSDKClient) SetModel(model string) {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return
+	}
+	c.modelMu.Lock()
+	c.Model = m
+	c.modelMu.Unlock()
+}
+
 func (c *CopilotSDKClient) Name() string {
-	return "github-copilot-sdk:" + c.Model
+	return "github-copilot-sdk:" + c.getModel()
 }
 
 func (c *CopilotSDKClient) ensureClient(ctx context.Context) (*copilot.Client, error) {
@@ -101,7 +121,7 @@ func (c *CopilotSDKClient) Complete(ctx context.Context, systemPrompt, userPromp
 
 	session, err := cl.CreateSession(ctx, &copilot.SessionConfig{
 		ClientName:          "demiurge",
-		Model:               c.Model,
+		Model:               c.getModel(),
 		AvailableTools:      []string{}, // Triage/Grill/Verifyでは純粋なJSON推論のみ許可
 		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
 		SystemMessage: &copilot.SystemMessageConfig{
@@ -138,7 +158,7 @@ func (c *CopilotSDKClient) RunAgentInWorkdir(ctx context.Context, workDir, promp
 
 	session, err := cl.CreateSession(ctx, &copilot.SessionConfig{
 		ClientName:          "demiurge-runner",
-		Model:               c.Model,
+		Model:               c.getModel(),
 		WorkingDirectory:    workDir,
 		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
 	})
