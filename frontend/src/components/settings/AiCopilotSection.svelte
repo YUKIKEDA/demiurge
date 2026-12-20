@@ -551,7 +551,7 @@
     min-width: 0;
   }
   .gh-stat-label {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .gh-stat-val {
@@ -566,11 +566,11 @@
   }
   .scope-note {
     margin: 0;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     line-height: 1.45;
   }
   .model-fetch-note {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .gh-banner {
     display: flex;
@@ -673,7 +673,7 @@
     max-width: 320px;
   }
   .field-inline-lbl {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     white-space: nowrap;
@@ -729,7 +729,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
     min-width: 0;
   }

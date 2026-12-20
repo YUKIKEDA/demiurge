@@ -1933,7 +1933,7 @@
     color: var(--muted);
   }
   .kpi-sub {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 
@@ -2040,13 +2040,14 @@
     font-weight: 600;
   }
   .meta-tag {
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--muted);
     background: var(--bg);
     border: 1px solid var(--border);
     padding: 1px 6px;
     border-radius: 4px;
+    font-variant-numeric: tabular-nums;
   }
   .req-meta-right {
     display: flex;
@@ -2059,7 +2060,7 @@
     align-items: center;
     gap: 4px;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     background: var(--bg);
     color: var(--text-sec);
@@ -2083,7 +2084,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 12px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
@@ -2165,7 +2166,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 12px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
@@ -2275,7 +2276,7 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .drift-files-row code {
     font-family: var(--mono);
@@ -2316,7 +2317,7 @@
   }
   .live-stream-log {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     background: var(--bg);
     border: 1px solid var(--border);
@@ -2366,10 +2367,10 @@
     gap: 6px;
   }
   .tiny-txt {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .delta-pill {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 999px;
@@ -2457,7 +2458,7 @@
     background: rgba(59, 130, 246, 0.08);
   }
   .rank-badge {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 800;
     color: var(--amber, #f59e0b);
     flex-shrink: 0;
@@ -2475,14 +2476,14 @@
     font-size: 12px;
   }
   .action-key {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 700;
   }
   .action-title {
     font-weight: 600;
   }
   .impact-pill {
-    font-size: 10px;
+    font-size: var(--text-xs);
     font-weight: 700;
     padding: 1px 5px;
     border-radius: 999px;
@@ -2490,7 +2491,7 @@
     color: var(--green, #10b981);
   }
   .unlock-pill {
-    font-size: 10px;
+    font-size: var(--text-xs);
     font-weight: 700;
     padding: 1px 5px;
     border-radius: 999px;
@@ -2498,7 +2499,7 @@
     color: var(--blue, #3b82f6);
   }
   .action-reason {
-    font-size: 11px;
+    font-size: var(--text-xs);
     margin-top: 2px;
     line-height: 1.35;
   }
@@ -2638,7 +2639,7 @@
   .s-metric-label {
     display: flex;
     justify-content: space-between;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-bottom: 4px;
   }
@@ -2702,7 +2703,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .story-chip-row {
@@ -2724,7 +2725,7 @@
     background: transparent;
     color: var(--text);
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     padding: 3px 6px;
     cursor: pointer;
   }
@@ -2865,7 +2866,7 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     overflow: auto;
     max-height: 260px;
     white-space: pre-wrap;

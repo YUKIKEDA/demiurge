@@ -242,10 +242,11 @@
   .kpi-val {
     font-size: 18px;
     font-weight: 700;
-    font-family: var(--mono);
+    font-family: var(--sans);
+    font-variant-numeric: tabular-nums;
   }
   .kpi-lbl {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .impact-sections {
@@ -308,12 +309,12 @@
   .impact-item-meta,
   .impact-keys,
   .impact-sym {
-    font-size: 11px;
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
   .impact-path {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -903,7 +903,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     white-space: nowrap;
@@ -912,10 +912,11 @@
     width: auto;
     min-width: 160px;
     padding: 4px 28px 4px 9px;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 12px;
     border-color: transparent;
     background-color: var(--bg);
+    font-variant-numeric: tabular-nums;
   }
   .project-picker {
     gap: 6px;
@@ -951,7 +952,7 @@
     text-decoration-color: #79c0ff;
   }
   .header-proj-link {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     padding: 2px 6px;
   }
   .seg-control {

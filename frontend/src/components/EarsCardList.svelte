@@ -226,7 +226,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ears-fields {
@@ -245,7 +245,7 @@
   }
   .ears-row dt {
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-align: right;
     user-select: none;
@@ -297,7 +297,7 @@
   }
   .issue-code {
     font-weight: 700;
-    font-size: 11px;
+    font-size: var(--text-xs);
     flex-shrink: 0;
   }
 </style>

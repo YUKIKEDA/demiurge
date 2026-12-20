@@ -31,7 +31,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 500;
     padding: 2px 8px;
     border-radius: var(--r-sm);

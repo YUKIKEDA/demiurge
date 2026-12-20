@@ -430,7 +430,7 @@
                   {st.status === 'bottleneck' ? '滞留' : st.status === 'warn' ? '注意' : '順調'}
                 </span>
               </div>
-              <div class="muted" style="font-size:11px;">{st.description}</div>
+              <div class="muted" style="font-size:var(--text-xs);">{st.description}</div>
               <div class="stage-metrics">
                 <span>中央値 <strong>{st.median_hours}h</strong></span>
                 <span class="muted">P75: {st.p75_hours}h (n={st.sample_count})</span>
@@ -582,7 +582,7 @@
                       {sig.source_kind === 'customer_voice' ? '現場の声 (高重み)' : '市場シグナル'}
                     </span>
                     <strong>{sig.title}</strong>
-                    <span class="muted" style="font-size:11px;">{sig.captured_at.slice(0, 10)}</span>
+                    <span class="muted" style="font-size:var(--text-xs);">{sig.captured_at.slice(0, 10)}</span>
                   </div>
                   {#if sig.summary}
                     <div class="muted" style="font-size:12px;margin-top:4px;">{sig.summary}</div>
@@ -791,9 +791,10 @@
     font-size: 13.5px;
   }
   .tile-count {
-    font-family: var(--mono);
-    font-size: 11.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .tile-foot {
     display: flex;
@@ -820,8 +821,9 @@
   .tile-metrics {
     display: flex;
     gap: 10px;
-    font-family: var(--mono);
-    font-size: 11.5px;
+    font-family: var(--sans);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .tile-metrics span {
     display: inline-flex;
@@ -853,7 +855,7 @@
   .subview-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .mode-segmented { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; }
   .mode-seg-btn { border: none; background: transparent; color: var(--muted); padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; }
-  .mode-seg-btn.active { background: var(--accent); color: #fff; }
+  .mode-seg-btn.active { background: var(--accent); color: #0b0d12; font-weight: 600; }
   .discovery-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; align-items: start; }
   .discovery-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .wl-form { display: flex; flex-direction: column; gap: 6px; }

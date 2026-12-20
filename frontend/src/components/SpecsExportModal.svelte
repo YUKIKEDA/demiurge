@@ -521,7 +521,7 @@
     font-size: 12px;
   }
   .sync-file-path {
-    font-size: 11px;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -569,7 +569,7 @@
     color: var(--muted);
     text-align: right;
     user-select: none;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .diff-sign {
     font-weight: 700;
@@ -584,7 +584,7 @@
   }
   .diff-stat-del,
   .diff-line.removed .diff-sign {
-    color: var(--danger, #dc2626);
+    color: var(--danger, #f87171);
     font-family: var(--mono);
     font-weight: 600;
   }

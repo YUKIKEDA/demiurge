@@ -299,7 +299,7 @@
     min-width: 0;
   }
   .gh-stat-label {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .gh-stat-val {
@@ -386,7 +386,7 @@
   }
   .gh-local-path {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .danger-icon-btn {
     color: #ff7b72;

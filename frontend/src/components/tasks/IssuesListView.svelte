@@ -407,7 +407,7 @@
     background: rgba(240, 180, 41, 0.1);
     border: 1px solid rgba(240, 180, 41, 0.3);
     color: var(--accent);
-    font-size: 11px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .spec-chip code {
@@ -423,10 +423,10 @@
     background: rgba(88, 166, 255, 0.1);
     border: 1px solid rgba(88, 166, 255, 0.25);
     color: var(--info);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .label-chip {
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 2px 6px;
     border-radius: 4px;
     background: var(--bg);
@@ -434,7 +434,7 @@
     color: var(--muted);
   }
   .assignee-text {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .issue-actions {
@@ -456,7 +456,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--blue);
     white-space: nowrap;
@@ -466,7 +466,7 @@
   }
   .proj-status-select {
     width: auto;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     padding: 3px 24px 3px 8px;
   }
   .add-proj-btn {
