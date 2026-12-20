@@ -69,6 +69,13 @@ export function isTopmostTrap(stack: readonly HTMLElement[], node: HTMLElement):
 }
 
 /**
+ * Returns the current nesting depth of active focus traps (0-based before push, >=1 when active).
+ */
+export function getActiveTrapDepth(): number {
+  return activeTrapStack.length;
+}
+
+/**
  * Svelte action that traps keyboard focus inside a modal/drawer, handles Escape,
  * sets initial focus on mount, and restores focus to the trigger element on destroy.
  */
@@ -108,6 +115,9 @@ export function focusTrap(node: HTMLElement, options: FocusTrapOptions = {}) {
   const handleKeyDown = (e: KeyboardEvent) => {
     if (!isTopmostTrap(activeTrapStack, node)) return;
     if (e.key === 'Escape' && opts.onEscape) {
+      if (node.querySelector('[role="combobox"][aria-expanded="true"]')) {
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       opts.onEscape();

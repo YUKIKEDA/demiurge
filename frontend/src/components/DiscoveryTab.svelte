@@ -837,7 +837,7 @@
     flex-wrap: wrap;
   }
   .disc-title-row h2 {
-    font-size: 16px;
+    font-size: var(--text-md);
   }
   .gaps-strip {
     display: flex;
@@ -969,7 +969,7 @@
     font-weight: 700;
   }
   .row-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .row-meta {
@@ -1007,7 +1007,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .meta-lbl {
     font-size: var(--text-xs);
@@ -1017,7 +1017,7 @@
     padding: 10px 12px;
     border-radius: 8px;
     border: 1px solid var(--border, #263042);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .story-trace-box {
     border-top: 1px solid var(--border, #263042);
@@ -1038,7 +1038,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .linked-story-chips {
     display: flex;
@@ -1062,7 +1062,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .link-existing-row {
     display: flex;
@@ -1092,7 +1092,7 @@
     color: var(--muted);
     padding: 4px 10px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -1104,7 +1104,7 @@
   .pad-msg,
   .empty-detail,
   .small-txt {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   @media (max-width: 860px) {
     .disc-workspace {

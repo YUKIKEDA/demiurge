@@ -134,7 +134,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.4;
   }
   .admin-role-actions {

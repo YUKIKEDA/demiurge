@@ -25,7 +25,7 @@
     onOpenSpec?: (key: string) => void;
     onBackToTasks: () => void;
     onEditIssue: (iss: GitHubWorkspaceIssue) => void;
-    onUpdateProjectStatus: (iss: GitHubWorkspaceIssue, optionId: string) => void;
+    onUpdateProjectStatus: (iss: GitHubWorkspaceIssue, optionId: string) => void | Promise<void>;
     onAddIssueToProject: (iss: GitHubWorkspaceIssue) => void;
     onRemoveIssueFromProject: (iss: GitHubWorkspaceIssue) => void;
   }
@@ -52,6 +52,17 @@
 
   function issueStateText(iss: GitHubWorkspaceIssue): string {
     return issueStateJa(iss.state, iss.state_reason);
+  }
+
+  async function moveCardAndRefocus(iss: GitHubWorkspaceIssue, optionId: string, dir: 'prev' | 'next') {
+    await onUpdateProjectStatus(iss, optionId);
+    if (typeof document === 'undefined') return;
+    requestAnimationFrame(() => {
+      const target =
+        document.querySelector<HTMLButtonElement>(`button[data-board-move="${iss.number}-${dir}"]:not(:disabled)`) ||
+        document.querySelector<HTMLButtonElement>(`button[data-board-move^="${iss.number}-"]:not(:disabled)`);
+      target?.focus();
+    });
   }
 </script>
 
@@ -143,18 +154,20 @@
                         <button
                           type="button"
                           class="btn ghost small"
+                          data-board-move={`${iss.number}-prev`}
                           disabled={optIdx <= 0}
                           aria-label={`#${iss.number} を前の列へ移動`}
                           title="前の列へ移動"
-                          onclick={() => opts[optIdx - 1] && onUpdateProjectStatus(iss, opts[optIdx - 1].id)}
+                          onclick={() => opts[optIdx - 1] && moveCardAndRefocus(iss, opts[optIdx - 1].id, 'prev')}
                         >←</button>
                         <button
                           type="button"
                           class="btn ghost small"
+                          data-board-move={`${iss.number}-next`}
                           disabled={optIdx < 0 || optIdx >= opts.length - 1}
                           aria-label={`#${iss.number} を次の列へ移動`}
                           title="次の列へ移動"
-                          onclick={() => opts[optIdx + 1] && onUpdateProjectStatus(iss, opts[optIdx + 1].id)}
+                          onclick={() => opts[optIdx + 1] && moveCardAndRefocus(iss, opts[optIdx + 1].id, 'next')}
                         >→</button>
                       {/if}
                     {/each}
@@ -255,13 +268,13 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13.5px;
+    font-size: var(--text-sm);
   }
   .proj-link {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--blue);
     padding: 3px 8px;
@@ -313,7 +326,7 @@
     border-bottom: 1px solid var(--border);
   }
   .kanban-col-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 700;
     color: var(--text);
   }
@@ -336,7 +349,7 @@
     gap: 6px;
   }
   .kanban-card-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     line-height: 1.4;
     color: var(--text);
@@ -362,7 +375,7 @@
   }
   .issue-num {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-decoration: none;
   }
@@ -419,10 +432,10 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .unregistered-empty {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     padding: 6px 0;
   }
@@ -451,7 +464,7 @@
     flex: 1;
   }
   .unregistered-row-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text);
   }

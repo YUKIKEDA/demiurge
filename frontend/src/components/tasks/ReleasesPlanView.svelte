@@ -335,10 +335,10 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 14px;
+    font-size: var(--text-base);
   }
   .section-sub {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ms-grid {
     display: grid;
@@ -366,7 +366,7 @@
     flex-wrap: wrap;
   }
   .ms-title {
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 700;
     color: var(--text);
     text-decoration: none;
@@ -383,7 +383,7 @@
   }
   .ms-desc {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--muted);
     line-height: 1.5;
   }
@@ -483,11 +483,11 @@
   .rel-tag {
     font-family: var(--mono);
     font-weight: 700;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--accent);
   }
   .rel-name {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .evidence-pack-bar {
@@ -500,7 +500,7 @@
   }
   .evidence-pack-copy p {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .evidence-pack-actions {
     display: flex;
@@ -516,7 +516,7 @@
     border-radius: 8px;
     border: 1px solid rgba(245, 158, 11, 0.35);
     background: rgba(245, 158, 11, 0.08);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .ms-strategy-box {
     display: flex;
@@ -526,7 +526,7 @@
     border-radius: 8px;
     border: 1px solid var(--border);
     background: rgba(255, 255, 255, 0.02);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ms-strategy-head {
     display: flex;
@@ -537,7 +537,7 @@
   .ms-rationale {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.4;
   }
   .deferred-mini-list {

@@ -101,6 +101,34 @@
   let rightDetailOpen = $state(false);
   let isMobileShell = $derived(viewportWidth <= 900);
 
+  $effect(() => {
+    if (!isMobileShell && mobileSidebarOpen) {
+      mobileSidebarOpen = false;
+    }
+  });
+
+  function mobileDrawerTrap(node: HTMLElement, active: boolean) {
+    let instance: ReturnType<typeof focusTrap> | null = null;
+    const sync = (enabled: boolean) => {
+      if (enabled && !instance) {
+        instance = focusTrap(node, { onEscape: () => (mobileSidebarOpen = false) });
+      } else if (!enabled && instance) {
+        instance.destroy();
+        instance = null;
+      }
+    };
+    sync(active);
+    return {
+      update(nextActive: boolean) {
+        sync(nextActive);
+      },
+      destroy() {
+        instance?.destroy();
+        instance = null;
+      },
+    };
+  }
+
   function openIssueCreatorForSpec(key: string) {
     if (!adminStatus?.can_manage) {
       openSettingsModal('github', true);
@@ -196,17 +224,11 @@
 
   function goBack() {
     if (historyIndex <= 0) return;
-    if (hasUnsavedAnyEdit && !confirmDiscardIfDirty(true)) return;
-    hasUnsavedSpecEdit = false;
-    hasUnsavedIntakeEdit = false;
     window.history.back();
   }
 
   function goForward() {
     if (historyIndex >= historyMaxIndex) return;
-    if (hasUnsavedAnyEdit && !confirmDiscardIfDirty(true)) return;
-    hasUnsavedSpecEdit = false;
-    hasUnsavedIntakeEdit = false;
     window.history.forward();
   }
 
@@ -488,6 +510,7 @@
   class:resizing={resizingSidebar}
   style="width: {effectiveSidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth}px;"
   aria-label="メインナビゲーション"
+  use:mobileDrawerTrap={isMobileShell && mobileSidebarOpen}
 >
   <div class="brand">
     {#if !effectiveSidebarCollapsed}
@@ -909,7 +932,7 @@
   <Modal size="lg" ariaLabel={activeLog.title} onClose={() => (logModal = null)}>
     {#snippet header()}
       <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-        <h3 class="mt-0 mb-0" style="font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{activeLog.title}</h3>
+        <h3 class="mt-0 mb-0" style="font-size: var(--text-base);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{activeLog.title}</h3>
         <button
           type="button"
           class="btn ghost small"
@@ -1015,7 +1038,7 @@
   }
   .brand-name {
     font-weight: 700;
-    font-size: 16px;
+    font-size: var(--text-md);
     letter-spacing: -0.01em;
     line-height: 1.15;
     white-space: nowrap;
@@ -1054,7 +1077,7 @@
     border-radius: var(--r-sm);
     cursor: pointer;
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
     min-width: 0;
     transition:
@@ -1152,7 +1175,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
@@ -1370,7 +1393,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     min-width: 0;
     overflow: hidden;
@@ -1411,7 +1434,7 @@
     padding: 10px 12px 10px 14px;
     border-radius: var(--r-md);
     z-index: 80;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.45;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
     animation: toast-in 180ms var(--ease-out);
@@ -1479,7 +1502,7 @@
   }
   .admin-entry-btn {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     justify-content: center;
   }
   .admin-active-btn {

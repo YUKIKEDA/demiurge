@@ -908,7 +908,7 @@
     border-radius: 5px;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     cursor: pointer;
     transition: background 0.12s, color 0.12s;
@@ -939,7 +939,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     flex-wrap: wrap;
   }
   .step {
@@ -951,7 +951,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     cursor: pointer;
     transition:
       background-color 140ms var(--ease-out),
@@ -1019,7 +1019,7 @@
     flex: 1;
   }
   .step-context-snippet {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -1052,7 +1052,7 @@
     gap: 6px;
   }
   .similar-hint {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin: 6px 0 10px;
   }
   .conflict-alert-list {
@@ -1070,7 +1070,7 @@
     border-radius: 6px;
     background: rgba(248, 81, 73, 0.08);
     border: 1px solid rgba(248, 81, 73, 0.3);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .similar-list {
     display: flex;
@@ -1101,7 +1101,7 @@
     color: var(--text);
     text-align: left;
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .similar-item-head:hover {
     background: rgba(255, 255, 255, 0.03);
@@ -1137,7 +1137,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--amber);
     margin-bottom: 8px;
   }
@@ -1148,7 +1148,7 @@
     background: var(--bg);
     border: 1px solid var(--border);
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
@@ -1173,7 +1173,7 @@
   }
   .field-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     margin-bottom: 4px;
@@ -1195,7 +1195,7 @@
     border-radius: 5px;
     background: var(--bg);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .opt-label input {
     width: auto;
@@ -1216,7 +1216,7 @@
     border-bottom: 1px solid var(--border);
   }
   .draft-type-heading {
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .draft-meta-grid {
@@ -1234,7 +1234,7 @@
   .draft-links-list {
     margin: 6px 0 0;
     padding-left: 18px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .manual-head {
     display: flex;

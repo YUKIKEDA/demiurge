@@ -226,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
@@ -240,7 +240,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--amber);
     padding: 12px;
   }
@@ -275,7 +275,7 @@
     flex-wrap: wrap;
   }
   .ev-symbol {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
     word-break: break-all;

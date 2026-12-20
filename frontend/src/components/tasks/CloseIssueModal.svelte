@@ -86,7 +86,7 @@
     background: var(--bg);
     border: 1px solid var(--border);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .small-hint {
     font-size: var(--text-xs);

@@ -193,7 +193,7 @@
     gap: 5px;
   }
   .form-row label {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }
@@ -223,12 +223,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     cursor: pointer;
   }
   .modal-sub-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-dim);
     margin-bottom: 4px;

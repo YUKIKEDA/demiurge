@@ -38,7 +38,7 @@
     <HelpTooltip text={GLOSSARY.dependencyGraph.help} label="依存関係グラフの説明" align="left" />
   </div>
   {#if parents.length === 0 && children.length === 0}
-    <p class="muted" style="margin:6px 0 0; font-size:12px;">関連リンクなし</p>
+    <p class="muted" style="margin:6px 0 0; font-size: var(--text-xs);">関連リンクなし</p>
   {:else}
     <svg width="100%" height={svgHeight} viewBox="0 0 640 {svgHeight}">
       <defs>
@@ -182,7 +182,7 @@
     border-radius: 4px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .dag-link-main {
     display: flex;

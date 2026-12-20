@@ -273,7 +273,7 @@
   .rev-empty {
     padding: 16px 8px;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .rev-grid {
     display: grid;
@@ -324,7 +324,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .rev-ver {
     font-weight: 700;
@@ -338,7 +338,7 @@
     display: flex;
     gap: 6px;
     margin-top: 3px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     overflow: hidden;
   }
   .rev-author {
@@ -383,7 +383,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .diff-stat-add {
     color: var(--ok, #16a34a);
@@ -421,7 +421,7 @@
     max-height: 280px;
     overflow: auto;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
   }
   .diff-line {
@@ -457,6 +457,6 @@
   }
   .rev-rollback-note input {
     width: 100%;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 </style>

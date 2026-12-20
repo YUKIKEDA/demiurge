@@ -182,7 +182,7 @@
           <Icon name="layers" size={15} class="ico-muted" />
           機能領域別カバレッジ &amp; 健全性
         </h3>
-        <p class="muted mt-0" style="font-size:12.5px;">
+        <p class="muted mt-0" style="font-size: var(--text-sm);">
           タイルの幅はアイテム数、バーは整合性検証の比率を表します。クリックで該当する機能領域の仕様一覧へ移動します。
         </p>
         <div class="treemap">
@@ -203,7 +203,7 @@
                   </span>
                   <span class="tile-count">{s.total_items}件</span>
                 </div>
-                <div class="muted" style="font-size:12px;">
+                <div class="muted" style="font-size: var(--text-xs);">
                   REQ {s.req_count} · SPEC {s.spec_count}
                 </div>
                 <div class="tile-foot">
@@ -309,7 +309,7 @@
               <Icon name="clock" size={15} class="ico-blue" />
               開発フロー・ボトルネック分析
             </h3>
-            <p class="muted mt-4 mb-0" style="font-size:12px;">
+            <p class="muted mt-4 mb-0" style="font-size: var(--text-xs);">
               プロセス段階・機能領域単位のリードタイムと手戻り傾向（個人単位の査定指標は含みません）
             </p>
           </div>
@@ -365,7 +365,7 @@
                       {bn.title}
                     {/if}
                   </div>
-                  <div class="muted" style="font-size:12px;">{bn.reason}</div>
+                  <div class="muted" style="font-size: var(--text-xs);">{bn.reason}</div>
                 </div>
               {/each}
             </div>
@@ -463,11 +463,11 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
   }
   .kpi-val {
-    font-size: 22px;
+    font-size: var(--text-xl);
     font-weight: 600;
     margin-top: 4px;
     font-variant-numeric: tabular-nums;
@@ -516,7 +516,7 @@
     align-items: center;
     gap: 6px;
     font-weight: 700;
-    font-size: 13.5px;
+    font-size: var(--text-sm);
   }
   .tile-count {
     font-family: var(--sans);
@@ -590,7 +590,7 @@
     color: var(--muted);
     padding: 4px 10px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .mode-seg-btn.active {
@@ -626,13 +626,13 @@
     background: rgba(255, 255, 255, 0.02);
   }
   .diag-box-title {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 700;
     margin-bottom: 6px;
   }
   .small-p {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .diag-list {
     list-style: none;
@@ -641,7 +641,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .diag-list li {
     display: flex;
@@ -685,14 +685,14 @@
     align-items: center;
     gap: 6px;
     margin-bottom: 4px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .stage-metrics {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     margin-top: 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .flow-subcard {
     background: rgba(255, 255, 255, 0.015);
@@ -721,13 +721,13 @@
     flex-wrap: wrap;
   }
   .bn-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .flow-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .flow-table th,
   .flow-table td {
@@ -749,7 +749,7 @@
     border-radius: 6px;
     background: rgba(88, 166, 255, 0.06);
     border: 1px solid rgba(88, 166, 255, 0.18);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .mt-4 {
     margin-top: 4px;

@@ -325,7 +325,7 @@
     border-radius: 8px;
     background: rgba(210, 153, 34, 0.08);
     border: 1px solid rgba(210, 153, 34, 0.28);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
     flex-shrink: 0;
   }
@@ -400,7 +400,7 @@
   }
   .issue-num {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-decoration: none;
   }
@@ -408,7 +408,7 @@
     color: var(--info);
   }
   .issue-title {
-    font-size: 13.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
   }

@@ -320,9 +320,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"github_token_set":  tokenSet,
 		"github_repo_count": effectiveRepoCount,
 		"github_reason":     ghReason,
-		"specs_dir":         s.SpecsDir,
+		"specs_dir":         s.maskedPathForRequest(r, s.SpecsDir),
 		"specs_loaded":      s.SpecsLoaded,
-		"repo_root":         s.RepoRoot,
+		"repo_root":         s.maskedPathForRequest(r, s.RepoRoot),
 	})
 }
 
@@ -747,11 +747,23 @@ func (s *Server) handleComponentStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+func (s *Server) maskedPathForRequest(r *http.Request, raw string) string {
+	if s.adminAuth().Status(r).CanManage {
+		return raw
+	}
+	return ""
+}
+
 func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
 	repos, err := s.Store.ListGitHubRepos(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if !s.adminAuth().Status(r).CanManage {
+		for i := range repos {
+			repos[i].LocalPath = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, repos)
 }

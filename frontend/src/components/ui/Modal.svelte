@@ -2,7 +2,7 @@
   // @relation(SPEC-017)
   // @relation(SPEC-020)
   import type { Snippet } from 'svelte';
-  import { focusTrap } from '../../lib/focusTrap';
+  import { focusTrap, getActiveTrapDepth } from '../../lib/focusTrap';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -33,11 +33,20 @@
     footer,
   }: Props = $props();
 
+  const layerOffset = getActiveTrapDepth() * 10;
+  const backdropZ = 60 + layerOffset;
+  const boxZ = 65 + layerOffset;
 </script>
 
-<div class="ui-modal-backdrop" role="presentation" onclick={onClose}></div>
+<div
+  class="ui-modal-backdrop"
+  style="z-index: {backdropZ};"
+  role="presentation"
+  onclick={onClose}
+></div>
 <div
   class="ui-modal-box size-{size}"
+  style="z-index: {boxZ};"
   role="dialog"
   aria-modal="true"
   aria-labelledby={titleId || undefined}
@@ -83,10 +92,10 @@
   }
   .ui-modal-box {
     position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0;
+    margin: auto;
     width: min(640px, 94vw);
+    height: fit-content;
     max-height: 92dvh;
     background: var(--panel);
     border: 1px solid var(--border-strong);
@@ -95,7 +104,6 @@
     z-index: 70;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
   .ui-modal-box.size-sm {
     width: min(480px, 94vw);
@@ -113,12 +121,14 @@
     gap: 10px;
     padding: 12px 16px;
     border-bottom: 1px solid var(--border);
+    border-top-left-radius: var(--r-lg, 12px);
+    border-top-right-radius: var(--r-lg, 12px);
     background: var(--bg-elev);
     flex-shrink: 0;
   }
   .ui-modal-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: var(--text-base);
   }
   .ui-modal-close {
     padding: 5px;
@@ -128,6 +138,7 @@
   .ui-modal-body {
     padding: 14px 16px;
     overflow-y: auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -138,6 +149,8 @@
     gap: 8px;
     padding: 10px 16px;
     border-top: 1px solid var(--border);
+    border-bottom-left-radius: var(--r-lg, 12px);
+    border-bottom-right-radius: var(--r-lg, 12px);
     background: var(--bg-elev);
     flex-shrink: 0;
   }

@@ -240,14 +240,7 @@
   let drawerCI = $derived(selectedRow ? resolveRowCIStatus(selectedRow) : 'unknown');
   let drawerAssurance = $derived(selectedRow ? specAssuranceMap[selectedRow.spec_key] || null : null);
 
-  function handleWindowKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && selectedRow) {
-      closeRowDrawer();
-    }
-  }
 </script>
-
-<svelte:window onkeydown={handleWindowKeydown} />
 
 <div class="matrix-shell">
 <div class="header matrix-header">
@@ -1082,7 +1075,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .pr-link {
@@ -1127,7 +1120,7 @@
     border: 1px solid var(--border);
   }
   .matrix-card-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.45;
     color: var(--text);
   }
@@ -1137,7 +1130,7 @@
     gap: 6px 10px;
     padding-top: 6px;
     border-top: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .mc-item {
     display: flex;
@@ -1185,7 +1178,7 @@
     border-radius: 8px;
     background: rgba(88, 166, 255, 0.06);
     border: 1px solid rgba(88, 166, 255, 0.2);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .gh-local-notice-text {
@@ -1232,7 +1225,7 @@
   }
   .drawer-key-chip {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--accent);
     background: rgba(240, 180, 41, 0.12);
@@ -1242,7 +1235,7 @@
   }
   .drawer-heading {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-base);
     font-weight: 600;
     color: var(--text);
   }
@@ -1273,7 +1266,7 @@
     gap: 12px;
   }
   .drawer-spec-title {
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 600;
     line-height: 1.45;
     color: var(--text);
@@ -1303,7 +1296,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 700;
   }
   .drawer-kpi-sub {
@@ -1342,12 +1335,12 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
   }
   .stage-summary {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--text);
     background: var(--bg-elev);
     border: 1px solid var(--border);
@@ -1356,7 +1349,7 @@
     line-height: 1.5;
   }
   .stage-empty {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     line-height: 1.55;
   }
@@ -1438,7 +1431,7 @@
     border-radius: 7px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .check-run-name {
     display: inline-flex;
@@ -1476,7 +1469,7 @@
     color: var(--accent);
   }
   .ac-check-reason {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.5;
     color: var(--text);
   }
@@ -1504,14 +1497,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--warn);
   }
   .undoc-list {
     margin: 0;
     padding-left: 18px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     color: var(--text);
   }

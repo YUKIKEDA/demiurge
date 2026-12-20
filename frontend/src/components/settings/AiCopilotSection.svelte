@@ -32,7 +32,6 @@
     onReloadModels: () => Promise<void>;
     onReloadAIState: () => Promise<void>;
     onRefreshHealth: () => Promise<void>;
-    onLoginAdmin?: (token: string) => Promise<boolean>;
     onRequestAdminLogin?: () => void;
     onNotify: NotifyFn;
   }
@@ -518,7 +517,7 @@
   }
   .gh-h4 {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -553,7 +552,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
   }
   .ico-blue {
@@ -573,7 +572,7 @@
     gap: 8px;
     padding: 8px 11px;
     border-radius: 7px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
   }
   .gh-banner.warn {
@@ -605,7 +604,7 @@
     color: var(--muted);
     padding: 5px 11px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
     transition:
@@ -659,7 +658,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     flex-wrap: wrap;
   }
   .dynamic-model-row {
@@ -697,7 +696,7 @@
     border: none;
     color: var(--text);
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-align: left;
   }

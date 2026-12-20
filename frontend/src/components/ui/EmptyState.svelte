@@ -18,10 +18,10 @@
     padding: 28px;
     text-align: center;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .ui-empty-state.compact {
     padding: 16px 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 </style>

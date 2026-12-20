@@ -57,7 +57,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('SPEC-014').first()).toBeVisible();
 
     // リスト表示へ切り替えて構造化「受け入れ条件」カードを確認
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
     // 仕様一覧タブへ遷移して DAG・受け入れ条件カード表示確認
@@ -122,9 +122,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(forwardBtn).toBeDisabled();
 
     // 1. 品質ダッシュボード -> リスト -> SPEC-011 詳細へジャンプ
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     const specRow = page.locator('.spec-row', { hasText: 'SPEC-011' }).first();
-    await specRow.getByRole('button', { name: '詳細' }).click();
+    await specRow.locator('.spec-toggle').click();
     await expect(page).toHaveURL(/tab=specs/);
     await expect(page).toHaveURL(/item=SPEC-011/);
     await expect(page.getByRole('heading', { name: /仕様一覧/ })).toBeVisible();
@@ -709,7 +709,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(afterZoom - beforeZoom).toBeLessThanOrEqual(8);
 
     // 3. 品質ダッシュボードの「リスト」ビューに STORY 階層が表示されること
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     await expect(page.getByTestId('assurance-list-view')).toBeVisible();
     await expect(page.getByTestId('story-group-STORY-001')).toBeVisible();
 
@@ -820,7 +820,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 10. 6層ノードグラフに「機能軸」フィルタと各ノードの機能バッジが表示され、クリックで系譜ハイライトできること
     page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '品質ダッシュボード' }).click();
-    await page.getByRole('button', { name: '全体グラフ' }).click();
+    await page.getByRole('tab', { name: '全体グラフ' }).click();
     const featBar = page.getByTestId('graph-feature-filter');
     await expect(featBar).toBeVisible();
     await expect(page.getByTestId('node-feature-pill').first()).toBeVisible();
@@ -1382,14 +1382,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.locator('.inspector')).toBeVisible();
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.waitForTimeout(80);
-    expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
+    await expect.poll(async () => (await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
     await tid('ai-chat-toggle-btn').click();
     expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
     await tid('ai-chat-toggle-btn').click();
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     expect((await h('[data-testid="assurance-list-view"]')) / 900).toBeGreaterThanOrEqual(0.72);
     const n = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.story-row,.req-row,.spec-row')).filter((r) => {
@@ -1419,7 +1418,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole('button', { name: '戦略・KPI' }).click();
+    await page.getByRole('tab', { name: '戦略・KPI' }).click();
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
@@ -1616,7 +1615,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page).toHaveURL(/item=spec%3ASPEC-/);
     await expect(page.locator('.inspector')).toBeVisible();
 
-    await page.getByRole('button', { name: '戦略・KPI' }).click();
+    await page.getByRole('tab', { name: '戦略・KPI' }).click();
     await expect(page).toHaveURL(/view=strategy/);
     const strategyUiParts = await page
       .locator('[data-testid="strategy-view"] > :not(.charter-card)')
@@ -1690,6 +1689,107 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    expect(errs).toEqual([]);
+  });
+
+  test('22. Review fixes: Modal内DarkSelectのEscape分離とfixedポータル描画・同一仕様サブタブ戻るの未保存編集保護・未認証APIパス秘匿', async ({
+    page,
+    request,
+  }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // 1. 未認証の /api/health および /api/github/repos JSON にサーバパスが露出しないこと
+    const anonHealth = await (await request.get('/api/health')).json();
+    expect(anonHealth.specs_dir).toBe('');
+    expect(anonHealth.repo_root).toBe('');
+    const anonRepos = await (await request.get('/api/github/repos')).json();
+    for (const r of anonRepos) {
+      expect(r.local_path).toBe('');
+    }
+
+    // 2. 仕様編集中に同一アイテム内でサブタブ切替 -> アプリ内「戻る」を押しても誤確認が出ず、直後の別タブ移動では未保存破棄ガードが確実に作動すること
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '編集', exact: true }).click();
+    const titleInput = page.getByLabel('タイトル');
+    const origTitle = await titleInput.inputValue();
+    await titleInput.fill(`${origTitle} (未保存保護検証)`);
+
+    let unexpectedDialogOnSameItemBack = 0;
+    const sameItemHandler = async (d: import('@playwright/test').Dialog) => {
+      unexpectedDialogOnSameItemBack += 1;
+      await d.accept();
+    };
+    page.on('dialog', sameItemHandler);
+    await page.getByTestId('spec-subtab-impact').click();
+    await expect(page).toHaveURL(/view=impact/);
+    await page.getByRole('button', { name: '戻る', exact: true }).click();
+    await expect(page).not.toHaveURL(/view=impact/);
+    expect(unexpectedDialogOnSameItemBack).toBe(0);
+    await expect(titleInput).toHaveValue(`${origTitle} (未保存保護検証)`);
+    page.off('dialog', sameItemHandler);
+
+    let crossTabGuardCount = 0;
+    page.once('dialog', async (d) => {
+      crossTabGuardCount += 1;
+      await d.dismiss();
+    });
+    await page.locator('aside.sidebar').getByRole('button', { name: '品質ダッシュボード' }).click();
+    expect(crossTabGuardCount).toBe(1);
+    await expect(page).toHaveURL(/tab=specs/);
+    // テスト後の状態クリーンアップとして破棄して次へ進む
+    page.once('dialog', async (d) => d.accept());
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+
+    // 3. 管理者ログイン＋GitHubモック有効化後、モーダル内 DarkSelect を開いて Escape 1回でリストのみ閉じモーダルは維持され、fixed ポータルでクリップされないこと
+    await page.evaluate(async (tok) => {
+      await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok }),
+      });
+      await fetch('/api/github/mock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true, reset: false }),
+      });
+    }, process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /新規 Issue/ }).first().click();
+    const modal = page.locator('.ui-modal-box');
+    await expect(modal).toBeVisible();
+    const combos = modal.locator('[role="combobox"]');
+    const comboCount = await combos.count();
+    expect(comboCount).toBeGreaterThan(0);
+    const lastCombo = combos.nth(comboCount - 1);
+    await lastCombo.click();
+
+    const listbox = modal.locator('.ds-menu[role="listbox"]');
+    await expect(listbox).toBeVisible();
+    const pos = await listbox.evaluate((el) => getComputedStyle(el).position);
+    expect(pos).toBe('fixed');
+
+    // Escape 1回目: ドロップダウンのみ閉じ、モーダルは開いたまま
+    await page.keyboard.press('Escape');
+    await expect(listbox).toHaveCount(0);
+    await expect(modal).toBeVisible();
+
+    // Escape 2回目: モーダルが閉じる
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+
+    // 後続テストに影響しないようモックモードと管理者セッションを解除
+    await page.evaluate(async () => {
+      await fetch('/api/github/mock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false, reset: false }),
+      });
+      await fetch('/api/admin/logout', { method: 'POST' });
+    });
 
     expect(errs).toEqual([]);
   });

@@ -1039,7 +1039,8 @@
             onRefresh={() => selectedItem && loadImpact(selectedItem.key)}
             onSelectKey={selectItem}
           />
-        {:else if editMode}
+        {:else}
+          {#if editMode}
           <div class="grid-3">
             <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
             <DarkSelect
@@ -1085,14 +1086,14 @@
               変更を保存（リビジョン記録）
             </button>
           </div>
-        {:else if selectedItem.item_type === 'spec' && selectedEARS}
-          <EarsCardList lint={selectedEARS} acCoverage={selectedACCoverage ?? selectedSpecAssurance?.ac_coverage} />
-          <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
-        {:else}
-          <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
-        {/if}
+          {:else if selectedItem.item_type === 'spec' && selectedEARS}
+            <EarsCardList lint={selectedEARS} acCoverage={selectedACCoverage ?? selectedSpecAssurance?.ac_coverage} />
+            <EvidencePanel implementations={selectedImpls} tests={selectedTests} />
+          {:else}
+            <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
+          {/if}
 
-        {#if detailSubTab === 'content' && selectedItem.item_type === 'spec'}
+          {#if selectedItem.item_type === 'spec'}
           <div class="impl-actions-section">
             <div class="impl-actions-head">
               <strong>この仕様をもとに実装を進める</strong>
@@ -1162,6 +1163,7 @@
               </div>
             {/if}
           </div>
+          {/if}
         {/if}
 
         {#if promptPreview}
@@ -1350,7 +1352,7 @@
     align-items: center;
     padding: 10px 14px;
     border-bottom: 1px solid var(--border);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 700;
     flex-shrink: 0;
   }
@@ -1409,7 +1411,7 @@
     font-weight: 700;
     color: var(--text);
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .item-comp {
     font-family: var(--sans);
@@ -1419,7 +1421,7 @@
   }
   .item-title {
     margin-top: 4px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-sec);
   }
@@ -1467,7 +1469,7 @@
     border: none;
     color: var(--text);
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .jobs-drawer-toggle:hover {
@@ -1605,7 +1607,7 @@
   }
   .tree-title {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.4;
     color: var(--text-sec);
     display: -webkit-box;
@@ -1632,7 +1634,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .impl-actions-help {
     font-size: var(--text-xs);
@@ -1677,7 +1679,7 @@
     border-radius: 5px;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }

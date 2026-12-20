@@ -247,6 +247,10 @@
   }
 
   function openNewThemeModal() {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
     editingThemeKey = null;
     themeForm = {
       title: '',
@@ -265,6 +269,10 @@
   }
 
   function openEditThemeModal(th: StrategyTheme) {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
     editingThemeKey = th.key;
     themeForm = {
       title: th.title,
@@ -283,6 +291,10 @@
   }
 
   async function saveTheme() {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
     savingTheme = true;
     try {
       if (editingThemeKey) {
@@ -308,6 +320,10 @@
   }
 
   async function deleteTheme(key: string) {
+    if (!canManage) {
+      onRequestAdminLogin?.();
+      return;
+    }
     try {
       await apiFetch(`/api/strategy/themes/${encodeURIComponent(key)}`, { method: 'DELETE' });
       onNotify(`${key} を削除しました`, 'info');
@@ -397,7 +413,6 @@
     if (initializedExpand) return;
     initializedExpand = true;
     const next: Record<string, boolean> = {};
-    let hasIssue = false;
     const allSpecs: SpecAssurance[] = [
       ...rep.requirements.flatMap((rq) => rq.specs),
       ...(rep.unlinked_specs || []),
@@ -697,9 +712,9 @@
       <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
     <div class="segmented" role="tablist" aria-label="表示切替">
-      <button type="button" class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}" onclick={() => switchViewMode('graph')}><Icon name="network" size={13} /> 全体グラフ</button>
-      <button type="button" class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}" onclick={() => switchViewMode('list')}><Icon name="list" size={13} /> リスト</button>
-      <button type="button" class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}" onclick={() => switchViewMode('strategy')}><Icon name="target" size={13} /> 戦略・KPI</button>
+      <button type="button" role="tab" aria-selected={viewMode === 'graph'} class="seg-btn seg-icon {viewMode === 'graph' ? 'active' : ''}" onclick={() => switchViewMode('graph')}><Icon name="network" size={13} /> 全体グラフ</button>
+      <button type="button" role="tab" aria-selected={viewMode === 'list'} class="seg-btn seg-icon {viewMode === 'list' ? 'active' : ''}" onclick={() => switchViewMode('list')}><Icon name="list" size={13} /> リスト</button>
+      <button type="button" role="tab" aria-selected={viewMode === 'strategy'} class="seg-btn seg-icon {viewMode === 'strategy' ? 'active' : ''}" onclick={() => switchViewMode('strategy')}><Icon name="target" size={13} /> 戦略・KPI</button>
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
@@ -1374,10 +1389,6 @@
                       #{sp.latest_pr_check.pr_number}
                     </span>
                   {/if}
-                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)} title="仕様一覧で開く">
-                    <Icon name="external-link" size={12} />
-                    詳細
-                  </button>
                 </div>
               </div>
 
@@ -1425,12 +1436,11 @@
       {@const stIcon = statusIcon(st.health_status)}
       <section class="story-group" data-testid="story-group-{st.story.key}">
         <div class="story-header story-row">
-          <div class="story-title-block">
+          <button type="button" class="story-title-block row-btn" onclick={() => onOpenSpec(st.story.key)} title="ストーリー詳細を開く">
             <Icon name="users" size={16} class="ico-warn" />
             <span class="story-key">{st.story.key}</span>
             <h3 class="story-title">{st.story.title}</h3>
-
-          </div>
+          </button>
           <div class="req-meta-right">
             <div class="req-progress" title="{st.passed_specs}/{st.total_specs} 件の仕様が整合済">
               <div class="progress-track req-bar">
@@ -1444,10 +1454,6 @@
                 {st.passed_specs}/{st.total_specs}
               </span>
             </div>
-            <button class="btn ghost small" onclick={() => onOpenSpec(st.story.key)} title="ストーリー詳細を開く">
-              <Icon name="external-link" size={12} />
-              詳細
-            </button>
           </div>
         </div>
         <div class="story-reqs">
@@ -1479,12 +1485,14 @@
             {@const tm = testMetric(sp)}
             <div class="spec-row-wrap" class:open={isOpen}>
               <div class="spec-row">
-                <button class="spec-toggle" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen}>
-                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
-                  <Icon name={spIcon.name} size={15} class={spIcon.cls} />
-                  <span class="spec-key-text">{sp.spec.key}</span>
-                  <span class="spec-title">{sp.spec.title}</span>
-                </button>
+                <div class="spec-l">
+                  <button type="button" class="chev" onclick={() => toggleSpec(sp.spec.key)} aria-expanded={isOpen} aria-label="展開"><Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" /></button>
+                  <button type="button" class="spec-toggle row-btn" onclick={() => onOpenSpec(sp.spec.key)}>
+                    <Icon name={spIcon.name} size={15} class={spIcon.cls} />
+                    <span class="spec-key-text">{sp.spec.key}</span>
+                    <span class="spec-title">{sp.spec.title}</span>
+                  </button>
+                </div>
                 <div class="spec-row-right">
                   <span class="metric-chip"><Icon name="file-code" size={13} /> {sp.ears.clauses.length}</span>
                   <span class="metric-chip"><Icon name="code" size={13} /> {sp.implementations.length}</span>
@@ -1498,10 +1506,6 @@
                       ドリフト疑い
                     </span>
                   {/if}
-                  <button class="btn ghost small" onclick={() => onOpenSpec(sp.spec.key)}>
-                    <Icon name="external-link" size={12} />
-                    詳細
-                  </button>
                 </div>
               </div>
               {#if isOpen}
@@ -1523,7 +1527,7 @@
     <Modal title={`${GLOSSARY.productCharter.label} — ${cp.name}`} ariaLabel={GLOSSARY.productCharter.label} size="lg" footerAlign="between" onClose={() => (charterView = false)}>
       {#if cp.purpose}<p style="margin:0 0 12px">{cp.purpose}</p>{/if}
       <div class="charter-grid">
-        <div class="charter-col"><div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div><ul class="persona-list">{#each cp.personas as p (p.role)}<li><strong>{p.role}</strong><span>{p.goal}</span></li>{/each}</ul></div>
+        <div class="charter-col"><div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div><ul class="persona-list">{#each cp.personas as p, i (`${p.role}-${i}`)}<li><strong>{p.role}</strong><span>{p.goal}</span></li>{/each}</ul></div>
         <div class="charter-col"><div class="box-label"><Icon name="layers" size={13} /> 設計原則</div><ul class="bullet-list">{#each cp.principles as pr, i (i)}<li>{pr}</li>{/each}</ul></div>
         <div class="charter-col"><div class="box-label"><Icon name="ban" size={13} /> 非目標</div><ul class="bullet-list">{#each cp.non_goals as ng, i (i)}<li>{ng}</li>{/each}</ul></div>
       </div>
@@ -1543,7 +1547,7 @@
 {#if charterModalOpen && charterDraft && canManage}
   <Modal size="xl" ariaLabel="プロダクト方針の編集" onClose={() => (charterModalOpen = false)}>
     {#snippet header()}
-      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
+      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size: var(--text-base);">
         <Icon name="compass" size={16} />
         specs/product.md 編集 & GitOps 差分確認
       </h3>
@@ -1669,7 +1673,7 @@
 {#if themeModalOpen && canManage}
   <Modal size="md" ariaLabel="戦略テーマ編集" onClose={() => (themeModalOpen = false)}>
     {#snippet header()}
-      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size:14.5px;">
+      <h3 class="mt-0 mb-0" style="display:flex;align-items:center;gap:6px;font-size: var(--text-base);">
         <Icon name="target" size={16} />
         {editingThemeKey ? `${editingThemeKey} を編集` : '新規戦略テーマを作成'}
       </h3>
@@ -1795,7 +1799,7 @@
     padding-right: 2px;
   }
   .subtitle {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin-top: 3px;
   }
   .loading-row {
@@ -1830,7 +1834,7 @@
   }
   .charter-name {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--text-md);
     font-weight: 600;
   }
   .charter-actions {
@@ -1841,7 +1845,7 @@
   }
   .purpose-text {
     margin: 4px 0 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.5;
     color: var(--text-sec);
     white-space: nowrap;
@@ -1855,7 +1859,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     margin-bottom: 8px;
@@ -1886,7 +1890,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.5;
   }
   .persona-list li {
@@ -1904,17 +1908,17 @@
   }
   .persona-list strong {
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .persona-list span {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .bullet-list li {
     color: var(--text-sec);
   }
   .small-txt {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin: 0;
   }
 
@@ -1945,18 +1949,18 @@
     align-items: center;
   }
   .kpi-lbl {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--muted);
   }
   .kpi-num {
-    font-size: 24px;
+    font-size: var(--text-xl);
     font-weight: 600;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
   }
   .kpi-den {
-    font-size: 14px;
+    font-size: var(--text-base);
     font-weight: 500;
     color: var(--muted);
   }
@@ -1974,7 +1978,7 @@
     color: #ffa198;
     padding: 10px 14px;
     border-radius: 7px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     margin-bottom: 14px;
   }
 
@@ -2009,7 +2013,7 @@
     border: none;
     border-radius: 4px;
     padding: 4px 10px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -2058,13 +2062,13 @@
   }
   .req-key {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
   .req-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 600;
   }
   .meta-tag {
@@ -2113,13 +2117,13 @@
     align-items: center;
     gap: 4px;
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
   .req-desc {
     padding: 0 16px 12px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--muted);
     line-height: 1.55;
   }
@@ -2134,7 +2138,7 @@
     border: 1px solid var(--border);
     padding: 0 4px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-sec);
   }
 
@@ -2176,13 +2180,13 @@
   }
   .spec-key-text {
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 700;
     color: var(--text);
   }
   .spec-title {
     font-weight: 500;
-    font-size: 13.5px;
+    font-size: var(--text-sm);
   }
   .spec-row-right {
     display: flex;
@@ -2195,7 +2199,7 @@
     align-items: center;
     gap: 4px;
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -2240,13 +2244,13 @@
   }
   .story-key {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--amber);
   }
   .story-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 700;
     color: var(--text);
   }
@@ -2264,7 +2268,7 @@
     border-radius: 8px;
     padding: 10px 14px;
     margin-bottom: 12px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .drift-alert-left {
     display: flex;
@@ -2283,7 +2287,7 @@
     border-radius: 8px;
     padding: 10px 12px;
     margin-bottom: 12px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -2335,7 +2339,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .live-stream-metrics {
@@ -2386,7 +2390,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
   }
   .trend-meta {
@@ -2448,7 +2452,7 @@
     flex-wrap: wrap;
   }
   .trend-empty {
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
     padding: 6px 2px;
   }
@@ -2460,7 +2464,7 @@
     border-radius: 8px;
     background: rgba(16, 185, 129, 0.1);
     border: 1px solid rgba(16, 185, 129, 0.25);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .action-list {
     display: flex;
@@ -2482,7 +2486,7 @@
     transition: border-color 0.15s ease, background 0.15s ease;
   }
   .action-item:hover {
-    border-color: var(--blue, #3b82f6);
+    border-color: var(--blue, #58a6ff);
     background: rgba(59, 130, 246, 0.08);
   }
   .rank-badge {
@@ -2501,7 +2505,7 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .action-key {
     font-size: var(--text-xs);
@@ -2565,7 +2569,7 @@
   }
   .strategy-bar-left h3 {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-base);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2584,7 +2588,7 @@
     border-radius: 10px;
     border: 1px solid rgba(245, 158, 11, 0.35);
     background: rgba(245, 158, 11, 0.08);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .gap-chips {
     display: flex;
@@ -2597,7 +2601,7 @@
     color: var(--text);
     border-radius: 6px;
     padding: 2px 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .strategy-grid {
@@ -2635,12 +2639,12 @@
   }
   .strategy-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 700;
   }
   .strategy-obj {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--muted);
     line-height: 1.5;
   }
@@ -2648,7 +2652,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .meta-pill {
     display: inline-flex;
@@ -2685,22 +2689,22 @@
   .assurance-header { margin-bottom: 6px; padding-bottom: 6px; gap: 10px; }
   .assurance-header > div:first-child, .tele-bar, .tele-m, .tele-i, .spec-l { display: flex; align-items: center; }
   .assurance-header > div:first-child { gap: 12px; flex-wrap: wrap; }
-  .assurance-header h2 { font-size: 16px; }
-  .assurance-header .btn { padding: 4px 9px; font-size: 12px; }
+  .assurance-header h2 { font-size: var(--text-md); }
+  .assurance-header .btn { padding: 4px 9px; font-size: var(--text-xs); }
   .wb-body, .strategy-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .wb-body { overflow: hidden; }
   .strategy-view { overflow-y: auto; gap: 10px; padding: 0 4px 20px 0; }
   .c-emp .insight-card { padding: 6px 12px; flex-direction: row; align-items: center; justify-content: space-between; }
   .c-emp .trend-empty, .c-emp .healthy-banner { padding: 0; margin: 0; border: none; background: none; }
-  .tele-bar { justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 5px 12px; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); flex-shrink: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .tele-bar { justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 5px 12px; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); flex-shrink: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
   .tele-m { gap: 6px 14px; flex-wrap: wrap; }
   .tele-i { gap: 5px; white-space: nowrap; }
   .chain-toolbar { margin-bottom: 6px; flex-shrink: 0; gap: 6px; }
   .toolbar-search { flex: 1; min-width: 140px; max-width: 280px; }
-  .seg-btn { padding: 3px 8px; font-size: 12px; }
-  .toolbar-search input { padding-top: 5px; padding-bottom: 5px; font-size: 12.5px; }
+  .seg-btn { padding: 3px 8px; font-size: var(--text-xs); }
+  .toolbar-search input { padding-top: 5px; padding-bottom: 5px; font-size: var(--text-sm); }
   .list-scroll-area { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); padding-right: 0; }
-  .col-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; padding: 5px 12px; font-size: 12px; color: var(--muted); background: var(--bg-elev); border-bottom: 1px solid var(--border); }
+  .col-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; padding: 5px 12px; font-size: var(--text-xs); color: var(--muted); background: var(--bg-elev); border-bottom: 1px solid var(--border); }
   .story-group, .req-group { background: transparent; border: none; border-radius: 0; margin: 0; }
   .story-group, .req-header, .spec-row-wrap { border-top: none; border-bottom: 1px solid var(--border); }
   .story-header { min-height: 36px; padding: 4px 12px; border-left: 3px solid var(--amber); flex-wrap: nowrap; }
@@ -2710,16 +2714,14 @@
   .req-title-block, .story-title-block, .spec-l { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 6px; }
   .row-btn { background: transparent; border: none; color: var(--text); padding: 0; font-family: inherit; text-align: left; cursor: pointer; overflow: hidden; }
   .row-btn:hover h3, .row-btn:hover .spec-title { color: var(--blue); }
-  .story-title, .req-title, .spec-title, .req-sum { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .story-title, .req-title, .spec-title, .req-sum { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .req-title { max-width: 380px; }
-  .req-sum { font-size: 12px; color: var(--muted); min-width: 0; flex: 1; }
+  .req-sum { font-size: var(--text-xs); color: var(--muted); min-width: 0; flex: 1; }
   .req-bar { display: none; }
   .spec-row { min-height: 34px; padding: 3px 12px 3px 24px; flex-wrap: nowrap; }
   .story-reqs .spec-row { padding-left: 40px; }
   .spec-toggle { min-width: 0; flex-wrap: nowrap; }
   .chev { width: 22px; height: 22px; padding: 0; border: none; background: transparent; color: var(--muted); cursor: pointer; }
-  .spec-row .btn.ghost.small, .story-header .btn.ghost.small { border-color: transparent; padding: 2px 6px; opacity: 0.6; }
-  .spec-row:hover .btn.ghost.small, .story-header:hover .btn.ghost.small { opacity: 1; }
   .strategy-links {
     border-top: 1px solid var(--border);
     padding-top: 8px;
@@ -2792,7 +2794,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .modal-body input,
@@ -2802,7 +2804,7 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px 8px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .field-row.two {
     display: grid;
@@ -2826,7 +2828,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
   .persona-edit-row {

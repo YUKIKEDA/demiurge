@@ -293,7 +293,6 @@
       onReloadModels={loadAvailableModels}
       onReloadAIState={loadAIState}
       {onRefreshHealth}
-      onLoginAdmin={loginAdmin}
       onRequestAdminLogin={() => (showAdminLoginBox = true)}
       {onNotify}
     />
@@ -336,7 +335,7 @@
     color: var(--muted);
     padding: 4px 10px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }

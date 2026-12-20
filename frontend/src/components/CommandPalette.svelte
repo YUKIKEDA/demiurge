@@ -232,12 +232,6 @@
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-      return;
-    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       activeIndex = stepActiveIndex(activeIndex, 1, allEntries.length);
@@ -379,7 +373,7 @@
     border: none;
     background: transparent;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--text-base);
     outline: none;
     padding: 0;
   }
@@ -426,7 +420,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
@@ -455,7 +449,7 @@
   .cp-empty {
     padding: 24px 12px;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .cp-footer {
     display: flex;

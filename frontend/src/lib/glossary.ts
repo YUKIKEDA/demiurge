@@ -171,7 +171,7 @@ export const TAB_HELP_BY_ID: Record<NavTabId, string> = {
  */
 export function toRepoRelativeSpecPath(rawPath?: string | null, fallback = 'specs/'): string {
   const cleaned = (rawPath ?? '').trim().replace(/\\/g, '/');
-  if (!cleaned) return fallback;
+  if (!cleaned || /(?:^|\/)\.\.(?:\/|$)/.test(cleaned)) return fallback;
   const markerMatch = /(?:^|\/)(specs(?:\/[A-Za-z0-9._/-]*)?)$/.exec(cleaned);
   if (markerMatch && markerMatch[1]) {
     return markerMatch[1];
@@ -180,9 +180,6 @@ export function toRepoRelativeSpecPath(rawPath?: string | null, fallback = 'spec
     return fallback;
   }
   const rel = cleaned.replace(/^\.\//, '');
-  if (rel.startsWith('..')) {
-    return fallback;
-  }
   return rel || fallback;
 }
 

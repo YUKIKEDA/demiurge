@@ -349,6 +349,7 @@
       fitToView();
     } else if (e.key === 'Escape') {
       if (document.querySelector('[role="dialog"]')) return;
+      if (!isMaximized && selectedId === null) return;
       e.preventDefault();
       e.stopPropagation();
       if (isMaximized) {
@@ -814,7 +815,7 @@
             {/if}
 
             {#if selectedNode.layer === 'product'}
-              <p class="mt-0" style="font-size:13px; line-height:1.6;">{report.product.purpose}</p>
+              <p class="mt-0" style="font-size: var(--text-sm); line-height:1.6;">{report.product.purpose}</p>
               <div class="insp-stack">
                 <div>
                   <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
@@ -1302,7 +1303,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     min-width: 0;
     overflow: hidden;
   }
@@ -1313,7 +1314,7 @@
     min-height: 0;
   }
   .insp-fulltitle {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
     margin-bottom: 10px;
@@ -1339,7 +1340,7 @@
   .insp-list {
     margin: 0;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.55;
     color: var(--text-sec);
   }
@@ -1354,7 +1355,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .feature-axis-bar {
     display: flex;
@@ -1385,7 +1386,7 @@
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;

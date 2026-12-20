@@ -326,4 +326,17 @@ func TestPlanSpecsExportExcludesDiscoveryAndStrategyManagedFiles(t *testing.T) {
 	if plan2.Summary.DiskOnly != 1 || len(plan2.Files) != 1 || plan2.Files[0].Key != "SPEC-999" {
 		t.Fatalf("expected SPEC-999 disk_only orphan, got summary=%+v files=%+v", plan2.Summary, plan2.Files)
 	}
+
+	// A misplaced insight or strategy markdown file under specs/spec/ must NOT be silently ignored.
+	misplacedPath := filepath.Join(specsDir, "spec", "INSIGHT-999.md")
+	if wErr := os.WriteFile(misplacedPath, []byte("# misplaced\n"), 0o644); wErr != nil {
+		t.Fatal(wErr)
+	}
+	plan3, err := PlanSpecsExport(ctx, st, specsDir)
+	if err != nil {
+		t.Fatalf("PlanSpecsExport with misplaced insight: %v", err)
+	}
+	if plan3.Summary.DiskOnly != 2 || len(plan3.Files) != 2 {
+		t.Fatalf("expected 2 disk_only orphans including misplaced spec/INSIGHT-999.md, got summary=%+v files=%+v", plan3.Summary, plan3.Files)
+	}
 }

@@ -544,10 +544,10 @@
                     </span>
                   </div>
                   {#if sig.summary}
-                    <div class="muted" style="font-size:12px;margin-top:4px;">{sig.summary}</div>
+                    <div class="muted" style="font-size: var(--text-xs);margin-top:4px;">{sig.summary}</div>
                   {/if}
                   {#if sig.source_url}
-                    <div style="margin-top:4px;font-size:12px;">
+                    <div style="margin-top:4px;font-size: var(--text-xs);">
                       <a href={sig.source_url} target="_blank" rel="noopener noreferrer">
                         {sig.source_url}
                       </a>
@@ -787,11 +787,7 @@
                     <span
                       class="badge {prop.queue_item.status === 'approved' ? 'ok' : prop.queue_item.status === 'deferred' ? 'neutral' : 'warn'}"
                     >
-                      {prop.queue_item.status === 'approved'
-                        ? '採択済'
-                        : prop.queue_item.status === 'deferred'
-                          ? '見送り'
-                          : '承認待ち'}
+                      {proposalStatusJa(prop.queue_item.status)}
                     </span>
                     {#if prop.non_goal_conflicts.length > 0}
                       <span class="badge ng">非目標衝突 {prop.non_goal_conflicts.length}</span>
@@ -1031,7 +1027,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 14px;
+    font-size: var(--text-base);
   }
   .discovery-grid {
     display: grid;
@@ -1106,12 +1102,12 @@
   }
   .diag-subh {
     margin: 12px 0 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .diag-ul {
     margin: 0;
     padding-left: 18px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .field-group {
     display: flex;
@@ -1119,7 +1115,7 @@
     gap: 4px;
   }
   .field-label {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
   }
@@ -1149,7 +1145,7 @@
   }
   .queue-row-title {
     margin-top: 4px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
   }
   .conflict-alert-list {
@@ -1166,10 +1162,10 @@
     border-radius: 6px;
     background: rgba(248, 81, 73, 0.08);
     border: 1px solid rgba(248, 81, 73, 0.3);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .lint-errors {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--ng);
   }
   .mt-4 {

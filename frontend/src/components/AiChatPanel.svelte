@@ -357,16 +357,12 @@
     box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
   }
   @media (max-width: 1366px) {
-    .ai-dock {
+    .ai-dock:not(.overlay) {
       position: fixed;
       top: 48px;
       right: 0;
       height: calc(100dvh - 48px);
       width: min(390px, 94vw);
-      border-top: 1px solid var(--border-strong);
-      border-top-left-radius: var(--r-md);
-      z-index: 55;
-      box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
     }
   }
   .ai-dock-header {
@@ -383,7 +379,7 @@
     align-items: center;
     gap: 7px;
     font-weight: 700;
-    font-size: 13.5px;
+    font-size: var(--text-sm);
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -490,7 +486,7 @@
   }
   .ai-empty-lead {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.55;
     color: var(--muted);
   }
@@ -509,7 +505,7 @@
     color: var(--text);
     border-radius: var(--r-sm);
     padding: 8px 12px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
     cursor: pointer;
     transition: border-color 140ms var(--ease-out);
@@ -535,7 +531,7 @@
   .chat-bubble {
     padding: 9px 11px;
     border-radius: 8px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.55;
     word-break: break-word;
   }
@@ -571,7 +567,7 @@
   }
   .ai-composer textarea {
     resize: none;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.45;
     min-height: 54px;
   }

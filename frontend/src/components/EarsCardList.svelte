@@ -176,12 +176,12 @@
     flex-wrap: wrap;
   }
   .ears-heading {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
   .ears-summary {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ears-list {
     border: 1px solid var(--border);
@@ -218,7 +218,7 @@
   }
   .ac-id {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
@@ -240,7 +240,7 @@
     grid-template-columns: 68px 1fr;
     gap: 12px;
     align-items: baseline;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.6;
   }
   .ears-row dt {
@@ -264,12 +264,12 @@
     padding: 0 5px;
     border-radius: 4px;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .missing-val {
     color: #ff7b72;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ears-issues {
     margin-top: 8px;
@@ -278,7 +278,7 @@
     gap: 4px;
   }
   .issue-row {
-    font-size: 12px;
+    font-size: var(--text-xs);
     padding: 5px 8px;
     border-radius: 5px;
     display: flex;

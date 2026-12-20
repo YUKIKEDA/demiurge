@@ -79,6 +79,8 @@ describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SP
     ).toBe('specs/discovery');
     expect(toRepoRelativeSpecPath('/var/lib/demiurge/custom-dir', 'specs/')).toBe('specs/');
     expect(toRepoRelativeSpecPath('./specs/strategy', 'specs/strategy')).toBe('specs/strategy');
+    expect(toRepoRelativeSpecPath('foo/../../etc/passwd', 'specs/')).toBe('specs/');
+    expect(toRepoRelativeSpecPath('specs/../../secret', 'specs/')).toBe('specs/');
 
     expect(insightStatusJa('active')).toBe('未対応');
     expect(insightStatusJa('addressed')).toBe('対応済（STORY接続）');
@@ -182,6 +184,21 @@ describe('Ubiquitous Language glossary & Information Architecture (SPEC-011 / SP
       expect(tmpl, `${file} must sanitize specs_dir via toRepoRelativeSpecPath`).not.toMatch(
         /\{[^}]*\.(?:specs_dir|discovery_dir)\}/,
       );
+      // Also inspect <script> blocks (comments stripped) so banned raw UI tokens do not sneak into option labels or toasts
+      const noComments = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      for (const scriptBanned of [
+        'UNLINKED',
+        "Won't",
+        'Pre-release',
+        'Draft Release',
+        'Open のみ',
+        'Closed のみ',
+      ]) {
+        expect(
+          noComments,
+          `${file} script/template must not contain "${scriptBanned}"`,
+        ).not.toContain(scriptBanned);
+      }
     }
 
     const reposSrc = allSvelteSources['../components/settings/GitHubReposSection.svelte'] || '';

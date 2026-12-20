@@ -117,7 +117,7 @@
     border: 1px solid var(--border-strong);
     background: var(--bg-elev);
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 400;
     line-height: 1.5;
     white-space: normal;

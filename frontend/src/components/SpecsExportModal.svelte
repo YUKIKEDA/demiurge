@@ -37,21 +37,9 @@
   let prBody = $state('');
   let createdPR = $state<SpecsPRResult | null>(null);
 
-  function isManagedNonItemFile(f: SpecSyncFile): boolean {
-    const rel = (f.rel_path || '').replace(/^\/+/, '');
-    const base = (rel.split('/').pop() || f.key || '').toUpperCase();
-    if (base === 'PRODUCT.MD' || base === 'GLOSSARY.MD') return true;
-    if (base.startsWith('INSIGHT-') || base.startsWith('STRAT-')) return true;
-    const first = rel.split('/')[0]?.toLowerCase();
-    return first === 'discovery' || first === 'strategy';
-  }
+  let itemFiles = $derived<SpecSyncFile[]>(plan?.files ?? []);
 
-  let itemFiles = $derived.by(() => {
-    if (!plan) return [] as SpecSyncFile[];
-    return plan.files.filter((f) => !isManagedNonItemFile(f));
-  });
-
-  let diskOnlyCount = $derived(itemFiles.filter((f) => f.status === 'disk_only').length);
+  let diskOnlyCount = $derived(plan?.summary.disk_only ?? 0);
 
   let visibleFiles = $derived.by(() => {
     if (!showOnlyChanged) return itemFiles;
@@ -208,7 +196,7 @@
       <div class="sync-title-wrap" style="flex:1;justify-content:space-between;min-width:0;">
         <div style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
           <Icon name="git-branch" size={18} class="ico-muted" />
-          <h3 class="mt-0 mb-0" style="font-size:14.5px;">specs/*.md 双方向同期（GitOps 書き出し）</h3>
+          <h3 class="mt-0 mb-0" style="font-size: var(--text-base);">specs/*.md 双方向同期（GitOps 書き出し）</h3>
         </div>
         <button type="button" class="btn ghost small" onclick={loadPreview} disabled={loading}>
           <Icon name="refresh" size={13} />
@@ -407,7 +395,7 @@
     gap: 8px;
     padding: 8px 12px;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .sync-alert.error {
     background: rgba(220, 38, 38, 0.14);
@@ -430,7 +418,7 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sync-badges {
     display: flex;
@@ -501,7 +489,7 @@
   .sync-file-key {
     font-family: var(--mono);
     font-weight: 700;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sync-file-path {
     font-size: var(--text-xs);
@@ -525,13 +513,13 @@
     gap: 8px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sync-diff-code {
     flex: 1;
     overflow: auto;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
   }
   .diff-line {
@@ -576,7 +564,7 @@
     border-radius: 6px;
     padding: 10px 12px;
     background: var(--bg);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sync-pr-grid {
     display: grid;
@@ -598,7 +586,7 @@
     border-top: 1px solid var(--border);
   }
   .sync-selected-count {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sync-foot-actions {
     display: inline-flex;
@@ -607,6 +595,6 @@
   .sync-empty {
     padding: 24px 12px;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 </style>

@@ -211,7 +211,7 @@
   .impact-empty,
   .impact-none {
     padding: 10px 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .impact-kpi-row {
     display: grid;
@@ -234,7 +234,7 @@
     background: var(--surface);
   }
   .kpi-val {
-    font-size: 18px;
+    font-size: var(--text-lg);
     font-weight: 700;
     font-family: var(--sans);
     font-variant-numeric: tabular-nums;
@@ -255,7 +255,7 @@
     padding: 8px 10px;
   }
   .impact-block-head {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin-bottom: 6px;
   }
   .impact-list {
@@ -273,7 +273,7 @@
     gap: 8px;
     padding: 5px 8px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     background: var(--bg);
     border: 1px solid transparent;
     color: inherit;

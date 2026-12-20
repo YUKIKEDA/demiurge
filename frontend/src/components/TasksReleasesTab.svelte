@@ -860,7 +860,7 @@
         </button>
       </div>
       {#if strategyForm.deferred_items.length === 0}
-        <p class="muted" style="font-size:12px;margin:0;">スコープ外項目はまだ登録されていません。</p>
+        <p class="muted" style="font-size: var(--text-xs);margin:0;">スコープ外項目はまだ登録されていません。</p>
       {:else}
         {#each strategyForm.deferred_items as item, idx (idx)}
           <div class="deferred-edit-row">
@@ -919,7 +919,7 @@
     flex-wrap: wrap;
   }
   .tasks-header h2 {
-    font-size: 16px;
+    font-size: var(--text-md);
     white-space: nowrap;
   }
   .header-left,
@@ -979,7 +979,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--blue);
     padding: 3px 8px;
@@ -1015,7 +1015,7 @@
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -1034,7 +1034,7 @@
     border-radius: 10px;
     border: 1px solid rgba(245, 158, 11, 0.35);
     background: rgba(245, 158, 11, 0.08);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     margin-bottom: 10px;
     flex-shrink: 0;
   }
@@ -1061,7 +1061,7 @@
     border-radius: 8px;
     background: rgba(210, 153, 34, 0.08);
     border: 1px solid rgba(210, 153, 34, 0.28);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
     flex-shrink: 0;
     flex-wrap: wrap;
@@ -1086,11 +1086,11 @@
   }
   .unconf-body h3 {
     margin: 0 0 6px;
-    font-size: 15px;
+    font-size: var(--text-md);
   }
   .unconf-body p {
     margin: 0 0 12px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .unconf-features {
     display: flex;
@@ -1112,7 +1112,7 @@
     border-radius: 8px;
     background: var(--bg);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .strategy-modal-title {
@@ -1120,7 +1120,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 14.5px;
+    font-size: var(--text-base);
   }
   .field-row.two {
     display: grid;
@@ -1131,7 +1131,7 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }
@@ -1153,7 +1153,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
 </style>
