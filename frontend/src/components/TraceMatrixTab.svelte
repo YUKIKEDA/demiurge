@@ -34,6 +34,9 @@
   import Icon from './Icon.svelte';
 
   interface Props {
+    initialItem?: string;
+    initialComponent?: string;
+    onRouteChange?: (patch: { item?: string; component?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     githubConfigured?: boolean;
@@ -44,6 +47,9 @@
     onDrawerOpenChange?: (open: boolean) => void;
   }
   let {
+    initialItem = '',
+    initialComponent = '',
+    onRouteChange,
     onNotify,
     onOpenSpec,
     githubConfigured = false,
@@ -56,7 +62,22 @@
 
   let rows = $state<TraceMatrixRow[]>([]);
   let specAssuranceMap = $state<Record<string, SpecAssurance>>({});
-  let selectedRow = $state<TraceMatrixRow | null>(null);
+  let selectedSpecKey = $state('');
+  let selectedRow = $derived<TraceMatrixRow | null>(
+    selectedSpecKey ? (rows.find((r) => r.spec_key === selectedSpecKey) ?? null) : null,
+  );
+
+  function openRowDrawer(row: TraceMatrixRow) {
+    if (selectedSpecKey === row.spec_key) return;
+    selectedSpecKey = row.spec_key;
+    onRouteChange?.({ item: row.spec_key, component: componentFilter });
+  }
+
+  function closeRowDrawer() {
+    if (!selectedSpecKey) return;
+    selectedSpecKey = '';
+    onRouteChange?.({ item: '', component: componentFilter });
+  }
 
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
   type MatrixColKey = 'spec' | 'req' | 'feature' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
@@ -131,6 +152,17 @@
   );
 
   $effect(() => {
+    const incomingItem = initialItem || '';
+    if (selectedSpecKey !== incomingItem) {
+      selectedSpecKey = incomingItem;
+    }
+    const incomingComp = initialComponent || '';
+    if (componentFilter !== incomingComp) {
+      componentFilter = incomingComp;
+    }
+  });
+
+  $effect(() => {
     onDrawerOpenChange?.(Boolean(selectedRow));
     return () => onDrawerOpenChange?.(false);
   });
@@ -169,6 +201,9 @@
     keyword = '';
     reqKeyFilter = '';
     componentFilter = '';
+    if (initialComponent) {
+      onRouteChange?.({ item: selectedSpecKey, component: '' });
+    }
     verdictFilter = '';
     ciFilter = '';
     prFilter = '';
@@ -205,14 +240,7 @@
   let drawerCI = $derived(selectedRow ? resolveRowCIStatus(selectedRow) : 'unknown');
   let drawerAssurance = $derived(selectedRow ? specAssuranceMap[selectedRow.spec_key] || null : null);
 
-  function handleWindowKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && selectedRow) {
-      selectedRow = null;
-    }
-  }
 </script>
-
-<svelte:window onkeydown={handleWindowKeydown} />
 
 <div class="matrix-shell">
 <div class="header matrix-header">
@@ -267,6 +295,7 @@
     </div>
     <DarkSelect
       bind:value={componentFilter}
+      onchange={(v) => onRouteChange?.({ item: selectedSpecKey, component: v })}
       ariaLabel="機能領域絞り込み"
       testId="matrix-feature-filter"
       options={[
@@ -438,7 +467,7 @@
             {@const ci = resolveRowCIStatus(r)}
             {@const sem = det.semantic}
             {@const v = resolveRowVerdict(r)}
-            <tr class="clickable" onclick={() => (selectedRow = r)}>
+            <tr class="clickable" onclick={() => openRowDrawer(r)}>
               <td class="sticky-col spec-cell">
                 {#if onOpenSpec}
                   <button
@@ -541,11 +570,11 @@
         class="card matrix-card"
         role="button"
         tabindex="0"
-        onclick={() => (selectedRow = r)}
+        onclick={() => openRowDrawer(r)}
         onkeydown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            selectedRow = r;
+            openRowDrawer(r);
           }
         }}
       >
@@ -623,8 +652,8 @@
   {@const testList = drawerAssurance?.tests || []}
   {@const implTotal = implList.length > 0 ? implList.length : implFiles.length}
   {@const testTotal = testList.length > 0 ? testList.length : testFiles.length}
-  <div class="drawer-backdrop" role="presentation" onclick={() => (selectedRow = null)}></div>
-  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer" use:focusTrap={{ onEscape: () => (selectedRow = null) }}>
+  <div class="drawer-backdrop" role="presentation" onclick={closeRowDrawer}></div>
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="{selectedRow.spec_key} 整合性検証詳細" data-testid="matrix-detail-drawer" use:focusTrap={{ onEscape: closeRowDrawer }}>
     <div class="drawer-header">
       <div class="drawer-title-group">
         <span class="drawer-key-chip">{selectedRow.spec_key}</span>
@@ -642,7 +671,7 @@
             data-testid="drawer-open-spec-btn"
             onclick={() => {
               const k = selectedRow?.spec_key;
-              selectedRow = null;
+              selectedSpecKey = '';
               if (k) onOpenSpec(k);
             }}
           >
@@ -650,7 +679,7 @@
             仕様詳細を開く
           </button>
         {/if}
-        <button type="button" class="btn ghost small icon-only-btn" aria-label="閉じる" onclick={() => (selectedRow = null)}>
+        <button type="button" class="btn ghost small icon-only-btn" aria-label="閉じる" onclick={closeRowDrawer}>
           <Icon name="x" size={15} />
         </button>
       </div>
@@ -671,7 +700,7 @@
             prUrl={selectedRow.pr_url}
             checkedSha={selectedRow.latest_check?.checked_sha}
             showExecutionEnv={true}
-            onSelectReq={onOpenSpec ? (k) => { selectedRow = null; onOpenSpec(k); } : undefined}
+            onSelectReq={onOpenSpec ? (k) => { selectedSpecKey = ''; onOpenSpec(k); } : undefined}
           />
         </div>
 
@@ -1046,7 +1075,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .pr-link {
@@ -1091,7 +1120,7 @@
     border: 1px solid var(--border);
   }
   .matrix-card-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.45;
     color: var(--text);
   }
@@ -1101,7 +1130,7 @@
     gap: 6px 10px;
     padding-top: 6px;
     border-top: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .mc-item {
     display: flex;
@@ -1149,7 +1178,7 @@
     border-radius: 8px;
     background: rgba(88, 166, 255, 0.06);
     border: 1px solid rgba(88, 166, 255, 0.2);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .gh-local-notice-text {
@@ -1196,7 +1225,7 @@
   }
   .drawer-key-chip {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--accent);
     background: rgba(240, 180, 41, 0.12);
@@ -1206,7 +1235,7 @@
   }
   .drawer-heading {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-base);
     font-weight: 600;
     color: var(--text);
   }
@@ -1237,7 +1266,7 @@
     gap: 12px;
   }
   .drawer-spec-title {
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 600;
     line-height: 1.45;
     color: var(--text);
@@ -1267,7 +1296,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 700;
   }
   .drawer-kpi-sub {
@@ -1306,12 +1335,12 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
   }
   .stage-summary {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--text);
     background: var(--bg-elev);
     border: 1px solid var(--border);
@@ -1320,7 +1349,7 @@
     line-height: 1.5;
   }
   .stage-empty {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     line-height: 1.55;
   }
@@ -1402,7 +1431,7 @@
     border-radius: 7px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .check-run-name {
     display: inline-flex;
@@ -1440,7 +1469,7 @@
     color: var(--accent);
   }
   .ac-check-reason {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     line-height: 1.5;
     color: var(--text);
   }
@@ -1468,14 +1497,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--warn);
   }
   .undoc-list {
     margin: 0;
     padding-left: 18px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     color: var(--text);
   }

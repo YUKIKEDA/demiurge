@@ -1,7 +1,9 @@
 // @relation(SPEC-012)
+// @relation(SPEC-020)
 /**
  * Browser-history synchronized navigation helpers for Demiurge.
- * Encodes and decodes active tab, selected item key, and component filter into URL query parameters.
+ * Encodes and decodes active tab, sub-view, sub-mode, selected item/drawer key,
+ * and feature-area filter into URL query parameters.
  */
 
 import type { NavTabId } from './glossary';
@@ -10,6 +12,8 @@ export interface RouteState {
   tab: NavTabId;
   item: string;
   component: string;
+  view: string;
+  mode: string;
 }
 
 export interface HistoryEntryState extends RouteState {
@@ -35,12 +39,46 @@ export function normalizeTab(raw: string | null | undefined): NavTabId {
 
 export function normalizeRoute(route: Partial<RouteState>): RouteState {
   const tab = normalizeTab(route.tab);
-  const item = (route.item ?? '').trim();
-  const component = (route.component ?? '').trim();
-  if (tab !== 'specs') {
-    return { tab, item: '', component: '' };
+  const rawItem = (route.item ?? '').trim();
+  const rawComponent = (route.component ?? '').trim();
+  const rawView = (route.view ?? '').trim();
+  const rawMode = (route.mode ?? '').trim();
+
+  switch (tab) {
+    case 'discovery': {
+      const view = rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
+      const item = view === '' ? rawItem : '';
+      return { tab, item, component: '', view, mode: '' };
+    }
+    case 'assurance': {
+      const view = rawView === 'list' || rawView === 'strategy' ? rawView : '';
+      const item = view === 'strategy' ? '' : rawItem;
+      return { tab, item, component: '', view, mode: '' };
+    }
+    case 'specs': {
+      const mode = rawMode === 'flat' ? 'flat' : '';
+      const view =
+        rawItem && (rawView === 'dag' || rawView === 'impact' || rawView === 'history')
+          ? rawView
+          : '';
+      return { tab, item: rawItem, component: rawComponent, view, mode };
+    }
+    case 'matrix': {
+      return { tab, item: rawItem, component: rawComponent, view: '', mode: '' };
+    }
+    case 'tasks': {
+      const view = rawView === 'board' || rawView === 'releases' ? rawView : '';
+      return { tab, item: '', component: '', view, mode: '' };
+    }
+    case 'intake': {
+      const mode = rawMode === 'manual' ? 'manual' : '';
+      return { tab, item: '', component: '', view: '', mode };
+    }
+    case 'stats': {
+      const view = rawView === 'flow' ? 'flow' : '';
+      return { tab, item: '', component: '', view, mode: '' };
+    }
   }
-  return { tab, item, component };
 }
 
 export function parseRouteFromSearch(search: string): RouteState {
@@ -49,27 +87,73 @@ export function parseRouteFromSearch(search: string): RouteState {
     tab: normalizeTab(params.get('tab')),
     item: params.get('item') ?? '',
     component: params.get('component') ?? '',
+    view: params.get('view') ?? '',
+    mode: params.get('mode') ?? '',
   });
 }
 
-export function buildSearchFromRoute(route: RouteState): string {
+export function buildSearchFromRoute(route: Partial<RouteState>): string {
   const normalized = normalizeRoute(route);
   const params = new URLSearchParams();
   if (normalized.tab !== 'assurance') {
     params.set('tab', normalized.tab);
   }
-  if (normalized.tab === 'specs' && normalized.item) {
+  if (normalized.view) {
+    params.set('view', normalized.view);
+  }
+  if (normalized.mode) {
+    params.set('mode', normalized.mode);
+  }
+  if (normalized.item) {
     params.set('item', normalized.item);
   }
-  if (normalized.tab === 'specs' && normalized.component) {
+  if (normalized.component) {
     params.set('component', normalized.component);
   }
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
 
-export function routesEqual(a: RouteState, b: RouteState): boolean {
+export function routesEqual(a: Partial<RouteState>, b: Partial<RouteState>): boolean {
   const na = normalizeRoute(a);
   const nb = normalizeRoute(b);
-  return na.tab === nb.tab && na.item === nb.item && na.component === nb.component;
+  return (
+    na.tab === nb.tab &&
+    na.item === nb.item &&
+    na.component === nb.component &&
+    na.view === nb.view &&
+    na.mode === nb.mode
+  );
+}
+
+/** Human-readable Japanese breadcrumb suffix for active non-default sub-views or modes. */
+export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
+  const r = normalizeRoute(route);
+  switch (r.tab) {
+    case 'discovery':
+      if (r.view === 'watch_diagnosis') return '市場ウォッチ & 価値診断';
+      if (r.view === 'proposals') return '提案・承認キュー';
+      return '';
+    case 'assurance':
+      if (r.view === 'list') return 'リスト';
+      if (r.view === 'strategy') return '戦略・KPI';
+      return '';
+    case 'specs':
+      if (r.view === 'dag') return '依存グラフ';
+      if (r.view === 'impact') return '影響範囲';
+      if (r.view === 'history') return '変更履歴';
+      return '';
+    case 'tasks':
+      if (r.view === 'board') return 'プロジェクトボード';
+      if (r.view === 'releases') return 'リリース計画';
+      return '';
+    case 'intake':
+      if (r.mode === 'manual') return '手動で直接作成';
+      return '';
+    case 'stats':
+      if (r.view === 'flow') return '開発フロー・ボトルネック';
+      return '';
+    default:
+      return '';
+  }
 }

@@ -57,7 +57,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByText('SPEC-014').first()).toBeVisible();
 
     // リスト表示へ切り替えて構造化「受け入れ条件」カードを確認
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
 
     // 仕様一覧タブへ遷移して DAG・受け入れ条件カード表示確認
@@ -66,7 +66,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByText('SPEC-001').first().click();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
     await page.getByTestId('spec-subtab-dag').click();
-    await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
+    await expect(page.getByText('依存関係グラフ')).toBeVisible();
     await page.getByTestId('spec-subtab-content').click();
 
     // 関連マトリクスタブ（統一された「機能領域」フィルタ・列＋構造化された検証詳細ドロワーを確認）
@@ -122,9 +122,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(forwardBtn).toBeDisabled();
 
     // 1. 品質ダッシュボード -> リスト -> SPEC-011 詳細へジャンプ
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     const specRow = page.locator('.spec-row', { hasText: 'SPEC-011' }).first();
-    await specRow.getByRole('button', { name: '詳細' }).click();
+    await specRow.locator('.spec-toggle').click();
     await expect(page).toHaveURL(/tab=specs/);
     await expect(page).toHaveURL(/item=SPEC-011/);
     await expect(page.getByRole('heading', { name: /仕様一覧/ })).toBeVisible();
@@ -147,10 +147,17 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByRole('heading', { name: /仕様一覧/ })).toBeVisible();
 
     await backBtn.click();
+    await expect(page).toHaveURL(/view=list/);
+    await expect(page.getByTestId('assurance-list-view')).toBeVisible();
+
+    await backBtn.click();
     await expect(page.getByRole('heading', { name: /品質ダッシュボード/ })).toBeVisible();
+    await expect(page.locator('.graph-viewport')).toBeVisible();
     await expect(backBtn).toBeDisabled();
 
-    // 4. アプリ内「進む」およびブラウザ「進む」で往復できること
+    // 4. アプリ内「進む」およびブラウザ「進む」でサブビュー含め往復できること
+    await forwardBtn.click();
+    await expect(page).toHaveURL(/view=list/);
     await forwardBtn.click();
     await expect(page).toHaveURL(/item=SPEC-011/);
     await page.goForward();
@@ -702,7 +709,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(afterZoom - beforeZoom).toBeLessThanOrEqual(8);
 
     // 3. 品質ダッシュボードの「リスト」ビューに STORY 階層が表示されること
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     await expect(page.getByTestId('assurance-list-view')).toBeVisible();
     await expect(page.getByTestId('story-group-STORY-001')).toBeVisible();
 
@@ -813,7 +820,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     // 10. 6層ノードグラフに「機能軸」フィルタと各ノードの機能バッジが表示され、クリックで系譜ハイライトできること
     page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '品質ダッシュボード' }).click();
-    await page.getByRole('button', { name: '全体グラフ' }).click();
+    await page.getByRole('tab', { name: '全体グラフ' }).click();
     const featBar = page.getByTestId('graph-feature-filter');
     await expect(featBar).toBeVisible();
     await expect(page.getByTestId('node-feature-pill').first()).toBeVisible();
@@ -1218,7 +1225,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByTestId('spec-subtab-dag').click();
     const linksList = page.getByTestId('item-links-list');
     await expect(linksList).toBeVisible();
-    const targetRow = linksList.locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' });
+    const targetRow = linksList.locator('.dag-link-row', { hasText: '関連' }).filter({ hasText: 'SPEC-002' });
     await expect(targetRow).toHaveCount(1);
 
     // 3. 解除ボタンをクリックして confirm を承認すると即座に削除されスナックバーが表示されること
@@ -1236,7 +1243,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByTestId('spec-subtab-dag').click();
     await expect(page.getByTestId('item-links-list')).toBeVisible();
     await expect(
-      page.getByTestId('item-links-list').locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' }),
+      page.getByTestId('item-links-list').locator('.dag-link-row', { hasText: '関連' }).filter({ hasText: 'SPEC-002' }),
     ).toHaveCount(0);
 
     expect(errors).toEqual([]);
@@ -1375,14 +1382,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.locator('.inspector')).toBeVisible();
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.waitForTimeout(80);
-    expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
+    await expect.poll(async () => (await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
     await tid('ai-chat-toggle-btn').click();
     expect((await h('.graph-shell')) / 720).toBeGreaterThanOrEqual(0.56);
     await tid('ai-chat-toggle-btn').click();
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('button', { name: 'リスト' }).click();
+    await page.getByRole('tab', { name: 'リスト' }).click();
     expect((await h('[data-testid="assurance-list-view"]')) / 900).toBeGreaterThanOrEqual(0.72);
     const n = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.story-row,.req-row,.spec-row')).filter((r) => {
@@ -1412,7 +1418,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole('button', { name: '戦略・KPI' }).click();
+    await page.getByRole('tab', { name: '戦略・KPI' }).click();
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
@@ -1586,6 +1592,204 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(exportModal.locator('[data-testid^="sync-file-INSIGHT-"]')).toHaveCount(0);
     await expect(exportModal.locator('[data-testid^="sync-file-STRAT-"]')).toHaveCount(0);
     await page.getByTestId('close-specs-export-modal').click();
+
+    expect(errs).toEqual([]);
+  });
+
+  test('21. Issue #71: 内部用語・英語enum漏洩の一掃、サーバ絶対パス非表示化、サブビュー・ドロワーURL履歴連動', async ({ page }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. サイドバー・AIパネルにサーバ絶対パスや生プロバイダID (mock-copilot-sdk) が露出しないこと
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('API: ok')).toBeVisible();
+    const sidebarText = (await page.locator('aside.sidebar').textContent()) || '';
+    expect(sidebarText).toContain('仕様定義 読込済');
+    expect(sidebarText).toContain('オフライン検証 AI');
+    expect(sidebarText).not.toContain('mock-copilot-sdk');
+    expect(sidebarText).not.toMatch(/[A-Za-z]:\\|\/tmp\/|\/var\/|\/home\//);
+
+    // 2. 品質ダッシュボードでグラフノード選択・戦略サブビュー切替が URL / 戻る・進むと完全同期し、内部フラグ (-self-check / @relation / EARS) が本文に漏れないこと
+    await page.locator('.g-node.layer-spec').first().click();
+    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
+    await expect(page.locator('.inspector')).toBeVisible();
+
+    await page.getByRole('tab', { name: '戦略・KPI' }).click();
+    await expect(page).toHaveURL(/view=strategy/);
+    const strategyUiParts = await page
+      .locator('[data-testid="strategy-view"] > :not(.charter-card)')
+      .allTextContents();
+    const strategyText = strategyUiParts.join(' ');
+    expect(strategyText).toContain('記述ルール準拠');
+    expect(strategyText).not.toContain('-self-check');
+    expect(strategyText).not.toContain('go test -json');
+    expect(strategyText).not.toContain('@relation');
+    expect(strategyText).not.toContain('EARS');
+
+    await page.goBack();
+    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
+    await expect(page.locator('.inspector')).toBeVisible();
+
+    // 3. 仕様一覧の詳細サブタブ (依存グラフ・影響範囲・変更履歴) と階層/フラット切替が URL・履歴と連動し、SpecsExportModal に絶対パスが出ないこと
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('spec-subtab-dag').click();
+    await expect(page).toHaveURL(/view=dag/);
+    await expect(page.getByText('依存関係グラフ（クリックで遷移）')).toBeVisible();
+
+    await page.getByTestId('spec-subtab-impact').click();
+    await expect(page).toHaveURL(/view=impact/);
+    await expect(page.getByTestId('impact-analysis-panel')).toBeVisible();
+
+    await page.getByRole('button', { name: 'フラット' }).click();
+    await expect(page).toHaveURL(/mode=flat/);
+
+    await page.goBack();
+    await expect(page).not.toHaveURL(/mode=flat/);
+    await expect(page).toHaveURL(/view=impact/);
+    await page.goBack();
+    await expect(page).toHaveURL(/view=dag/);
+
+    await page.getByTestId('specs-export-btn').click();
+    const exportModal = page.getByTestId('specs-export-modal');
+    await expect(exportModal).toBeVisible();
+    const exportDirCode = (await exportModal.locator('.sync-dir-label code').textContent()) || '';
+    expect(exportDirCode).toBe('specs');
+    expect(exportDirCode).not.toMatch(/[A-Za-z]:\\|^\//);
+    await page.getByTestId('close-specs-export-modal').click();
+
+    // 4. 関連マトリクスの詳細ドロワー開閉が URL (?tab=matrix&item=SPEC-020) およびブラウザ戻る/進むと連動すること
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    const spec20Row = page.locator('.desktop-table-card tbody tr', { hasText: 'SPEC-020' }).first();
+    await spec20Row.locator('td').nth(2).click();
+    await expect(page).toHaveURL(/tab=matrix/);
+    await expect(page).toHaveURL(/item=SPEC-020/);
+    await expect(page.getByTestId('matrix-detail-drawer')).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\?tab=matrix$/);
+    await expect(page.getByTestId('matrix-detail-drawer')).toHaveCount(0);
+
+    await page.goForward();
+    await expect(page).toHaveURL(/item=SPEC-020/);
+    await expect(page.getByTestId('matrix-detail-drawer')).toBeVisible();
+
+    // 5. 市場・顧客分析、要件・仕様作成、カバレッジ分析のサブビュー直リンクと履歴連動が機能すること
+    await page.goto('/?tab=discovery&view=watch_diagnosis', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('discovery-panel')).toBeVisible();
+    await page.getByTestId('discovery-subtab-proposals').click();
+    await expect(page).toHaveURL(/view=proposals/);
+    await expect(page.getByTestId('upstream-queue-panel')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/view=watch_diagnosis/);
+    await expect(page.getByTestId('discovery-panel')).toBeVisible();
+
+    await page.goto('/?tab=intake&mode=manual', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('manual-create-form')).toBeVisible();
+
+    await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    expect(errs).toEqual([]);
+  });
+
+  test('22. Review fixes: Modal内DarkSelectのEscape分離とfixedポータル描画・同一仕様サブタブ戻るの未保存編集保護・未認証APIパス秘匿', async ({
+    page,
+    request,
+  }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // 1. 未認証の /api/health および /api/github/repos JSON にサーバパスが露出しないこと
+    const anonHealth = await (await request.get('/api/health')).json();
+    expect(anonHealth.specs_dir).toBe('');
+    expect(anonHealth.repo_root).toBe('');
+    const anonRepos = await (await request.get('/api/github/repos')).json();
+    for (const r of anonRepos) {
+      expect(r.local_path).toBe('');
+    }
+
+    // 2. 仕様編集中に同一アイテム内でサブタブ切替 -> アプリ内「戻る」を押しても誤確認が出ず、直後の別タブ移動では未保存破棄ガードが確実に作動すること
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '編集', exact: true }).click();
+    const titleInput = page.getByLabel('タイトル');
+    const origTitle = await titleInput.inputValue();
+    await titleInput.fill(`${origTitle} (未保存保護検証)`);
+
+    let unexpectedDialogOnSameItemBack = 0;
+    const sameItemHandler = async (d: import('@playwright/test').Dialog) => {
+      unexpectedDialogOnSameItemBack += 1;
+      await d.accept();
+    };
+    page.on('dialog', sameItemHandler);
+    await page.getByTestId('spec-subtab-impact').click();
+    await expect(page).toHaveURL(/view=impact/);
+    await page.getByRole('button', { name: '戻る', exact: true }).click();
+    await expect(page).not.toHaveURL(/view=impact/);
+    expect(unexpectedDialogOnSameItemBack).toBe(0);
+    await expect(titleInput).toHaveValue(`${origTitle} (未保存保護検証)`);
+    page.off('dialog', sameItemHandler);
+
+    let crossTabGuardCount = 0;
+    page.once('dialog', async (d) => {
+      crossTabGuardCount += 1;
+      await d.dismiss();
+    });
+    await page.locator('aside.sidebar').getByRole('button', { name: '品質ダッシュボード' }).click();
+    expect(crossTabGuardCount).toBe(1);
+    await expect(page).toHaveURL(/tab=specs/);
+    // テスト後の状態クリーンアップとして破棄して次へ進む
+    page.once('dialog', async (d) => d.accept());
+    await page.goto('/?tab=tasks', { waitUntil: 'domcontentloaded' });
+
+    // 3. 管理者ログイン＋GitHubモック有効化後、モーダル内 DarkSelect を開いて Escape 1回でリストのみ閉じモーダルは維持され、fixed ポータルでクリップされないこと
+    await page.evaluate(async (tok) => {
+      await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok }),
+      });
+      await fetch('/api/github/mock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true, reset: false }),
+      });
+    }, process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /新規 Issue/ }).first().click();
+    const modal = page.locator('.ui-modal-box');
+    await expect(modal).toBeVisible();
+    const combos = modal.locator('[role="combobox"]');
+    const comboCount = await combos.count();
+    expect(comboCount).toBeGreaterThan(0);
+    const lastCombo = combos.nth(comboCount - 1);
+    await lastCombo.click();
+
+    const listbox = modal.locator('.ds-menu[role="listbox"]');
+    await expect(listbox).toBeVisible();
+    const pos = await listbox.evaluate((el) => getComputedStyle(el).position);
+    expect(pos).toBe('fixed');
+
+    // Escape 1回目: ドロップダウンのみ閉じ、モーダルは開いたまま
+    await page.keyboard.press('Escape');
+    await expect(listbox).toHaveCount(0);
+    await expect(modal).toBeVisible();
+
+    // Escape 2回目: モーダルが閉じる
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+
+    // 後続テストに影響しないようモックモードと管理者セッションを解除
+    await page.evaluate(async () => {
+      await fetch('/api/github/mock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false, reset: false }),
+      });
+      await fetch('/api/admin/logout', { method: 'POST' });
+    });
 
     expect(errs).toEqual([]);
   });

@@ -7,6 +7,8 @@
     ReleaseStrategy,
     StrategyCoverageDiagnostics,
   } from '../../lib/api';
+  import { GLOSSARY, deferredCategoryJa, releaseStateJa } from '../../lib/glossary';
+  import HelpTooltip from '../HelpTooltip.svelte';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
@@ -114,7 +116,7 @@
                   {#each relStrat.deferred_items as d, idx (idx)}
                     <li>
                       <StatusBadge tone={d.category === 'wont' ? 'neutral' : 'warn'}>
-                        {d.category === 'wont' ? "Won't" : 'Deferred'}
+                        {deferredCategoryJa(d.category)}
                       </StatusBadge>
                       <strong>{d.title}</strong>
                       <span class="muted">— {d.reason}</span>
@@ -169,12 +171,12 @@
                 class="btn primary small"
                 disabled={!canManage}
                 title={canManage
-                  ? 'リリースノートを生成して Draft Release を作成します'
-                  : 'Draft Release の作成には管理者ログインが必要です'}
+                  ? 'リリースノートを生成してリリース下書きを作成します'
+                  : 'リリース下書きの作成には管理者ログインが必要です'}
                 onclick={() => onOpenReleaseModal(r.milestone_number, r.title)}
               >
                 <Icon name="sparkles" size={12} />
-                リリースノート生成・Draft作成
+                リリースノート生成・下書き作成
               </button>
               {#if onOpenStrategyModal}
                 <button
@@ -194,7 +196,7 @@
                 <button
                   type="button"
                   class="btn secondary small"
-                  title="このマイルストーンに関連する仕様・EARS・実装コード・テスト結果の品質証明書（HTML）を出力します"
+                  title="このマイルストーンに関連する仕様・受け入れ条件・実装証跡・テスト結果の品質証明書（HTML）を出力します"
                   onclick={() => onDownloadEvidencePack('html', r.milestone_number, r.title)}
                 >
                   <Icon name="shield-check" size={12} />
@@ -244,9 +246,10 @@
       <div class="section-head">
         <h3>
           <Icon name="shield-check" size={16} class="ico-muted" />
-          リリース品質証明書（Evidence Pack）凍結出力
+          {GLOSSARY.evidencePack.label}（凍結出力）
+          <HelpTooltip text={GLOSSARY.evidencePack.help} label="リリース品質証明書の説明" align="left" />
         </h3>
-        <span class="muted section-sub">プロダクト方針・STORY/REQ/SPEC/ADR 全文・EARS 検証・@relation 証跡・テスト結果を単一ファイルへ凍結出力</span>
+        <span class="muted section-sub">プロダクト方針・仕様全文・記述ルール検証・実装証跡・自動テスト結果を単一ファイルへ凍結出力</span>
       </div>
       <div class="card evidence-pack-bar" data-testid="evidence-pack-bar">
         <div class="evidence-pack-copy">
@@ -287,7 +290,7 @@
             <div class="rel-info">
               <code class="rel-tag">{rel.tag_name}</code>
               <StatusBadge tone={rel.draft ? 'warn' : rel.prerelease ? 'info' : 'ok'}>
-                {rel.draft ? 'Draft' : rel.prerelease ? 'Pre-release' : 'Published'}
+                {releaseStateJa(rel.draft, rel.prerelease)}
               </StatusBadge>
               <span class="rel-name">{rel.name || rel.tag_name}</span>
             </div>
@@ -332,10 +335,10 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 14px;
+    font-size: var(--text-base);
   }
   .section-sub {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ms-grid {
     display: grid;
@@ -363,7 +366,7 @@
     flex-wrap: wrap;
   }
   .ms-title {
-    font-size: 14.5px;
+    font-size: var(--text-base);
     font-weight: 700;
     color: var(--text);
     text-decoration: none;
@@ -380,7 +383,7 @@
   }
   .ms-desc {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--muted);
     line-height: 1.5;
   }
@@ -480,11 +483,11 @@
   .rel-tag {
     font-family: var(--mono);
     font-weight: 700;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--accent);
   }
   .rel-name {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .evidence-pack-bar {
@@ -497,7 +500,7 @@
   }
   .evidence-pack-copy p {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .evidence-pack-actions {
     display: flex;
@@ -513,7 +516,7 @@
     border-radius: 8px;
     border: 1px solid rgba(245, 158, 11, 0.35);
     background: rgba(245, 158, 11, 0.08);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .ms-strategy-box {
     display: flex;
@@ -523,7 +526,7 @@
     border-radius: 8px;
     border: 1px solid var(--border);
     background: rgba(255, 255, 255, 0.02);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ms-strategy-head {
     display: flex;
@@ -534,7 +537,7 @@
   .ms-rationale {
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.4;
   }
   .deferred-mini-list {

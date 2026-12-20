@@ -11,9 +11,9 @@
     type TriageResponse,
   } from '../lib/api';
   import { confirmDiscardIfDirty, handleBeforeUnloadGuard } from '../lib/editGuard';
-  import { FEATURE_CATALOG } from '../lib/features';
+  import { FEATURE_CATALOG, ITEM_TYPE_JA, STATUS_JA, featureLabel } from '../lib/features';
   import { onMount } from 'svelte';
-  import { GLOSSARY } from '../lib/glossary';
+  import { GLOSSARY, linkTypeJa } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import DarkSelect from './DarkSelect.svelte';
   import EarsCardList from './EarsCardList.svelte';
@@ -21,6 +21,8 @@
   import Icon from './Icon.svelte';
 
   interface Props {
+    initialMode?: string;
+    onRouteChange?: (patch: { mode?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onApproved: (primaryKey?: string) => void;
     onOpenDiscovery?: () => void;
@@ -29,6 +31,8 @@
     onConsumedPrefill?: () => void;
   }
   let {
+    initialMode = '',
+    onRouteChange,
     onNotify,
     onApproved,
     onOpenDiscovery,
@@ -40,6 +44,13 @@
   type CreationMode = 'ai' | 'manual';
   type WizardStep = 1 | 2 | 3;
   let creationMode = $state<CreationMode>('ai');
+
+  $effect(() => {
+    const next: CreationMode = initialMode === 'manual' ? 'manual' : 'ai';
+    if (creationMode !== next) {
+      creationMode = next;
+    }
+  });
 
   // --- Mode 1: AI-Assisted 3-Step Grill Wizard ---
   let rawInput = $state('');
@@ -61,18 +72,12 @@
 
   let maxReachedStep = $derived<WizardStep>(draft ? 3 : sessionId ? 2 : 1);
 
-  const ITEM_TYPE_LABEL: Record<string, string> = {
-    story: 'ユーザーストーリー (story)',
-    req: '業務要件 (req)',
-    spec: '外部仕様・受け入れ条件 (spec)',
-    adr: '設計判断記録 (adr)',
-    task: 'タスク (task)',
-  };
+  const ITEM_TYPE_LABEL: Record<string, string> = ITEM_TYPE_JA;
 
   const BODY_FIELD_LABEL: Record<string, string> = {
     story: '本文（対象ユーザー・達成したいこと・提供価値）',
     req: '本文（業務要件・背景・制約）',
-    spec: '本文・受け入れ条件（EARS 記法 Markdown）',
+    spec: '本文・受け入れ条件（事前条件・対象・事後条件の構造化 Markdown）',
     adr: '本文（決定事項・背景・採用理由）',
     task: '本文（作業内容・完了条件）',
   };
@@ -101,7 +106,7 @@
   }
 
   // --- Mode 2: Manual Direct Entry Form ---
-  const EARS_TEMPLATE = `## 受け入れ条件 (EARS)\n\n### AC-1 (Event-driven)\n- **When** [トリガー条件が発生したとき]\n- **The** [機能領域]\n- **Shall** [検証可能な応答・結果]\n`;
+  const AC_TEMPLATE = `## 受け入れ条件\n\n### AC-1 (Event-driven)\n- **事前条件:** （トリガーとなるイベントや条件を記述）\n- **対象:** （振る舞いの主体となる機能・コンポーネントを記述）\n- **事後条件:** （検証可能な具体的な結果・振る舞いを記述）\n`;
   let newType = $state<'story' | 'req' | 'spec' | 'adr' | 'task'>('spec');
   let newComponent = $state('');
   let newStatus = $state('approved');
@@ -156,6 +161,8 @@
       newLintPreview = null;
     }
     creationMode = next;
+    onDirtyChange?.(false);
+    onRouteChange?.({ mode: next === 'manual' ? 'manual' : '' });
   }
 
 
@@ -185,7 +192,7 @@
   }
 
   function insertTemplateForManual() {
-    newBody = newBody.trim() ? `${newBody.trimEnd()}\n\n${EARS_TEMPLATE}` : EARS_TEMPLATE;
+    newBody = newBody.trim() ? `${newBody.trimEnd()}\n\n${AC_TEMPLATE}` : AC_TEMPLATE;
     scheduleManualLint();
   }
 
@@ -537,7 +544,7 @@
                         <code class="similar-key">{it.key}</code>
                         <span class="badge neutral">{itemTypeLabel(it.item_type)}</span>
                         {#if it.component}
-                          <span class="badge subtle">{it.component}</span>
+                          <span class="badge subtle">{featureLabel(it.component)}</span>
                         {/if}
                         {#if cReason}
                           <span class="badge ng">矛盾注意</span>
@@ -762,7 +769,7 @@
               <h4 class="mt-0 mb-0">提案トレースリンク（承認時に自動接続）</h4>
               <ul class="draft-links-list">
                 {#each draft.links as l, idx (idx)}
-                  <li><code>{l.from_temp_id}</code> —[{l.link_type}]→ <code>{l.to_ref}</code></li>
+                  <li><code>{l.from_temp_id}</code> —[{linkTypeJa(l.link_type)}]→ <code>{l.to_ref}</code></li>
                 {/each}
               </ul>
             </div>
@@ -802,13 +809,7 @@
               bind:value={newType}
               ariaLabel="アイテム種別"
               onchange={scheduleManualLint}
-              options={[
-                { value: 'story', label: 'story（ユーザーストーリー）' },
-                { value: 'req', label: 'req（業務要件）' },
-                { value: 'spec', label: 'spec（外部仕様）' },
-                { value: 'adr', label: 'adr（設計判断）' },
-                { value: 'task', label: 'task（タスク）' },
-              ]}
+              options={Object.entries(ITEM_TYPE_JA).map(([value, label]) => ({ value, label }))}
             />
           </div>
           <div class="field-group">
@@ -830,8 +831,8 @@
               bind:value={newStatus}
               ariaLabel="ステータス"
               options={[
-                { value: 'draft', label: 'draft（下書き）' },
-                { value: 'approved', label: 'approved（承認済）' },
+                { value: 'draft', label: STATUS_JA.draft },
+                { value: 'approved', label: STATUS_JA.approved },
               ]}
             />
           </div>
@@ -854,7 +855,7 @@
               bind:value={newBody}
               oninput={scheduleManualLint}
               style="min-height:180px;"
-              placeholder="Markdown本文を入力（spec は右上の「受け入れ条件テンプレート挿入」から記述できます）"
+              placeholder="Markdown本文を入力（外部仕様は右上の「受け入れ条件テンプレート挿入」から記述できます）"
             ></textarea>
             {#if newType === 'spec' && newLintPreview}
               <div class="lint-pane">
@@ -907,7 +908,7 @@
     border-radius: 5px;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     cursor: pointer;
     transition: background 0.12s, color 0.12s;
@@ -938,7 +939,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     flex-wrap: wrap;
   }
   .step {
@@ -950,7 +951,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     cursor: pointer;
     transition:
       background-color 140ms var(--ease-out),
@@ -1018,7 +1019,7 @@
     flex: 1;
   }
   .step-context-snippet {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -1051,7 +1052,7 @@
     gap: 6px;
   }
   .similar-hint {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin: 6px 0 10px;
   }
   .conflict-alert-list {
@@ -1069,7 +1070,7 @@
     border-radius: 6px;
     background: rgba(248, 81, 73, 0.08);
     border: 1px solid rgba(248, 81, 73, 0.3);
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .similar-list {
     display: flex;
@@ -1100,7 +1101,7 @@
     color: var(--text);
     text-align: left;
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .similar-item-head:hover {
     background: rgba(255, 255, 255, 0.03);
@@ -1136,7 +1137,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--amber);
     margin-bottom: 8px;
   }
@@ -1147,7 +1148,7 @@
     background: var(--bg);
     border: 1px solid var(--border);
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
@@ -1172,7 +1173,7 @@
   }
   .field-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     margin-bottom: 4px;
@@ -1194,7 +1195,7 @@
     border-radius: 5px;
     background: var(--bg);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .opt-label input {
     width: auto;
@@ -1215,7 +1216,7 @@
     border-bottom: 1px solid var(--border);
   }
   .draft-type-heading {
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .draft-meta-grid {
@@ -1233,7 +1234,7 @@
   .draft-links-list {
     margin: 6px 0 0;
     padding-left: 18px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .manual-head {
     display: flex;

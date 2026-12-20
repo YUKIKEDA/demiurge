@@ -98,7 +98,7 @@
     gap: 5px;
   }
   .form-row label {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }

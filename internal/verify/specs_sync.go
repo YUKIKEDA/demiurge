@@ -167,18 +167,19 @@ func validateSpecSegment(seg string) error {
 }
 
 func isNonItemManagedSpecFile(relSlash, baseName string) bool {
-	if strings.EqualFold(baseName, "product.md") || strings.EqualFold(baseName, "glossary.md") {
-		return true
-	}
-	upperBase := strings.ToUpper(baseName)
-	if strings.HasPrefix(upperBase, "INSIGHT-") || strings.HasPrefix(upperBase, "STRAT-") { //nolint:misspell
+	isRoot := !strings.Contains(relSlash, "/")
+	if isRoot && (strings.EqualFold(baseName, "product.md") || strings.EqualFold(baseName, "glossary.md")) {
 		return true
 	}
 	firstSeg := relSlash
 	if slash := strings.IndexByte(relSlash, '/'); slash >= 0 {
 		firstSeg = relSlash[:slash]
 	}
-	return strings.EqualFold(firstSeg, "discovery") || strings.EqualFold(firstSeg, "strategy")
+	if strings.EqualFold(firstSeg, "discovery") || strings.EqualFold(firstSeg, "strategy") {
+		return true
+	}
+	upperBase := strings.ToUpper(baseName)
+	return isRoot && (strings.HasPrefix(upperBase, "INSIGHT-") || strings.HasPrefix(upperBase, "STRAT-")) //nolint:misspell
 }
 
 // @relation(SPEC-008)

@@ -3,6 +3,7 @@
   // @relation(SPEC-017)
   import type { GitHubProjectV2, GitHubWorkspaceIssue, GitHubWorkspaceOverview } from '../../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../../lib/features';
+  import { issueStateJa } from '../../lib/glossary';
   import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
@@ -90,8 +91,7 @@
   }
 
   function issueStateText(iss: GitHubWorkspaceIssue): string {
-    if (iss.state === 'open') return 'Open';
-    return iss.state_reason === 'not_planned' ? '対応しない' : '完了';
+    return issueStateJa(iss.state, iss.state_reason);
   }
 </script>
 
@@ -141,8 +141,8 @@
       bind:value={stateFilter}
       ariaLabel="状態絞り込み"
       options={[
-        { value: 'open', label: 'Open のみ' },
-        { value: 'closed', label: 'Closed のみ' },
+        { value: 'open', label: '未完了のみ' },
+        { value: 'closed', label: 'クローズ済のみ' },
         { value: 'all', label: 'すべて' },
       ]}
     />
@@ -325,7 +325,7 @@
     border-radius: 8px;
     background: rgba(210, 153, 34, 0.08);
     border: 1px solid rgba(210, 153, 34, 0.28);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
     flex-shrink: 0;
   }
@@ -400,7 +400,7 @@
   }
   .issue-num {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-decoration: none;
   }
@@ -408,7 +408,7 @@
     color: var(--info);
   }
   .issue-title {
-    font-size: 13.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
   }

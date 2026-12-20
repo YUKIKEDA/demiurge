@@ -176,7 +176,7 @@ func ComputeNextBestActions(rep AssuranceReport) ([]NextBestAction, bool) {
 			if liveActive {
 				impact = unitGain * 2
 			}
-			reason := fmt.Sprintf("@relation(%s) 付きテストを 1 件追加するとスコアが +%.1fpt 改善します", sp.Spec.Key, round1(impact))
+			reason := fmt.Sprintf("%s に紐づく自動テストを 1 件追加するとスコアが +%.1fpt 改善します", sp.Spec.Key, round1(impact))
 			if unlocksReq {
 				reason = fmt.Sprintf("テスト証跡を 1 件追加すると %s が 100%% 保証に到達します（+%.1fpt）", strings.Join(unlockKeys, ", "), round1(impact))
 			}
@@ -205,11 +205,11 @@ func ComputeNextBestActions(rep AssuranceReport) ([]NextBestAction, bool) {
 			var reason string
 			switch {
 			case completesAllEARS:
-				reason = fmt.Sprintf("EARS 指摘（%d箇所）を修正すると全仕様 EARS 準拠を達成できます（+%.1fpt）", maxInt(issueCount, 1), round1(impact))
+				reason = fmt.Sprintf("記述ルールの指摘（%d箇所）を修正すると全仕様で記述ルール準拠を達成できます（+%.1fpt）", maxInt(issueCount, 1), round1(impact))
 			case unlocksReq:
-				reason = fmt.Sprintf("EARS 指摘（%d箇所）を修正すると %s が 100%% 保証に到達します（+%.1fpt）", maxInt(issueCount, 1), strings.Join(unlockKeys, ", "), round1(impact))
+				reason = fmt.Sprintf("記述ルールの指摘（%d箇所）を修正すると %s が 100%% 保証に到達します（+%.1fpt）", maxInt(issueCount, 1), strings.Join(unlockKeys, ", "), round1(impact))
 			default:
-				reason = fmt.Sprintf("EARS 構文・曖昧表現（%d箇所）を修正するとスコアが +%.1fpt 改善します", maxInt(issueCount, 1), round1(impact))
+				reason = fmt.Sprintf("受け入れ条件の記述ルール・曖昧表現（%d箇所）を修正するとスコアが +%.1fpt 改善します", maxInt(issueCount, 1), round1(impact))
 			}
 			candidates = append(candidates, NextBestAction{
 				SpecKey:        sp.Spec.Key,
@@ -217,7 +217,7 @@ func ComputeNextBestActions(rep AssuranceReport) ([]NextBestAction, bool) {
 				Category:       "ears_violation",
 				ImpactPoints:   round1(impact),
 				PriorityScore:  impact*1.10 + unlockBonus + earsBonus,
-				Title:          fmt.Sprintf("%s の EARS 違反（%d箇所）を修正", sp.Spec.Key, maxInt(issueCount, 1)),
+				Title:          fmt.Sprintf("%s の記述ルール違反（%d箇所）を修正", sp.Spec.Key, maxInt(issueCount, 1)),
 				Reason:         reason,
 				ParentReqKeys:  parentKeys,
 				UnlocksFullReq: unlocksReq,
@@ -227,7 +227,7 @@ func ComputeNextBestActions(rep AssuranceReport) ([]NextBestAction, bool) {
 		// 4. Missing implementation evidence
 		if hasMissingImpl {
 			impact := unitGain
-			reason := fmt.Sprintf("@relation(%s) 付き実装コードを紐づけるとスコアが +%.1fpt 改善します", sp.Spec.Key, round1(impact))
+			reason := fmt.Sprintf("%s に実装証跡を紐づけるとスコアが +%.1fpt 改善します", sp.Spec.Key, round1(impact))
 			if unlocksReq {
 				reason = fmt.Sprintf("実装証跡を紐づけると %s が 100%% 保証に到達します（+%.1fpt）", strings.Join(unlockKeys, ", "), round1(impact))
 			}
@@ -237,7 +237,7 @@ func ComputeNextBestActions(rep AssuranceReport) ([]NextBestAction, bool) {
 				Category:       "missing_impl",
 				ImpactPoints:   round1(impact),
 				PriorityScore:  impact*1.05 + unlockBonus,
-				Title:          fmt.Sprintf("%s に実装証跡（@relation）を追加", sp.Spec.Key),
+				Title:          fmt.Sprintf("%s に実装証跡を追加", sp.Spec.Key),
 				Reason:         reason,
 				ParentReqKeys:  parentKeys,
 				UnlocksFullReq: unlocksReq,

@@ -12,7 +12,7 @@
   import { resolveToastTone, type ToastTone } from './lib/toast';
   import { featureLabel } from './lib/features';
   import { focusTrap } from './lib/focusTrap';
-  import { GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
+  import { aiProviderJa, GLOSSARY, TAB_LABEL_BY_ID, type NavTabId } from './lib/glossary';
   import {
     SIDEBAR_COLLAPSED_WIDTH,
     SIDEBAR_DEFAULT_WIDTH,
@@ -25,6 +25,7 @@
     normalizeRoute,
     parseRouteFromSearch,
     routesEqual,
+    subViewBreadcrumbLabel,
     type HistoryEntryState,
     type RouteState,
   } from './lib/navigation';
@@ -78,6 +79,8 @@
   let health = $state<HealthInfo | null>(null);
   let selectedComponent = $state(initialRoute.component);
   let selectedItemKey = $state(initialRoute.item);
+  let activeView = $state(initialRoute.view);
+  let activeMode = $state(initialRoute.mode);
   let historyIndex = $state(0);
   let historyMaxIndex = $state(0);
   let toast = $state('');
@@ -97,6 +100,34 @@
   let mobileSidebarOpen = $state(false);
   let rightDetailOpen = $state(false);
   let isMobileShell = $derived(viewportWidth <= 900);
+
+  $effect(() => {
+    if (!isMobileShell && mobileSidebarOpen) {
+      mobileSidebarOpen = false;
+    }
+  });
+
+  function mobileDrawerTrap(node: HTMLElement, active: boolean) {
+    let instance: ReturnType<typeof focusTrap> | null = null;
+    const sync = (enabled: boolean) => {
+      if (enabled && !instance) {
+        instance = focusTrap(node, { onEscape: () => (mobileSidebarOpen = false) });
+      } else if (!enabled && instance) {
+        instance.destroy();
+        instance = null;
+      }
+    };
+    sync(active);
+    return {
+      update(nextActive: boolean) {
+        sync(nextActive);
+      },
+      destroy() {
+        instance?.destroy();
+        instance = null;
+      },
+    };
+  }
 
   function openIssueCreatorForSpec(key: string) {
     if (!adminStatus?.can_manage) {
@@ -133,6 +164,8 @@
     activeTab = normalized.tab;
     selectedItemKey = normalized.item;
     selectedComponent = normalized.component;
+    activeView = normalized.view;
+    activeMode = normalized.mode;
   }
 
   function currentRoute(): RouteState {
@@ -140,22 +173,37 @@
       tab: activeTab,
       item: selectedItemKey,
       component: selectedComponent,
+      view: activeView,
+      mode: activeMode,
     });
   }
 
+  function requiresDirtyConfirmation(cur: RouteState, target: RouteState): boolean {
+    const leavesSpecsItem =
+      hasUnsavedSpecEdit && (target.tab !== 'specs' || target.item !== cur.item);
+    const leavesIntake =
+      hasUnsavedIntakeEdit && (target.tab !== 'intake' || target.mode !== cur.mode);
+    return leavesSpecsItem || leavesIntake;
+  }
+
   function navigate(next: Partial<RouteState>, replace = false, skipDirtyCheck = false): boolean {
+    const cur = currentRoute();
+    const sameTab = (next.tab ?? activeTab) === activeTab;
     const target = normalizeRoute({
       tab: next.tab ?? activeTab,
       item: next.item ?? '',
       component: next.component ?? '',
+      view: next.view ?? (sameTab ? activeView : ''),
+      mode: next.mode ?? (sameTab ? activeMode : ''),
     });
-    if (!replace && routesEqual(currentRoute(), target)) {
+    if (!replace && routesEqual(cur, target)) {
       return true;
     }
-    if (!skipDirtyCheck && hasUnsavedAnyEdit && !confirmDiscardIfDirty(true)) {
+    const mustConfirm = !skipDirtyCheck && requiresDirtyConfirmation(cur, target);
+    if (mustConfirm && !confirmDiscardIfDirty(true)) {
       return false;
     }
-    if (!skipDirtyCheck && hasUnsavedAnyEdit) {
+    if (mustConfirm) {
       hasUnsavedSpecEdit = false;
       hasUnsavedIntakeEdit = false;
     }
@@ -176,15 +224,11 @@
 
   function goBack() {
     if (historyIndex <= 0) return;
-    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
-    hasUnsavedSpecEdit = false;
     window.history.back();
   }
 
   function goForward() {
     if (historyIndex >= historyMaxIndex) return;
-    if (hasUnsavedSpecEdit && !confirmDiscardIfDirty(true)) return;
-    hasUnsavedSpecEdit = false;
     window.history.forward();
   }
 
@@ -221,7 +265,7 @@
       }
       const state = e.state as Partial<HistoryEntryState> | null;
       const restored = state?.tab ? normalizeRoute(state) : parseRouteFromSearch(window.location.search);
-      if (hasUnsavedAnyEdit && !routesEqual(currentRoute(), restored)) {
+      if (requiresDirtyConfirmation(currentRoute(), restored)) {
         if (!confirmDiscardIfDirty(true)) {
           const targetIdx = typeof state?.historyIndex === 'number' ? state.historyIndex : 0;
           const delta = historyIndex - targetIdx;
@@ -383,16 +427,47 @@
   }
 
   function openSpecFromAssurance(key: string) {
-    navigate({ tab: 'specs', item: key, component: '' });
+    navigate({ tab: 'specs', item: key, component: '', view: '', mode: '' });
   }
 
   function handleSelectSpecItem(key: string) {
-    navigate({ tab: 'specs', item: key, component: selectedComponent }, false, true);
+    navigate(
+      { tab: 'specs', item: key, component: selectedComponent, view: activeView, mode: activeMode },
+      false,
+      true,
+    );
+  }
+
+  function handleSpecSubRouteChange(patch: { view?: string; mode?: string }, replace = false) {
+    navigate(
+      {
+        tab: 'specs',
+        item: selectedItemKey,
+        component: selectedComponent,
+        view: patch.view ?? activeView,
+        mode: patch.mode ?? activeMode,
+      },
+      replace,
+      true,
+    );
   }
 
   function handleSelectComponent(comp: string) {
-    navigate({ tab: 'specs', item: '', component: comp });
+    navigate({ tab: 'specs', item: '', component: comp, view: '', mode: '' });
   }
+
+  let activeBreadcrumbSubView = $derived(
+    subViewBreadcrumbLabel({
+      tab: activeTab,
+      item: selectedItemKey,
+      component: selectedComponent,
+      view: activeView,
+      mode: activeMode,
+    }),
+  );
+  let activeBreadcrumbKey = $derived(
+    selectedItemKey ? selectedItemKey.replace(/^(?:story|req|spec|impl|test):/, '').split(':')[0] : '',
+  );
 
   async function runPaletteAction(action: PaletteActionId) {
     if (action === 'create-spec') {
@@ -435,6 +510,7 @@
   class:resizing={resizingSidebar}
   style="width: {effectiveSidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth}px;"
   aria-label="メインナビゲーション"
+  use:mobileDrawerTrap={isMobileShell && mobileSidebarOpen}
 >
   <div class="brand">
     {#if !effectiveSidebarCollapsed}
@@ -467,7 +543,7 @@
         aria-label={item.label}
         onclick={() => {
           mobileSidebarOpen = false;
-          navigate({ tab: item.id, item: '', component: '' });
+          navigate({ tab: item.id, item: '', component: '', view: '', mode: '' });
         }}
       >
         <Icon name={item.icon} size={16} />
@@ -482,7 +558,7 @@
     {#if effectiveSidebarCollapsed}
       <div
         class="sys-compact"
-        title="API: {health ? health.status : 'offline'} · {health?.specs_loaded ? health.specs_dir || './specs' : 'not loaded'}"
+        title="API: {health ? health.status : 'offline'} · {health?.specs_loaded ? '仕様定義 読込済' : '仕様定義 未読込'}"
       >
         <span class="dot {health?.status === 'ok' ? 'online' : 'offline'}"></span>
       </div>
@@ -544,7 +620,7 @@
         <div class="sys-meta">
           <span class="sys-meta-line">
             <Icon name="folder" size={12} />
-            {health?.specs_loaded ? health.specs_dir || './specs' : 'not loaded'}
+            {health?.specs_loaded ? '仕様定義 読込済' : '仕様定義 未読込'}
           </span>
           <button
             type="button"
@@ -554,7 +630,7 @@
             data-testid="sidebar-copilot-btn"
           >
             <Icon name="cpu" size={12} />
-            <span class="sys-meta-text">{health ? health.ai_provider : '-'}</span>
+            <span class="sys-meta-text">{health ? aiProviderJa(health.ai_provider) : '未設定'}</span>
             <span class="ai-dot {health?.ai_configured ? 'online' : 'warn'}"></span>
           </button>
         </div>
@@ -669,13 +745,17 @@
     </div>
     <nav class="breadcrumb" aria-label="現在位置">
       <span class="crumb-current">{TAB_LABEL_BY_ID[activeTab]}</span>
-      {#if activeTab === 'specs' && selectedComponent}
+      {#if activeBreadcrumbSubView}
+        <Icon name="chevron-right" size={12} class="ico-muted" />
+        <span class="crumb-tag">{activeBreadcrumbSubView}</span>
+      {/if}
+      {#if (activeTab === 'specs' || activeTab === 'matrix') && selectedComponent}
         <Icon name="chevron-right" size={12} class="ico-muted" />
         <span class="crumb-tag">{featureLabel(selectedComponent)}</span>
       {/if}
-      {#if activeTab === 'specs' && selectedItemKey}
+      {#if activeBreadcrumbKey}
         <Icon name="chevron-right" size={12} class="ico-muted" />
-        <code class="crumb-key">{selectedItemKey}</code>
+        <code class="crumb-key">{activeBreadcrumbKey}</code>
       {/if}
     </nav>
     <div class="history-right">
@@ -710,19 +790,41 @@
   <div class="tab-stage">
     {#if activeTab === 'discovery'}
       <DiscoveryTab
+        initialView={activeView}
+        initialItem={selectedItemKey}
+        onRouteChange={(patch, replace) =>
+          navigate(
+            {
+              tab: 'discovery',
+              view: patch.view ?? activeView,
+              item: patch.item ?? selectedItemKey,
+            },
+            replace,
+          )}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         onSendToIntake={(prompt) => {
           prefillIntakePrompt = prompt;
-          navigate({ tab: 'intake', item: '', component: '' });
+          navigate({ tab: 'intake', item: '', component: '', view: '', mode: '' });
         }}
         onApprovedProposal={(primaryKey) =>
-          navigate({ tab: 'specs', item: primaryKey || '', component: '' })}
+          navigate({ tab: 'specs', item: primaryKey || '', component: '', view: '', mode: '' })}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'assurance'}
       <ProductAssuranceTab
+        initialView={activeView}
+        initialItem={selectedItemKey}
+        onRouteChange={(patch, replace) =>
+          navigate(
+            {
+              tab: 'assurance',
+              view: patch.view ?? activeView,
+              item: patch.item ?? selectedItemKey,
+            },
+            replace,
+          )}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         canManage={adminStatus?.can_manage ?? false}
@@ -733,8 +835,11 @@
       <SpecsRunnerTab
         initialComponent={selectedComponent}
         initialKey={selectedItemKey}
+        initialView={activeView}
+        initialMode={activeMode}
         onSelectItem={handleSelectSpecItem}
-        onCreateNew={() => navigate({ tab: 'intake', item: '', component: '' })}
+        onSubRouteChange={handleSpecSubRouteChange}
+        onCreateNew={() => navigate({ tab: 'intake', item: '', component: '', view: '', mode: '' })}
         onCreateIssue={openIssueCreatorForSpec}
         onDirtyChange={(dirty) => (hasUnsavedSpecEdit = dirty)}
         onNotify={notify}
@@ -744,6 +849,17 @@
       />
     {:else if activeTab === 'matrix'}
       <TraceMatrixTab
+        initialItem={selectedItemKey}
+        initialComponent={selectedComponent}
+        onRouteChange={(patch, replace) =>
+          navigate(
+            {
+              tab: 'matrix',
+              item: patch.item ?? selectedItemKey,
+              component: patch.component ?? selectedComponent,
+            },
+            replace,
+          )}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         githubConfigured={health?.github_configured ?? false}
@@ -755,6 +871,9 @@
       />
     {:else if activeTab === 'tasks'}
       <TasksReleasesTab
+        initialView={activeView}
+        onRouteChange={(patch, replace) =>
+          navigate({ tab: 'tasks', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         onOpenGitHubSetup={() => openSettingsModal('github')}
@@ -767,19 +886,30 @@
       />
     {:else if activeTab === 'intake'}
       <IntakeGrillTab
+        initialMode={activeMode}
+        onRouteChange={(patch, replace) =>
+          navigate({ tab: 'intake', mode: patch.mode ?? activeMode }, replace, true)}
         onNotify={notify}
         onApproved={(primaryKey) =>
-          navigate({ tab: 'specs', item: primaryKey || '', component: '' }, false, true)}
-        onOpenDiscovery={() => navigate({ tab: 'discovery', item: '', component: '' })}
+          navigate(
+            { tab: 'specs', item: primaryKey || '', component: '', view: '', mode: '' },
+            false,
+            true,
+          )}
+        onOpenDiscovery={() => navigate({ tab: 'discovery', item: '', component: '', view: '', mode: '' })}
         onDirtyChange={(dirty) => (hasUnsavedIntakeEdit = dirty)}
         prefillPrompt={prefillIntakePrompt}
         onConsumedPrefill={() => (prefillIntakePrompt = '')}
       />
     {:else}
       <StatsTreemapTab
+        initialView={activeView}
+        onRouteChange={(patch, replace) =>
+          navigate({ tab: 'stats', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onSelectComponent={handleSelectComponent}
-        onOpenDiscovery={() => navigate({ tab: 'discovery', item: '', component: '' })}
+        onOpenDiscovery={() =>
+          navigate({ tab: 'discovery', item: '', component: '', view: 'watch_diagnosis', mode: '' })}
       />
     {/if}
   </div>
@@ -802,7 +932,7 @@
   <Modal size="lg" ariaLabel={activeLog.title} onClose={() => (logModal = null)}>
     {#snippet header()}
       <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-        <h3 class="mt-0 mb-0" style="font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{activeLog.title}</h3>
+        <h3 class="mt-0 mb-0" style="font-size: var(--text-base);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{activeLog.title}</h3>
         <button
           type="button"
           class="btn ghost small"
@@ -908,7 +1038,7 @@
   }
   .brand-name {
     font-weight: 700;
-    font-size: 16px;
+    font-size: var(--text-md);
     letter-spacing: -0.01em;
     line-height: 1.15;
     white-space: nowrap;
@@ -947,7 +1077,7 @@
     border-radius: var(--r-sm);
     cursor: pointer;
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
     min-width: 0;
     transition:
@@ -1045,7 +1175,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
@@ -1263,7 +1393,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
     min-width: 0;
     overflow: hidden;
@@ -1304,7 +1434,7 @@
     padding: 10px 12px 10px 14px;
     border-radius: var(--r-md);
     z-index: 80;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.45;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
     animation: toast-in 180ms var(--ease-out);
@@ -1372,7 +1502,7 @@
   }
   .admin-entry-btn {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     justify-content: center;
   }
   .admin-active-btn {

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ItemImpactResponse } from '../lib/api';
-  import { STATUS_JA, featureLabel } from '../lib/features';
+  import { featureLabel, statusJa } from '../lib/features';
+  import { GLOSSARY, linkTypeJa, testExecStatusJa } from '../lib/glossary';
+  import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -26,16 +28,7 @@
     }
   }
 
-  function linkTypeLabel(lt?: string): string {
-    switch (lt) {
-      case 'derives_from':
-        return '派生';
-      case 'decided_by':
-        return '設計判断';
-      default:
-        return lt || '関連';
-    }
-  }
+
 </script>
 
 <section class="impact-panel" data-testid="impact-analysis-panel" aria-label="影響範囲分析">
@@ -43,11 +36,12 @@
     <div class="impact-title">
       <Icon name="network" size={15} class="ico-muted" />
       <h4 class="mt-0 mb-0">
-        影響範囲分析 (Impact Analysis)
+        {GLOSSARY.impactAnalysis.label}
         {#if impact}
           <span class="muted">— {impact.root.key}</span>
         {/if}
       </h4>
+      <HelpTooltip text={GLOSSARY.impactAnalysis.help} label="影響範囲分析の説明" align="left" />
     </div>
     <div class="impact-head-actions">
       <button type="button" class="btn ghost small" onclick={onRefresh} disabled={loading}>
@@ -104,10 +98,10 @@
                 data-testid={`impact-item-${node.item.key}`}
               >
                 <span class="impact-key">{node.item.key}</span>
-                <span class="badge neutral">{linkTypeLabel(node.via_link_type)}</span>
+                <span class="badge neutral">{linkTypeJa(node.via_link_type)}</span>
                 <span class="impact-item-title">{node.item.title}</span>
                 <span class="muted impact-item-meta">
-                  {featureLabel(node.item.component)} / {STATUS_JA[node.item.status] || node.item.status}
+                  {featureLabel(node.item.component)} / {statusJa(node.item.status)}
                 </span>
               </button>
             {/each}
@@ -120,7 +114,7 @@
           <strong>実装・テスト証跡 (実装 {impact.implementations.length} / テスト {impact.tests.length})</strong>
         </div>
         {#if impact.implementations.length === 0 && impact.tests.length === 0}
-          <div class="impact-none muted">紐づく @relation コード証跡はまだ検出されていません。</div>
+          <div class="impact-none muted">紐づく実装・テストのコード証跡はまだ検出されていません。</div>
         {:else}
           <div class="impact-list">
             {#each impact.implementations as ev (`impl-${ev.spec_key}-${ev.file}-${ev.line}`)}
@@ -133,7 +127,7 @@
             {/each}
             {#each impact.tests as ev (`test-${ev.spec_key}-${ev.file}-${ev.line}`)}
               <div class="impact-code-row">
-                <span class="badge {statusBadge(ev.status)}">テスト:{ev.status || 'not_run'}</span>
+                <span class="badge {statusBadge(ev.status)}">テスト: {testExecStatusJa(ev.status)}</span>
                 <span class="impact-key">{ev.spec_key}</span>
                 <code class="impact-path">{ev.file}:{ev.line}</code>
                 <span class="muted impact-sym">{ev.symbol}</span>
@@ -217,7 +211,7 @@
   .impact-empty,
   .impact-none {
     padding: 10px 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .impact-kpi-row {
     display: grid;
@@ -240,7 +234,7 @@
     background: var(--surface);
   }
   .kpi-val {
-    font-size: 18px;
+    font-size: var(--text-lg);
     font-weight: 700;
     font-family: var(--sans);
     font-variant-numeric: tabular-nums;
@@ -261,7 +255,7 @@
     padding: 8px 10px;
   }
   .impact-block-head {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin-bottom: 6px;
   }
   .impact-list {
@@ -279,7 +273,7 @@
     gap: 8px;
     padding: 5px 8px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     background: var(--bg);
     border: 1px solid transparent;
     color: inherit;

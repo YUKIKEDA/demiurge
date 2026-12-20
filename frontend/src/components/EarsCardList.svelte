@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ACCoverage, ACCoverageSummary, EARSPattern, EARSSpecLint } from '../lib/api';
-  import { patternLabel } from '../lib/ears';
+  import { patternLabelJa } from '../lib/ears';
   import { renderInline } from '../lib/markdown';
   import { GLOSSARY } from '../lib/glossary';
   import HelpTooltip from './HelpTooltip.svelte';
@@ -74,7 +74,7 @@
             <span class="ac-id">{clause.id}</span>
             <span class="pat-tag">
               <Icon name={patternIcon(clause.pattern)} size={12} class={clause.pattern === 'invalid' ? 'ico-ng' : 'ico-muted'} />
-              {patternLabel(clause.pattern)}
+              {patternLabelJa(clause.pattern)}
             </span>
           </div>
           <div class="ears-head-right">
@@ -104,7 +104,7 @@
             {#if !clause.valid || clause.issues.length > 0}
               <span class="badge {clause.valid ? 'warn' : 'ng'}">
                 <Icon name={clause.valid ? 'alert-triangle' : 'x-circle'} size={11} />
-                {clause.valid ? 'WARN' : 'LINT FAIL'}
+                {clause.valid ? '要確認' : '記述ルール違反'}
               </span>
             {/if}
           </div>
@@ -176,12 +176,12 @@
     flex-wrap: wrap;
   }
   .ears-heading {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
   .ears-summary {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ears-list {
     border: 1px solid var(--border);
@@ -218,7 +218,7 @@
   }
   .ac-id {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
     color: var(--text);
   }
@@ -240,7 +240,7 @@
     grid-template-columns: 68px 1fr;
     gap: 12px;
     align-items: baseline;
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.6;
   }
   .ears-row dt {
@@ -264,12 +264,12 @@
     padding: 0 5px;
     border-radius: 4px;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .missing-val {
     color: #ff7b72;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ears-issues {
     margin-top: 8px;
@@ -278,7 +278,7 @@
     gap: 4px;
   }
   .issue-row {
-    font-size: 12px;
+    font-size: var(--text-xs);
     padding: 5px 8px;
     border-radius: 5px;
     display: flex;

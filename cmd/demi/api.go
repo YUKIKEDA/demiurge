@@ -320,9 +320,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"github_token_set":  tokenSet,
 		"github_repo_count": effectiveRepoCount,
 		"github_reason":     ghReason,
-		"specs_dir":         s.SpecsDir,
+		"specs_dir":         s.maskedPathForRequest(r, s.SpecsDir),
 		"specs_loaded":      s.SpecsLoaded,
-		"repo_root":         s.RepoRoot,
+		"repo_root":         s.maskedPathForRequest(r, s.RepoRoot),
 	})
 }
 
@@ -747,11 +747,23 @@ func (s *Server) handleComponentStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+func (s *Server) maskedPathForRequest(r *http.Request, raw string) string {
+	if s.adminAuth().Status(r).CanManage {
+		return raw
+	}
+	return ""
+}
+
 func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
 	repos, err := s.Store.ListGitHubRepos(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if !s.adminAuth().Status(r).CanManage {
+		for i := range repos {
+			repos[i].LocalPath = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, repos)
 }
@@ -948,7 +960,7 @@ func (s *Server) handleDemoSeed(w http.ResponseWriter, r *http.Request) {
 	if pr1ID > 0 {
 		_ = s.Store.LinkItemPR(ctx, spec1.ID, pr1ID, "pr_body")
 		det1, _ := json.Marshal(verify.VerificationDetails{
-			Structural: verify.StructuralResult{Status: "ok", Summary: "実装 1件 + テスト 1件 に @relation(" + spec1.Key + ") 確認済", ImplFiles: []string{"internal/config/loader.go"}, TestFiles: []string{"internal/config/loader_test.go"}},
+			Structural: verify.StructuralResult{Status: "ok", Summary: "実装証跡 1件 + テスト保証 1件（" + spec1.Key + " 確認済）", ImplFiles: []string{"internal/config/loader.go"}, TestFiles: []string{"internal/config/loader_test.go"}},
 			Behavioral: verify.BehavioralResult{Status: "success", Summary: "全CIパス (2件)", Checks: []github.CheckDetail{{Name: "go test", Status: "completed", Conclusion: "success"}, {Name: "vet", Status: "completed", Conclusion: "success"}}},
 			Semantic: &ai.SemanticVerifyOutput{
 				Verdict: "inconsistent",

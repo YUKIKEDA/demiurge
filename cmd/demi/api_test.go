@@ -628,3 +628,73 @@ func TestComputeTotal(t *testing.T) {}
 		t.Fatalf("expected 400 for escaping repo_root, got %d: %s", escRec.Code, escRec.Body.String())
 	}
 }
+
+// @relation(SPEC-019)
+func TestUnauthenticatedPathRedaction(t *testing.T) {
+	st, err := db.Open(filepath.Join(t.TempDir(), "redact.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if _, err = st.UpsertGitHubRepo(context.Background(), "YUKIKEDA", "demiurge", "main", "/srv/secret/demiurge"); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{
+		Store:       st,
+		SpecsDir:    "/srv/secret/demiurge/specs",
+		RepoRoot:    "/srv/secret/demiurge",
+		SpecsLoaded: true,
+		Admin:       NewAdminAuth("secret-admin-token", "127.0.0.1:8080"),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Unauthenticated /api/health and /api/github/repos must redact filesystem paths
+	hRec := httptest.NewRecorder()
+	mux.ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	if hRec.Code != http.StatusOK {
+		t.Fatalf("health status: %d", hRec.Code)
+	}
+	var hMap map[string]any
+	if err = json.Unmarshal(hRec.Body.Bytes(), &hMap); err != nil {
+		t.Fatal(err)
+	}
+	if hMap["specs_dir"] != "" || hMap["repo_root"] != "" {
+		t.Fatalf("expected unauthenticated specs_dir/repo_root to be empty, got %+v", hMap)
+	}
+
+	rRec := httptest.NewRecorder()
+	mux.ServeHTTP(rRec, httptest.NewRequest(http.MethodGet, "/api/github/repos", nil))
+	var repos []db.GitHubRepo
+	if err = json.Unmarshal(rRec.Body.Bytes(), &repos); err != nil {
+		t.Fatal(err)
+	}
+	if len(repos) != 1 || repos[0].LocalPath != "" {
+		t.Fatalf("expected unauthenticated local_path to be masked, got %+v", repos)
+	}
+
+	// 2. Authenticated admin receives full paths
+	ahReq := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	ahReq.Header.Set("X-Demi-Admin-Token", "secret-admin-token")
+	ahRec := httptest.NewRecorder()
+	mux.ServeHTTP(ahRec, ahReq)
+	var ahMap map[string]any
+	if err = json.Unmarshal(ahRec.Body.Bytes(), &ahMap); err != nil {
+		t.Fatal(err)
+	}
+	if ahMap["specs_dir"] != "/srv/secret/demiurge/specs" || ahMap["repo_root"] != "/srv/secret/demiurge" {
+		t.Fatalf("expected admin specs_dir/repo_root, got %+v", ahMap)
+	}
+
+	arReq := httptest.NewRequest(http.MethodGet, "/api/github/repos", nil)
+	arReq.Header.Set("X-Demi-Admin-Token", "secret-admin-token")
+	arRec := httptest.NewRecorder()
+	mux.ServeHTTP(arRec, arReq)
+	if err = json.Unmarshal(arRec.Body.Bytes(), &repos); err != nil {
+		t.Fatal(err)
+	}
+	if len(repos) != 1 || repos[0].LocalPath != "/srv/secret/demiurge" {
+		t.Fatalf("expected admin local_path, got %+v", repos)
+	}
+}

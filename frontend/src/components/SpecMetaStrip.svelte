@@ -126,7 +126,7 @@
     border-radius: var(--r-sm);
     background: var(--bg);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
     line-height: 1.4;
   }

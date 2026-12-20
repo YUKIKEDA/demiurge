@@ -17,6 +17,24 @@ export function patternLabel(p: EARSPattern): string {
   }
 }
 
+/** Returns canonical Japanese label for structured acceptance criteria patterns. */
+export function patternLabelJa(p: EARSPattern): string {
+  switch (p) {
+    case 'ubiquitous':
+      return '常時成立';
+    case 'event_driven':
+      return 'イベント駆動';
+    case 'state_driven':
+      return '状態駆動';
+    case 'unwanted_behavior':
+      return '異常・境界条件';
+    case 'optional_feature':
+      return 'オプション機能';
+    default:
+      return '形式エラー';
+  }
+}
+
 export function patternBadgeClass(p: EARSPattern): string {
   if (p === 'invalid') return 'ng';
   return 'neutral';

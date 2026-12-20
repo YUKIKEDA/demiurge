@@ -129,7 +129,7 @@
   {#if mockMode}
     <div class="gh-banner mock">
       <Icon name="flask" size={14} />
-      <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / Draft Release / PR・AI 照合を確認できます。</span>
+      <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / リリース下書き / PR・AI 照合を確認できます。</span>
     </div>
   {:else if configured}
     <div class="gh-banner ok">
@@ -220,7 +220,7 @@
             <Icon name="git-branch" size={13} class="ico-muted" />
             <code>{r.owner}/{r.repo}</code>
             <StatusBadge tone="neutral">{r.default_branch}</StatusBadge>
-            {#if r.local_path}
+            {#if r.local_path && adminStatus.can_manage}
               <span class="muted gh-local-path">{r.local_path}</span>
             {/if}
           </div>
@@ -271,7 +271,7 @@
   }
   .gh-h4 {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -306,7 +306,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 700;
   }
   .gh-banner {
@@ -315,7 +315,7 @@
     gap: 8px;
     padding: 8px 11px;
     border-radius: 7px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
   }
   .gh-banner.mock {
@@ -325,7 +325,7 @@
     background: rgba(245, 158, 11, 0.1);
     border: 1px solid rgba(245, 158, 11, 0.32);
     color: var(--text);
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   .gh-banner.ok {
     background: rgba(63, 185, 80, 0.1);
@@ -349,7 +349,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 0.8rem;
+    font-size: var(--text-xs);
     flex: 1;
     min-width: 240px;
   }
@@ -367,7 +367,7 @@
     border: 1px solid var(--border);
     border-radius: 7px;
     padding: 8px 11px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     max-height: 150px;
     overflow-y: auto;
   }

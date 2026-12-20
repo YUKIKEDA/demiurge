@@ -89,7 +89,7 @@
           prerelease: relPrerelease,
         }),
       });
-      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書き (Draft) として' : ''}作成しました`, 'success');
+      onNotify(`GitHub Release「${relTag.trim()}」を${relDraft ? '下書きとして' : ''}作成しました`, 'success');
       onClose();
       await onSaved();
     } catch (e) {
@@ -100,7 +100,7 @@
   }
 </script>
 
-<Modal title="GitHub Release 作成" ariaLabel="GitHub Draft Release 作成" {onClose}>
+<Modal title="GitHub リリース下書き作成" ariaLabel="GitHub リリース下書き作成" {onClose}>
   <div class="form-grid-2">
     <div class="form-row">
       <label for="rel-tag-input">タグ名 <span class="req-mark">*</span></label>
@@ -170,18 +170,18 @@
   <div class="check-row">
     <label class="inline-check">
       <input type="checkbox" bind:checked={relDraft} />
-      Draft（下書き）として保存する（推奨）
+      下書きとして保存する（推奨）
     </label>
     <label class="inline-check">
       <input type="checkbox" bind:checked={relPrerelease} />
-      Pre-release としてマーク
+      プレリリースとしてマーク
     </label>
   </div>
 
   {#snippet footer()}
     <button type="button" class="btn ghost" onclick={onClose}>キャンセル</button>
     <button type="button" class="btn primary" onclick={saveRelease} disabled={savingRelease}>
-      {savingRelease ? '作成中...' : relDraft ? 'Draft Release を作成' : 'Release を公開作成'}
+      {savingRelease ? '作成中...' : relDraft ? 'リリース下書きを作成' : 'リリースを公開作成'}
     </button>
   {/snippet}
 </Modal>
@@ -193,7 +193,7 @@
     gap: 5px;
   }
   .form-row label {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }
@@ -223,12 +223,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
     cursor: pointer;
   }
   .modal-sub-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-dim);
     margin-bottom: 4px;

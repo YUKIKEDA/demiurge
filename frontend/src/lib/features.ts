@@ -21,7 +21,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = [
   {
     id: 'verify',
     label: '品質検証・保証',
-    description: 'EARS構文検証・実測テスト・PR/CI整合性検証',
+    description: '記述ルール準拠・実測テスト・PR/CI整合性検証',
   },
   {
     id: 'ui',
@@ -33,7 +33,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = [
     label: 'AI支援・対話',
     description: 'AIトリアージ・深掘り質問・ドラフト生成・チャット・Copilot連携',
   },
-  { id: 'db', label: '仕様管理・検索', description: 'FTS5全文検索・DAGトレーサビリティ・採番管理' },
+  { id: 'db', label: '仕様管理・検索', description: '全文検索・依存関係トレース・採番管理' },
   {
     id: 'ops',
     label: '運用・設定基盤',

@@ -99,7 +99,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 14.5px;
+    font-size: var(--text-base);
   }
   .gitops-modal-body {
     display: flex;
@@ -108,7 +108,7 @@
   }
   .gitops-summary {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .gitops-diff-list {
     display: flex;
@@ -119,7 +119,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     padding: 6px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;

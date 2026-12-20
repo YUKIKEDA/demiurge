@@ -117,7 +117,7 @@
     max-width: 100%;
     padding: 3px 6px 3px 8px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.3;
     border: 1px solid var(--border-strong);
     background: var(--panel-2);
@@ -157,6 +157,6 @@
     flex: 1;
     min-width: 0;
     padding: 5px 8px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 </style>

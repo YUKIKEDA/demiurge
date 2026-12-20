@@ -446,7 +446,7 @@
     gap: 5px;
   }
   .form-row label {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }
@@ -475,7 +475,7 @@
     max-width: 100%;
     padding: 3px 6px 3px 8px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.3;
     border: 1px solid var(--border-strong);
     background: var(--panel-2);
@@ -523,7 +523,7 @@
   .spec-search-wrap input {
     padding-top: 6px;
     padding-bottom: 6px;
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
   .spec-dropdown {
     border: 1px solid var(--border-strong);
@@ -544,7 +544,7 @@
     padding: 14px;
     text-align: center;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .spec-dropdown-list {
     max-height: 210px;
@@ -563,7 +563,7 @@
     background: transparent;
     color: var(--text);
     text-align: left;
-    font-size: 12px;
+    font-size: var(--text-xs);
     cursor: pointer;
     transition: background-color 140ms var(--ease-out);
   }

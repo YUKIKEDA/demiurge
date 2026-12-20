@@ -29,6 +29,8 @@
   import Modal from './ui/Modal.svelte';
 
   interface Props {
+    initialView?: string;
+    onRouteChange?: (patch: { view?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
     onOpenGitHubSetup?: () => void;
@@ -41,6 +43,8 @@
   }
 
   let {
+    initialView = '',
+    onRouteChange,
     onNotify,
     onOpenSpec,
     onOpenGitHubSetup,
@@ -52,7 +56,24 @@
     onRequestAdminLogin,
   }: Props = $props();
 
-  let subView = $state<'tasks' | 'board' | 'releases'>('tasks');
+  type TasksSubView = 'tasks' | 'board' | 'releases';
+  function toSubView(v?: string): TasksSubView {
+    return v === 'board' || v === 'releases' ? v : 'tasks';
+  }
+  let subView = $state<TasksSubView>('tasks');
+
+  function switchSubView(next: TasksSubView, replace = false) {
+    if (subView === next) return;
+    subView = next;
+    onRouteChange?.({ view: next === 'tasks' ? '' : next }, replace);
+  }
+
+  $effect(() => {
+    const next = toSubView(initialView);
+    if (subView !== next) {
+      subView = next;
+    }
+  });
   let loading = $state(false);
   let togglingMock = $state(false);
   let overview = $state<GitHubWorkspaceOverview | null>(null);
@@ -124,7 +145,7 @@
         }
       } else {
         selectedProjectId = '';
-        if (subView === 'board') subView = 'tasks';
+        if (subView === 'board') switchSubView('tasks', true);
       }
     } catch (e) {
       onNotify('GitHub ワークスペースの取得に失敗しました: ' + (e as Error).message, 'error');
@@ -508,7 +529,7 @@
             aria-selected={subView === 'tasks'}
             class="seg-btn {subView === 'tasks' ? 'active' : ''}"
             data-testid="subview-tasks-btn"
-            onclick={() => (subView = 'tasks')}
+            onclick={() => switchSubView('tasks')}
           >
             <Icon name="list" size={14} />
             タスク一覧 ({overview.issues.length})
@@ -520,7 +541,7 @@
               aria-selected={subView === 'board'}
               class="seg-btn {subView === 'board' ? 'active' : ''}"
               data-testid="subview-board-btn"
-              onclick={() => (subView = 'board')}
+              onclick={() => switchSubView('board')}
             >
               <Icon name="layers" size={14} />
               プロジェクトボード ({boardIssues.length})
@@ -532,7 +553,7 @@
             aria-selected={subView === 'releases'}
             class="seg-btn {subView === 'releases' ? 'active' : ''}"
             data-testid="subview-releases-btn"
-            onclick={() => (subView = 'releases')}
+            onclick={() => switchSubView('releases')}
           >
             <Icon name="target" size={14} />
             リリース計画 ({overview.readiness.length})
@@ -557,11 +578,11 @@
             class="btn secondary small"
             data-testid="new-release-btn"
             disabled={!canManage}
-            title={canManage ? 'Draft Release を作成します' : 'Release の作成には管理者ログインが必要です'}
+            title={canManage ? 'リリース下書きを作成します' : 'リリースの作成には管理者ログインが必要です'}
             onclick={() => openReleaseModal()}
           >
             <Icon name="sparkles" size={14} />
-            Draft Release 作成
+            リリース下書き作成
           </button>
           <button
             type="button"
@@ -589,7 +610,7 @@
         <Icon name="flask" size={14} class="ico-warn" />
         <span>
           <strong>GitHub モックモード動作中</strong>
-          <span class="muted">（<code>demo-org/demiurge</code> のサンプルデータで Issues / Projects v2 / マイルストーン / Draft Release / PR・AI 照合を操作できます）</span>
+          <span class="muted">（<code>demo-org/demiurge</code> のサンプルデータで Issues / Projects v2 / マイルストーン / リリース下書き / PR・AI 照合を操作できます）</span>
         </span>
       </div>
       <div class="mock-banner-actions">
@@ -650,7 +671,7 @@
           <div class="unconf-pill"><Icon name="check-square" size={13} /> Issues 閲覧・作成・更新・クローズ</div>
           <div class="unconf-pill"><Icon name="layers" size={13} /> Projects v2 ステータス連動</div>
           <div class="unconf-pill"><Icon name="target" size={13} /> Milestones 計画線/機能先行管理</div>
-          <div class="unconf-pill"><Icon name="sparkles" size={13} /> 検証済仕様からの Draft Release 生成</div>
+          <div class="unconf-pill"><Icon name="sparkles" size={13} /> 検証済仕様からのリリース下書き生成</div>
         </div>
         <div class="unconf-actions">
           <button
@@ -692,7 +713,7 @@
       boardIssuesCount={boardIssues.length}
       {projectOptionsFor}
       {onOpenSpec}
-      onOpenBoard={() => (subView = 'board')}
+      onOpenBoard={() => switchSubView('board')}
       onEditIssue={openEditIssueModal}
       onCloseIssue={(iss) => (closingIssue = iss)}
       onReopenIssue={reopenIssue}
@@ -709,7 +730,7 @@
       {boardColumns}
       {projectOptionsFor}
       {onOpenSpec}
-      onBackToTasks={() => (subView = 'tasks')}
+      onBackToTasks={() => switchSubView('tasks')}
       onEditIssue={openEditIssueModal}
       onUpdateProjectStatus={updateProjectStatus}
       onAddIssueToProject={addIssueToPrimaryProject}
@@ -825,7 +846,7 @@
     </label>
     <div class="sub-box">
       <div class="sub-box-head">
-        <span>スコープ外判断ログ (Deferred / Won't)</span>
+        <span>スコープ外判断ログ（延期・対象外）</span>
         <button
           type="button"
           class="btn ghost small"
@@ -839,7 +860,7 @@
         </button>
       </div>
       {#if strategyForm.deferred_items.length === 0}
-        <p class="muted" style="font-size:12px;margin:0;">スコープ外項目はまだ登録されていません。</p>
+        <p class="muted" style="font-size: var(--text-xs);margin:0;">スコープ外項目はまだ登録されていません。</p>
       {:else}
         {#each strategyForm.deferred_items as item, idx (idx)}
           <div class="deferred-edit-row">
@@ -848,8 +869,8 @@
               bind:value={item.category}
               ariaLabel="スコープ外区分"
               options={[
-                { value: 'deferred', label: 'Deferred (延期)' },
-                { value: 'wont', label: "Won't (非対象)" },
+                { value: 'deferred', label: '次回以降へ延期' },
+                { value: 'wont', label: '対象外' },
               ]}
             />
             <input type="text" placeholder="対象機能・項目名 *" bind:value={item.title} />
@@ -898,7 +919,7 @@
     flex-wrap: wrap;
   }
   .tasks-header h2 {
-    font-size: 16px;
+    font-size: var(--text-md);
     white-space: nowrap;
   }
   .header-left,
@@ -958,7 +979,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--blue);
     padding: 3px 8px;
@@ -994,7 +1015,7 @@
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -1013,7 +1034,7 @@
     border-radius: 10px;
     border: 1px solid rgba(245, 158, 11, 0.35);
     background: rgba(245, 158, 11, 0.08);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     margin-bottom: 10px;
     flex-shrink: 0;
   }
@@ -1040,7 +1061,7 @@
     border-radius: 8px;
     background: rgba(210, 153, 34, 0.08);
     border: 1px solid rgba(210, 153, 34, 0.28);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
     flex-shrink: 0;
     flex-wrap: wrap;
@@ -1065,11 +1086,11 @@
   }
   .unconf-body h3 {
     margin: 0 0 6px;
-    font-size: 15px;
+    font-size: var(--text-md);
   }
   .unconf-body p {
     margin: 0 0 12px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .unconf-features {
     display: flex;
@@ -1091,7 +1112,7 @@
     border-radius: 8px;
     background: var(--bg);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .strategy-modal-title {
@@ -1099,7 +1120,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 14.5px;
+    font-size: var(--text-base);
   }
   .field-row.two {
     display: grid;
@@ -1110,7 +1131,7 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text);
   }
@@ -1132,7 +1153,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
 </style>

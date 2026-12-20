@@ -6,6 +6,12 @@
     type DiscoverySyncDiffReport,
     type Item,
   } from '../lib/api';
+  import {
+    GLOSSARY,
+    insightStatusJa,
+    syncStateJa,
+    toRepoRelativeSpecPath,
+  } from '../lib/glossary';
   import { renderMarkdown } from '../lib/markdown';
   import type { NotifyFn } from '../lib/toast';
   import DarkSelect from './DarkSelect.svelte';
@@ -16,6 +22,9 @@
   import Modal from './ui/Modal.svelte';
 
   interface Props {
+    initialView?: string;
+    initialItem?: string;
+    onRouteChange?: (patch: { view?: string; item?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec: (key: string) => void;
     onSendToIntake?: (prompt: string) => void;
@@ -25,6 +34,9 @@
   }
 
   let {
+    initialView = '',
+    initialItem = '',
+    onRouteChange,
     onNotify,
     onOpenSpec,
     onSendToIntake,
@@ -34,6 +46,9 @@
   }: Props = $props();
 
   type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals';
+  function toSubView(v?: string): DiscoverySubView {
+    return v === 'watch_diagnosis' || v === 'proposals' ? v : 'insights';
+  }
   let subView = $state<DiscoverySubView>('insights');
   let upstreamPrefill = $state<UpstreamPrefill | null>(null);
 
@@ -42,6 +57,35 @@
   let sourceFilter = $state<'all' | 'manual_voice' | 'auto_market_signal'>('all');
   let searchText = $state('');
   let selectedKey = $state('');
+  let lastSyncedItemProp = '';
+
+  function switchSubView(next: DiscoverySubView) {
+    if (subView === next) return;
+    subView = next;
+    onRouteChange?.({ view: next === 'insights' ? '' : next, item: '' });
+  }
+
+  function selectInsightKey(key: string) {
+    selectedKey = key;
+    lastSyncedItemProp = key;
+    onRouteChange?.({ view: '', item: key });
+  }
+
+  $effect(() => {
+    const nextView = toSubView(initialView);
+    if (subView !== nextView) {
+      subView = nextView;
+    }
+    const nextItem = initialItem || '';
+    if (nextItem !== lastSyncedItemProp) {
+      lastSyncedItemProp = nextItem;
+      if (nextItem) {
+        selectedKey = nextItem;
+      } else if (data && data.insights.length > 0) {
+        selectedKey = data.insights[0].key;
+      }
+    }
+  });
 
   // Create / Edit modal state
   let showEditorModal = $state(false);
@@ -316,7 +360,7 @@
     <div class="disc-title-row">
       <h2>
         <Icon name="compass" size={18} class="ico-ok" />
-        市場・顧客分析（Discovery）
+        {GLOSSARY.navDiscovery.label}
         <HelpTooltip
           text="生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします"
           label="市場・顧客分析の説明"
@@ -335,7 +379,7 @@
           aria-selected={subView === 'insights'}
           class="disc-subtab {subView === 'insights' ? 'active' : ''}"
           data-testid="discovery-subtab-insights"
-          onclick={() => (subView = 'insights')}
+          onclick={() => switchSubView('insights')}
         >
           インサイト・現場の声
         </button>
@@ -345,7 +389,7 @@
           aria-selected={subView === 'watch_diagnosis'}
           class="disc-subtab {subView === 'watch_diagnosis' ? 'active' : ''}"
           data-testid="discovery-subtab-watch"
-          onclick={() => (subView = 'watch_diagnosis')}
+          onclick={() => switchSubView('watch_diagnosis')}
         >
           市場ウォッチ &amp; 価値診断
         </button>
@@ -355,7 +399,7 @@
           aria-selected={subView === 'proposals'}
           class="disc-subtab {subView === 'proposals' ? 'active' : ''}"
           data-testid="discovery-subtab-proposals"
-          onclick={() => (subView = 'proposals')}
+          onclick={() => switchSubView('proposals')}
         >
           提案・承認キュー
         </button>
@@ -365,6 +409,7 @@
           <Icon name="git-branch" size={14} />
           GitOps 同期
         </button>
+        <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
         {#if subView === 'insights'}
           <button type="button" class="btn primary small" onclick={openCreateModal}>
             <Icon name="plus" size={14} />
@@ -389,7 +434,7 @@
             <button
               type="button"
               class="gap-chip"
-              onclick={() => (selectedKey = ins.key)}
+              onclick={() => selectInsightKey(ins.key)}
               title={ins.title}
             >
               <code>{ins.key}</code>
@@ -469,7 +514,7 @@
             <button
               type="button"
               class="insight-row {selectedKey === ins.key ? 'active' : ''}"
-              onclick={() => (selectedKey = ins.key)}
+              onclick={() => selectInsightKey(ins.key)}
             >
               <div class="row-top">
                 <code class="ins-key">{ins.key}</code>
@@ -506,7 +551,7 @@
                 重要度 P{selectedInsight.severity}
               </span>
               <span class="badge {selectedInsight.status === 'addressed' ? 'ok' : 'neutral'}">
-                {selectedInsight.status}
+                {insightStatusJa(selectedInsight.status)}
               </span>
             </div>
             <h3>{selectedInsight.title}</h3>
@@ -521,7 +566,7 @@
                   sourceRef: selectedInsight.key,
                   sourceText: `${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim(),
                 };
-                subView = 'proposals';
+                switchSubView('proposals');
               }}
             >
               <Icon name="layers" size={13} />
@@ -551,7 +596,7 @@
             <strong>{selectedInsight.target_persona}</strong>
           </div>
           <div class="meta-cell">
-            <span class="meta-lbl">根拠出典（Source / Evidence）</span>
+            <span class="meta-lbl">根拠出典</span>
             <strong>{selectedInsight.evidence_source}</strong>
           </div>
           {#if selectedInsight.competitor_name}
@@ -639,7 +684,7 @@
       onConsumedPrefill={() => (upstreamPrefill = null)}
       onSwitchToProposals={(pf) => {
         upstreamPrefill = pf;
-        subView = 'proposals';
+        switchSubView('proposals');
       }}
       onSendToIntake={(prompt) => onSendToIntake?.(prompt)}
       onApprovedProposal={(key) => onApprovedProposal?.(key)}
@@ -728,9 +773,9 @@
             bind:value={formStatus}
             ariaLabel="ステータス"
             options={[
-              { value: 'active', label: 'active（未対応）' },
-              { value: 'addressed', label: 'addressed（STORY 接続済）' },
-              { value: 'archived', label: 'archived' },
+              { value: 'active', label: '未対応' },
+              { value: 'addressed', label: '対応済（STORY接続）' },
+              { value: 'archived', label: 'アーカイブ済' },
             ]}
           />
         </div>
@@ -753,11 +798,11 @@
   ariaLabel="GitOps 同期・差分確認"
   {syncing}
   loaded={Boolean(syncDiff)}
-  summaryText={syncDiff ? `対象: ${syncDiff.discovery_dir}（同期済 ${syncDiff.in_sync_count} 件 / 差分あり ${syncDiff.dirty_count} 件）` : ''}
+  summaryText={syncDiff ? `対象: ${toRepoRelativeSpecPath(syncDiff.discovery_dir, 'specs/discovery')}（同期済 ${syncDiff.in_sync_count} 件 / 差分あり ${syncDiff.dirty_count} 件）` : ''}
   items={(syncDiff?.items || []).map((it) => ({
     key: it.key,
     title: it.title,
-    stateLabel: it.sync_state,
+    stateLabel: syncStateJa(it.sync_state),
     inSync: it.sync_state === 'in_sync',
   }))}
   importLabel="Git → DB 取り込み"
@@ -792,7 +837,7 @@
     flex-wrap: wrap;
   }
   .disc-title-row h2 {
-    font-size: 16px;
+    font-size: var(--text-md);
   }
   .gaps-strip {
     display: flex;
@@ -924,7 +969,7 @@
     font-weight: 700;
   }
   .row-title {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .row-meta {
@@ -962,7 +1007,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .meta-lbl {
     font-size: var(--text-xs);
@@ -972,7 +1017,7 @@
     padding: 10px 12px;
     border-radius: 8px;
     border: 1px solid var(--border, #263042);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .story-trace-box {
     border-top: 1px solid var(--border, #263042);
@@ -993,7 +1038,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .linked-story-chips {
     display: flex;
@@ -1017,7 +1062,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .link-existing-row {
     display: flex;
@@ -1047,7 +1092,7 @@
     color: var(--muted);
     padding: 4px 10px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     cursor: pointer;
   }
@@ -1059,7 +1104,7 @@
   .pad-msg,
   .empty-detail,
   .small-txt {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   @media (max-width: 860px) {
     .disc-workspace {
