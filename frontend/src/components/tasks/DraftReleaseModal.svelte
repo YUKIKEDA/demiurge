@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { apiFetch, type GitHubMilestone, type ReleaseNotesPreview } from '../../lib/api';
   import type { NotifyFn } from '../../lib/toast';
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import Modal from '../ui/Modal.svelte';
 
@@ -113,12 +114,15 @@
   <div class="form-row">
     <label for="rel-ms-select">集計元マイルストーン</label>
     <div class="inline-action-row">
-      <select id="rel-ms-select" bind:value={relMilestone}>
-        <option value="">すべての Issue から集計</option>
-        {#each milestones as m (m.number)}
-          <option value={String(m.number)}>{m.title}</option>
-        {/each}
-      </select>
+      <DarkSelect
+        id="rel-ms-select"
+        bind:value={relMilestone}
+        ariaLabel="集計元マイルストーン"
+        options={[
+          { value: '', label: 'すべての Issue から集計' },
+          ...milestones.map((m) => ({ value: String(m.number), label: m.title })),
+        ]}
+      />
       <button type="button" class="btn secondary small" onclick={generateReleaseNotes} disabled={generatingNotes}>
         <Icon name="sparkles" size={13} />
         {generatingNotes ? '生成中...' : '検証済仕様から自動生成'}
@@ -206,8 +210,9 @@
     gap: 8px;
     align-items: center;
   }
-  .inline-action-row select {
+  .inline-action-row :global(.ds-root) {
     flex: 1;
+    min-width: 0;
   }
   .check-row {
     display: flex;

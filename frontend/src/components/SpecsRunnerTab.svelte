@@ -986,20 +986,24 @@
         {#if editMode}
           <div class="grid-3">
             <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
-            <select bind:value={editComponent} aria-label="機能領域">
-              <option value="">機能領域を選択</option>
-              {#each FEATURE_CATALOG as fc (fc.id)}
-                <option value={fc.id}>{fc.label}</option>
-              {/each}
-              {#if editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)}
-                <option value={editComponent}>{featureLabel(editComponent)}</option>
-              {/if}
-            </select>
-            <select bind:value={editStatus} aria-label="状態">
-              {#each Object.entries(STATUS_JA) as [val, lbl] (val)}
-                <option value={val}>{lbl}</option>
-              {/each}
-            </select>
+            <DarkSelect
+              size="sm"
+              bind:value={editComponent}
+              ariaLabel="機能領域"
+              options={[
+                { value: '', label: '機能領域を選択' },
+                ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+                ...(editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)
+                  ? [{ value: editComponent, label: featureLabel(editComponent) }]
+                  : []),
+              ]}
+            />
+            <DarkSelect
+              size="sm"
+              bind:value={editStatus}
+              ariaLabel="状態"
+              options={Object.entries(STATUS_JA).map(([val, lbl]) => ({ value: val, label: lbl }))}
+            />
           </div>
           <div class="md-split mt-8">
             <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:220px;"></textarea>

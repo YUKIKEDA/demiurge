@@ -14,6 +14,7 @@
   import type { NotifyFn } from '../lib/toast';
   import { featureLabel } from '../lib/features';
   import { GLOSSARY } from '../lib/glossary';
+  import DarkSelect from './DarkSelect.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
 
@@ -517,11 +518,17 @@
             <form class="wl-form" onsubmit={addWatchlist}>
               <input type="text" bind:value={wlName} placeholder="対象名（例: EARS競合ツール）" aria-label="対象名" />
               <div class="wl-row">
-                <select bind:value={wlKind} aria-label="監視種別">
-                  <option value="competitor_repo">競合リポジトリ</option>
-                  <option value="product">製品</option>
-                  <option value="keyword">技術キーワード</option>
-                </select>
+                <DarkSelect
+                  size="sm"
+                  fullWidth={false}
+                  bind:value={wlKind}
+                  ariaLabel="監視種別"
+                  options={[
+                    { value: 'competitor_repo', label: '競合リポジトリ' },
+                    { value: 'product', label: '製品' },
+                    { value: 'keyword', label: '技術キーワード' },
+                  ]}
+                />
                 <input type="text" bind:value={wlTarget} placeholder="owner/repo やキーワード" aria-label="ターゲット" />
                 <input type="number" min="1" bind:value={wlInterval} style="width:80px;" aria-label="実行間隔(時間)" />
                 <button type="submit" class="btn small">追加</button>
@@ -607,11 +614,16 @@
               </h3>
               <div class="diag-actions">
                 {#if reports.length > 0}
-                  <select aria-label="診断履歴選択" bind:value={selectedReportId} style="width:auto;">
-                    {#each reports as rep (rep.report.id)}
-                      <option value={rep.report.id}>{rep.report.created_at.slice(0, 16)} ({rep.report.trigger_mode})</option>
-                    {/each}
-                  </select>
+                  <DarkSelect
+                    size="sm"
+                    fullWidth={false}
+                    ariaLabel="診断履歴選択"
+                    bind:value={selectedReportId}
+                    options={reports.map((rep) => ({
+                      value: rep.report.id,
+                      label: `${rep.report.created_at.slice(0, 16)} (${rep.report.trigger_mode})`,
+                    }))}
+                  />
                 {/if}
                 <button
                   type="button"

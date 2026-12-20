@@ -237,13 +237,18 @@
         ...featureOptions.map((opt) => ({ value: opt.id, label: opt.label })),
       ]}
     />
-    <select bind:value={reqKeyFilter} aria-label="要件絞り込み">
-      <option value="">すべての要件 (REQ)</option>
-      {#each reqOptions as opt (opt.key)}
-        <option value={opt.key}>{opt.key}{opt.title ? ` — ${opt.title}` : ''}</option>
-      {/each}
-      <option value="__unlinked__">REQ 未接続</option>
-    </select>
+    <DarkSelect
+      bind:value={reqKeyFilter}
+      ariaLabel="要件絞り込み"
+      options={[
+        { value: '', label: 'すべての要件 (REQ)' },
+        ...reqOptions.map((opt) => ({
+          value: opt.key,
+          label: `${opt.key}${opt.title ? ` — ${opt.title}` : ''}`,
+        })),
+        { value: '__unlinked__', label: 'REQ 未接続' },
+      ]}
+    />
     <DarkSelect
       bind:value={verdictFilter}
       ariaLabel="総合判定フィルタ"

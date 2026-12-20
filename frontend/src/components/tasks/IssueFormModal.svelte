@@ -10,6 +10,7 @@
   } from '../../lib/api';
   import { FEATURE_CATALOG, featureLabel } from '../../lib/features';
   import type { NotifyFn } from '../../lib/toast';
+  import DarkSelect from '../DarkSelect.svelte';
   import Icon from '../Icon.svelte';
   import ChipPicker from '../ui/ChipPicker.svelte';
   import Modal from '../ui/Modal.svelte';
@@ -288,30 +289,30 @@
             data-testid="issue-spec-search"
           />
         </div>
-        <select
-          class="spec-filter-select"
+        <DarkSelect
+          size="sm"
           bind:value={issueSpecTypeFilter}
           onchange={() => (showSpecDropdown = true)}
-          aria-label="種別で絞り込み"
-          data-testid="issue-spec-type-filter"
-        >
-          <option value="">全種別</option>
-          <option value="story">ストーリー</option>
-          <option value="req">要件</option>
-          <option value="spec">仕様</option>
-        </select>
-        <select
-          class="spec-filter-select"
+          ariaLabel="種別で絞り込み"
+          testId="issue-spec-type-filter"
+          options={[
+            { value: '', label: '全種別' },
+            { value: 'story', label: 'ストーリー' },
+            { value: 'req', label: '要件' },
+            { value: 'spec', label: '仕様' },
+          ]}
+        />
+        <DarkSelect
+          size="sm"
           bind:value={issueSpecFeatureFilter}
           onchange={() => (showSpecDropdown = true)}
-          aria-label="機能領域で絞り込み"
-          data-testid="issue-spec-feature-filter"
-        >
-          <option value="">全機能領域</option>
-          {#each FEATURE_CATALOG as f (f.id)}
-            <option value={f.id}>{f.label}</option>
-          {/each}
-        </select>
+          ariaLabel="機能領域で絞り込み"
+          testId="issue-spec-feature-filter"
+          options={[
+            { value: '', label: '全機能領域' },
+            ...FEATURE_CATALOG.map((f) => ({ value: f.id, label: f.label })),
+          ]}
+        />
       </div>
       {#if showSpecDropdown || issueSpecSearch.trim() !== '' || issueSpecTypeFilter !== '' || issueSpecFeatureFilter !== ''}
         <div class="spec-dropdown" data-testid="issue-spec-options">
@@ -362,22 +363,28 @@
   <div class="form-grid-2">
     <div class="form-row">
       <label for="issue-ms-select">マイルストーン</label>
-      <select id="issue-ms-select" bind:value={issueMilestone}>
-        <option value="">未設定</option>
-        {#each overview?.milestones || [] as m (m.number)}
-          <option value={String(m.number)}>{m.title}</option>
-        {/each}
-      </select>
+      <DarkSelect
+        id="issue-ms-select"
+        bind:value={issueMilestone}
+        ariaLabel="マイルストーン"
+        options={[
+          { value: '', label: '未設定' },
+          ...(overview?.milestones || []).map((m) => ({ value: String(m.number), label: m.title })),
+        ]}
+      />
     </div>
     {#if !editingIssue && overview?.projects_available && overview.projects.length > 0}
       <div class="form-row">
         <label for="issue-proj-select">Projects v2 に同時追加</label>
-        <select id="issue-proj-select" bind:value={issueProjectId}>
-          <option value="">追加しない</option>
-          {#each overview.projects as p (p.id)}
-            <option value={p.id}>{p.title}</option>
-          {/each}
-        </select>
+        <DarkSelect
+          id="issue-proj-select"
+          bind:value={issueProjectId}
+          ariaLabel="Projects v2 に同時追加"
+          options={[
+            { value: '', label: '追加しない' },
+            ...overview.projects.map((p) => ({ value: p.id, label: p.title })),
+          ]}
+        />
       </div>
     {/if}
   </div>
@@ -517,10 +524,6 @@
     padding-top: 6px;
     padding-bottom: 6px;
     font-size: 12.5px;
-  }
-  .spec-filter-select {
-    padding: 6px 26px 6px 8px;
-    font-size: 12px;
   }
   .spec-dropdown {
     border: 1px solid var(--border-strong);

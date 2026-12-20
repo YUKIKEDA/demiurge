@@ -17,6 +17,7 @@
   import { onMount } from 'svelte';
   import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
+  import DarkSelect from './DarkSelect.svelte';
   import EarsCardList from './EarsCardList.svelte';
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
@@ -851,11 +852,14 @@
                 </div>
                 <div class="field-group">
                   <label class="field-label" for={`draft-comp-${item.temp_id}`}>機能領域</label>
-                  <input
+                  <DarkSelect
                     id={`draft-comp-${item.temp_id}`}
-                    type="text"
                     bind:value={item.component}
-                    list="feature-area-options" placeholder="例: verify（品質検証・保証）, ui（UI・操作性）"
+                    ariaLabel="機能領域"
+                    options={[
+                      { value: '', label: '機能領域を選択' },
+                      ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+                    ]}
                   />
                 </div>
               </div>
@@ -912,11 +916,16 @@
             <div class="grid-2 mt-8">
               <div class="field-group">
                 <label class="field-label" for="up-source-type">起点種別</label>
-                <select id="up-source-type" bind:value={queueSourceType}>
-                  <option value="voice">生の現場の声</option>
-                  <option value="diagnosis">プロダクト価値診断</option>
-                  <option value="manual">直接入力</option>
-                </select>
+                <DarkSelect
+                  id="up-source-type"
+                  bind:value={queueSourceType}
+                  ariaLabel="起点種別"
+                  options={[
+                    { value: 'voice', label: '生の現場の声' },
+                    { value: 'diagnosis', label: 'プロダクト価値診断' },
+                    { value: 'manual', label: '直接入力' },
+                  ]}
+                />
               </div>
               <div class="field-group">
                 <label class="field-label" for="up-source-ref">根拠ID（任意）</label>
@@ -949,17 +958,19 @@
           <div class="card mt-12">
             <div class="manual-head">
               <h3 class="mt-0 mb-0 section-h3">承認キュー</h3>
-              <select
-                aria-label="キュー状態フィルタ"
+              <DarkSelect
+                size="sm"
+                fullWidth={false}
+                ariaLabel="キュー状態フィルタ"
                 bind:value={queueStatusFilter}
                 onchange={() => void loadUpstreamQueue()}
-                style="width:auto;"
-              >
-                <option value="proposed">承認待ち</option>
-                <option value="approved">採択済</option>
-                <option value="deferred">見送り</option>
-                <option value="">すべて</option>
-              </select>
+                options={[
+                  { value: 'proposed', label: '承認待ち' },
+                  { value: 'approved', label: '採択済' },
+                  { value: 'deferred', label: '見送り' },
+                  { value: '', label: 'すべて' },
+                ]}
+              />
             </div>
             {#if queueLoading}
               <p class="muted mt-8">読み込み中...</p>
@@ -1191,24 +1202,43 @@
         <div class="grid-3 mt-8">
           <div class="field-group">
             <label class="field-label" for="manual-type">アイテム種別</label>
-            <select id="manual-type" bind:value={newType} onchange={scheduleManualLint}>
-              <option value="story">story（ユーザーストーリー）</option>
-              <option value="req">req（業務要件）</option>
-              <option value="spec">spec（外部仕様）</option>
-              <option value="adr">adr（設計判断）</option>
-              <option value="task">task（タスク）</option>
-            </select>
+            <DarkSelect
+              id="manual-type"
+              bind:value={newType}
+              ariaLabel="アイテム種別"
+              onchange={scheduleManualLint}
+              options={[
+                { value: 'story', label: 'story（ユーザーストーリー）' },
+                { value: 'req', label: 'req（業務要件）' },
+                { value: 'spec', label: 'spec（外部仕様）' },
+                { value: 'adr', label: 'adr（設計判断）' },
+                { value: 'task', label: 'task（タスク）' },
+              ]}
+            />
           </div>
           <div class="field-group">
             <label class="field-label" for="manual-comp">機能領域</label>
-            <input id="manual-comp" type="text" bind:value={newComponent} list="feature-area-options" placeholder="例: verify（品質検証・保証）, ui（UI・操作性）" />
+            <DarkSelect
+              id="manual-comp"
+              bind:value={newComponent}
+              ariaLabel="機能領域"
+              options={[
+                { value: '', label: '機能領域を選択' },
+                ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+              ]}
+            />
           </div>
           <div class="field-group">
             <label class="field-label" for="manual-status">ステータス</label>
-            <select id="manual-status" bind:value={newStatus}>
-              <option value="draft">draft（下書き）</option>
-              <option value="approved">approved（承認済）</option>
-            </select>
+            <DarkSelect
+              id="manual-status"
+              bind:value={newStatus}
+              ariaLabel="ステータス"
+              options={[
+                { value: 'draft', label: 'draft（下書き）' },
+                { value: 'approved', label: 'approved（承認済）' },
+              ]}
+            />
           </div>
         </div>
         <div class="field-group mt-8">
@@ -1247,11 +1277,6 @@
       </form>
     {/if}
   </div>
-  <datalist id="feature-area-options">
-    {#each FEATURE_CATALOG as fc (fc.id)}
-      <option value={fc.id}>{fc.label} — {fc.description}</option>
-    {/each}
-  </datalist>
 </div>
 
 <style>
