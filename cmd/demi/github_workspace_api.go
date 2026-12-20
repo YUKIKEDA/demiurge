@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"demiurge/internal/db"
 	"demiurge/internal/github"
@@ -145,6 +147,23 @@ func knownFeatureSlug(label string) string {
 	}
 }
 
+type cachedGitHubOverview struct {
+	overview  GitHubWorkspaceOverview
+	fetchedAt time.Time
+}
+
+const githubOverviewCacheTTL = 15 * time.Second
+
+func (s *Server) invalidateGitHubOverviewCache() {
+	s.ghOverviewCacheMu.Lock()
+	s.ghOverviewCache = nil
+	s.ghOverviewCacheMu.Unlock()
+}
+
+func (s *Server) canCacheExternalGitHubOverview() bool {
+	return !s.isGitHubMockMode() && s.GHWorkspace == nil
+}
+
 func (s *Server) buildSpecIndex(ctx context.Context) (map[string]db.Item, map[string]string) {
 	itemMap := make(map[string]db.Item)
 	verdictMap := make(map[string]string)
@@ -156,13 +175,35 @@ func (s *Server) buildSpecIndex(ctx context.Context) (map[string]db.Item, map[st
 			itemMap[it.Key] = it
 		}
 	}
-	if rows, err := s.Store.GetTraceMatrix(ctx); err == nil {
-		if s.Assurance != nil {
-			rows = s.Assurance.EnrichTraceMatrix(ctx, rows)
+	if latestChecks, err := s.Store.ListLatestConsistencyChecksByItem(ctx); err == nil {
+		for _, chk := range latestChecks {
+			if chk.ItemKey != "" && chk.Verdict != "" {
+				verdictMap[chk.ItemKey] = chk.Verdict
+			}
 		}
-		for _, r := range rows {
-			if r.LatestCheck != nil && r.LatestCheck.Verdict != "" {
-				verdictMap[r.SpecKey] = r.LatestCheck.Verdict
+	}
+	if s.Assurance != nil {
+		if rep, err := s.Assurance.BuildReport(ctx); err == nil {
+			recordSpec := func(sa *verify.SpecAssurance) {
+				if _, hasPRVerdict := verdictMap[sa.Spec.Key]; hasPRVerdict {
+					return
+				}
+				switch sa.AssuranceStatus {
+				case "verified", "static_ok":
+					verdictMap[sa.Spec.Key] = "consistent"
+				case "failed":
+					verdictMap[sa.Spec.Key] = "inconsistent"
+				default:
+					verdictMap[sa.Spec.Key] = "warning"
+				}
+			}
+			for i := range rep.Requirements {
+				for j := range rep.Requirements[i].Specs {
+					recordSpec(&rep.Requirements[i].Specs[j])
+				}
+			}
+			for i := range rep.UnlinkedSpecs {
+				recordSpec(&rep.UnlinkedSpecs[i])
 			}
 		}
 	}
@@ -325,40 +366,99 @@ func (s *Server) handleGitHubWorkspaceOverview(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	issues, err := cl.ListIssues(ctx, owner, repo, "all", "")
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Issues の取得に失敗しました: %w", err))
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+	cacheKey := strings.ToLower(owner + "/" + repo)
+	if !forceRefresh && s.canCacheExternalGitHubOverview() {
+		s.ghOverviewCacheMu.Lock()
+		hit, ok := s.ghOverviewCache[cacheKey]
+		s.ghOverviewCacheMu.Unlock()
+		if ok && time.Since(hit.fetchedAt) < githubOverviewCacheTTL {
+			cached := hit.overview
+			cached.Repos = repos
+			cached.ActiveRepo = active
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
+	}
+
+	var (
+		issues     []github.IssueInfo
+		issuesErr  error
+		milestones []github.MilestoneInfo
+		msErr      error
+		releases   []github.ReleaseInfo
+		relErr     error
+		projects   []github.ProjectV2Info
+		projErr    error
+		itemMap    map[string]db.Item
+		verdictMap map[string]string
+		wg         sync.WaitGroup
+	)
+
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		issues, issuesErr = cl.ListIssues(ctx, owner, repo, "all", "")
+	}()
+	go func() {
+		defer wg.Done()
+		milestones, msErr = cl.ListMilestones(ctx, owner, repo, "all")
+	}()
+	go func() {
+		defer wg.Done()
+		releases, relErr = cl.ListReleases(ctx, owner, repo)
+	}()
+	go func() {
+		defer wg.Done()
+		projects, projErr = cl.ListProjectsV2(ctx, owner, repo)
+	}()
+	go func() {
+		defer wg.Done()
+		itemMap, verdictMap = s.buildSpecIndex(ctx)
+	}()
+	wg.Wait()
+
+	if issuesErr != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Issues の取得に失敗しました: %w", issuesErr))
 		return
 	}
-	milestones, err := cl.ListMilestones(ctx, owner, repo, "all")
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Milestones の取得に失敗しました: %w", err))
+	if msErr != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("GitHub Milestones の取得に失敗しました: %w", msErr))
 		return
 	}
-	releases, err := cl.ListReleases(ctx, owner, repo)
-	if err != nil {
+	if relErr != nil || releases == nil {
 		releases = []github.ReleaseInfo{}
 	}
 
-	projects, pErr := cl.ListProjectsV2(ctx, owner, repo)
-	if pErr != nil {
+	if projErr != nil {
 		ov.ProjectsAvailable = false
-		if errors.Is(pErr, github.ErrProjectScopeMissing) {
-			ov.ProjectsReason = pErr.Error() + "（Issues・Milestones・Releases はこのまま利用できます）"
+		if errors.Is(projErr, github.ErrProjectScopeMissing) {
+			ov.ProjectsReason = projErr.Error() + "（Issues・Milestones・Releases はこのまま利用できます）"
 		} else {
-			ov.ProjectsReason = "Projects v2 を取得できませんでした: " + pErr.Error()
+			ov.ProjectsReason = "Projects v2 を取得できませんでした: " + projErr.Error()
 		}
 	} else {
 		ov.ProjectsAvailable = true
 		ov.Projects = projects
 	}
 
-	itemMap, verdictMap := s.buildSpecIndex(ctx)
 	enriched := enrichIssues(issues, ov.Projects, itemMap, verdictMap)
 	ov.Issues = enriched
 	ov.Milestones = milestones
 	ov.Releases = releases
 	ov.Readiness = computeMilestoneReadiness(milestones, enriched)
+
+	if s.canCacheExternalGitHubOverview() {
+		s.ghOverviewCacheMu.Lock()
+		if s.ghOverviewCache == nil {
+			s.ghOverviewCache = make(map[string]cachedGitHubOverview)
+		}
+		s.ghOverviewCache[cacheKey] = cachedGitHubOverview{
+			overview:  ov,
+			fetchedAt: time.Now(),
+		}
+		s.ghOverviewCacheMu.Unlock()
+	}
 
 	writeJSON(w, http.StatusOK, ov)
 }
@@ -385,6 +485,7 @@ func (s *Server) handleListGitHubIssues(w http.ResponseWriter, r *http.Request) 
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleCreateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.issue.create", "github_issues")
 	if !ok {
 		return
@@ -441,6 +542,7 @@ func (s *Server) handleCreateGitHubIssue(w http.ResponseWriter, r *http.Request)
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.issue.update", "issue:"+strings.TrimSpace(r.PathValue("number")))
 	if !ok {
 		return
@@ -540,6 +642,7 @@ func (s *Server) handleUpdateGitHubIssue(w http.ResponseWriter, r *http.Request)
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleCloseGitHubIssue(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.issue.close", "issue:"+strings.TrimSpace(r.PathValue("number")))
 	if !ok {
 		return
@@ -608,6 +711,7 @@ func (s *Server) handleListGitHubProjects(w http.ResponseWriter, r *http.Request
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleAddProjectItem(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.project.item.add", "github_projects")
 	if !ok {
 		return
@@ -642,6 +746,7 @@ func (s *Server) handleAddProjectItem(w http.ResponseWriter, r *http.Request) {
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleUpdateProjectItemStatus(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.project.item.status", "github_projects")
 	if !ok {
 		return
@@ -677,6 +782,7 @@ func (s *Server) handleUpdateProjectItemStatus(w http.ResponseWriter, r *http.Re
 // @relation(SPEC-019)
 // @relation(SPEC-021)
 func (s *Server) handleDeleteProjectItem(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.project.item.delete", "github_projects")
 	if !ok {
 		return
@@ -726,6 +832,7 @@ func (s *Server) handleListGitHubMilestones(w http.ResponseWriter, r *http.Reque
 // @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleCreateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.milestone.create", "github_milestones")
 	if !ok {
 		return
@@ -767,6 +874,7 @@ func (s *Server) handleCreateGitHubMilestone(w http.ResponseWriter, r *http.Requ
 // @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.milestone.update", "milestone:"+strings.TrimSpace(r.PathValue("number")))
 	if !ok {
 		return
@@ -813,6 +921,7 @@ func (s *Server) handleUpdateGitHubMilestone(w http.ResponseWriter, r *http.Requ
 // @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleDeleteGitHubMilestone(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.milestone.delete", "milestone:"+strings.TrimSpace(r.PathValue("number")))
 	if !ok {
 		return
@@ -984,6 +1093,7 @@ func (s *Server) handleReleaseNotesPreview(w http.ResponseWriter, r *http.Reques
 // @relation(SPEC-019)
 // @relation(SPEC-022)
 func (s *Server) handleCreateGitHubRelease(w http.ResponseWriter, r *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	actor, ok := s.requireAdmin(w, r, "github.release.create", "github_releases")
 	if !ok {
 		return

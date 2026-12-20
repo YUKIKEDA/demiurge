@@ -155,8 +155,7 @@
   let syncingGitOps = $state(false);
 
   onMount(() => {
-    loadAssurance(false);
-    loadStrategy(true);
+    void loadAssurance(false);
   });
 
   async function loadStrategy(silent = false) {
@@ -402,12 +401,45 @@
   }
 
   $effect(() => {
-    if (report?.live_run_status !== 'running') return;
-    const timer = window.setInterval(() => {
-      loadAssurance(true);
-    }, 1500);
-    return () => clearInterval(timer);
+    if (runningLive || report?.live_run_status !== 'running') return;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = window.setTimeout(async () => {
+        if (cancelled) return;
+        const stillRunning = await pollRunningAssurance();
+        if (!cancelled && stillRunning) {
+          scheduleNext();
+        }
+      }, 1500);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   });
+
+  async function pollRunningAssurance(): Promise<boolean> {
+    try {
+      const data = await apiFetch<AssuranceReport>('/api/assurance');
+      report = data;
+      initDefaultExpansion(data);
+      if (data.live_run_status !== 'running') {
+        const trendData = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(
+          () => null,
+        );
+        if (trendData) trends = trendData;
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   function initDefaultExpansion(rep: AssuranceReport) {
     if (initializedExpand) return;

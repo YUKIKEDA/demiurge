@@ -60,17 +60,42 @@ func (o OAuthConfig) Configured() bool {
 	return o.ClientID != "" && o.ClientSecret != ""
 }
 
-// DetectLocalCopilotCLI checks if the `copilot` binary is available on PATH.
+var (
+	copilotCLICacheMu       sync.Mutex
+	copilotCLICachedEnv     string
+	copilotCLICachedFound   bool
+	copilotCLICachedPath    string
+	copilotCLICachedChecked time.Time
+)
+
+// DetectLocalCopilotCLI checks if the `copilot` binary is available on PATH, caching PATH scans briefly.
 func DetectLocalCopilotCLI() (bool, string) {
-	if custom := strings.TrimSpace(os.Getenv("COPILOT_CLI_PATH")); custom != "" {
+	custom := strings.TrimSpace(os.Getenv("COPILOT_CLI_PATH"))
+	if custom != "" {
 		if _, err := os.Stat(custom); err == nil {
 			return true, custom
 		}
 	}
-	if p, err := exec.LookPath("copilot"); err == nil && p != "" {
-		return true, p
+
+	copilotCLICacheMu.Lock()
+	defer copilotCLICacheMu.Unlock()
+	if !copilotCLICachedChecked.IsZero() &&
+		copilotCLICachedEnv == custom &&
+		time.Since(copilotCLICachedChecked) < 30*time.Second {
+		return copilotCLICachedFound, copilotCLICachedPath
 	}
-	return false, ""
+
+	found := false
+	resolved := ""
+	if p, err := exec.LookPath("copilot"); err == nil && p != "" {
+		found = true
+		resolved = p
+	}
+	copilotCLICachedEnv = custom
+	copilotCLICachedFound = found
+	copilotCLICachedPath = resolved
+	copilotCLICachedChecked = time.Now()
+	return found, resolved
 }
 
 // SessionStore manages isolated per-user AI sessions keyed by HttpOnly cookie ID.

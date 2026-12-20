@@ -22,7 +22,20 @@ var ErrCycleDetected = errors.New("cycle detected in DAG item_links")
 var ErrNotFound = errors.New("record not found")
 
 type Store struct {
-	DB *sql.DB
+	DB     *sql.DB
+	ReadDB *sql.DB
+}
+
+func (s *Store) reader() *sql.DB {
+	if s != nil && s.ReadDB != nil {
+		return s.ReadDB
+	}
+	return s.DB
+}
+
+func isInMemorySQLitePath(path string) bool {
+	p := strings.ToLower(strings.TrimSpace(path))
+	return p == "" || p == ":memory:" || strings.Contains(p, "mode=memory")
 }
 
 type Item struct {
@@ -185,20 +198,37 @@ type ImplJob struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-// Open はSQLiteを開き、WAL・外部キー制約・スキーマを初期化する
+// Open はSQLiteを開き、WAL・外部キー制約・スキーマと読み取り専用コネクションプールを初期化する
 func Open(path string) (*Store, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", path)
+	dsn := fmt.Sprintf(
+		"file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)",
+		path,
+	)
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	conn.SetMaxOpenConns(1)
 
-	if err := applyMigrations(context.Background(), conn, defaultMigrations); err != nil {
+	if migErr := applyMigrations(context.Background(), conn, defaultMigrations); migErr != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("migrate schema: %w", err)
+		return nil, fmt.Errorf("migrate schema: %w", migErr)
 	}
-	return &Store{DB: conn}, nil
+
+	st := &Store{DB: conn}
+	if !isInMemorySQLitePath(path) {
+		readDSN := fmt.Sprintf("file:%s?_pragma=query_only(ON)&_pragma=busy_timeout(5000)", path)
+		if rConn, rErr := sql.Open("sqlite", readDSN); rErr == nil {
+			rConn.SetMaxOpenConns(4)
+			rConn.SetMaxIdleConns(4)
+			if pErr := rConn.Ping(); pErr == nil {
+				st.ReadDB = rConn
+			} else {
+				_ = rConn.Close()
+			}
+		}
+	}
+	return st, nil
 }
 
 // OpenReadOnly は既存のSQLiteファイルを読み取り専用（query_only=ON）で開き、意図しない書き込みを防止する
@@ -217,6 +247,9 @@ func OpenReadOnly(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error {
+	if s.ReadDB != nil {
+		_ = s.ReadDB.Close()
+	}
 	return s.DB.Close()
 }
 
@@ -399,7 +432,7 @@ func (s *Store) UpdateItem(ctx context.Context, key string, title, bodyMD, statu
 // LatestManualRevisionAt returns the timestamp of the latest post-creation item_revisions entry (version > 1).
 func (s *Store) LatestManualRevisionAt(ctx context.Context, itemID string) (time.Time, bool, error) {
 	var createdAt time.Time
-	err := s.DB.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT created_at
 		FROM item_revisions
 		WHERE item_id = ? AND version > 1
@@ -592,7 +625,7 @@ func (s *Store) ListItems(ctx context.Context, itemType, status, component strin
 	}
 	q += " ORDER BY updated_at DESC, key ASC"
 
-	rows, err := s.DB.QueryContext(ctx, q, args...)
+	rows, err := s.reader().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -666,7 +699,7 @@ func (s *Store) ListLinksForItem(ctx context.Context, itemID string) ([]ItemLink
 		JOIN items ti ON ti.id = l.target_id
 		WHERE l.source_id = ? OR l.target_id = ?
 		ORDER BY l.id ASC`
-	rows, err := s.DB.QueryContext(ctx, q, itemID, itemID)
+	rows, err := s.reader().QueryContext(ctx, q, itemID, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -1049,7 +1082,7 @@ func (s *Store) UpsertGitHubRepo(ctx context.Context, owner, repo, defaultBranch
 }
 
 func (s *Store) ListGitHubRepos(ctx context.Context) ([]GitHubRepo, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, owner, repo, default_branch, local_path, last_etag, last_polled_at FROM github_repos ORDER BY id ASC`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id, owner, repo, default_branch, local_path, last_etag, last_polled_at FROM github_repos ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1120,7 +1153,7 @@ func (s *Store) SaveConsistencyCheck(ctx context.Context, cc ConsistencyCheck) (
 }
 
 func (s *Store) ListConsistencyChecksForItem(ctx context.Context, itemID string) ([]ConsistencyCheck, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT c.id, c.item_id, i.key, c.pr_id, p.pr_number, p.html_url, c.checked_sha, c.verdict, c.summary, c.details_json, c.checked_at
 		FROM consistency_checks c
 		JOIN items i ON i.id = c.item_id
@@ -1142,12 +1175,181 @@ func (s *Store) ListConsistencyChecksForItem(ctx context.Context, itemID string)
 	return out, rows.Err()
 }
 
-// GetTraceMatrix は spec 一覧に上位 req・紐づく最新PR・最新整合性検証結果を結合して返す
+// AssuranceCacheFingerprint returns a compact snapshot signature of tables that affect AssuranceReport.
+func (s *Store) AssuranceCacheFingerprint(ctx context.Context) (string, error) {
+	var itemsSig, linksSig, revsSig, checksSig, prsSig, prLinksSig string
+	err := s.reader().QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(title) + LENGTH(body_md) + LENGTH(status) + LENGTH(component)), 0) FROM items),
+			(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM item_links),
+			(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM item_revisions),
+			(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM consistency_checks),
+			(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) || ':' || COALESCE(MAX(synced_at), '') || ':' || COALESCE(SUM(LENGTH(ci_status) + LENGTH(state) + LENGTH(head_sha)), 0) FROM github_pull_requests),
+			(SELECT COUNT(*) FROM item_pr_links)`).
+		Scan(&itemsSig, &linksSig, &revsSig, &checksSig, &prsSig, &prLinksSig)
+	if err != nil {
+		return "", err
+	}
+	return itemsSig + "|" + linksSig + "|" + revsSig + "|" + checksSig + "|" + prsSig + "|" + prLinksSig, nil
+}
+
+// ListAllItemLinks fetches all item_links rows in a single batch query to avoid N+1 lookups.
+func (s *Store) ListAllItemLinks(ctx context.Context) ([]ItemLink, error) {
+	rows, err := s.reader().QueryContext(ctx, `
+		SELECT l.id, l.source_id, si.key, l.target_id, ti.key, l.link_type, l.created_by, l.created_at
+		FROM item_links l
+		JOIN items si ON si.id = l.source_id
+		JOIN items ti ON ti.id = l.target_id
+		ORDER BY l.id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	links := make([]ItemLink, 0)
+	for rows.Next() {
+		var l ItemLink
+		if scanErr := rows.Scan(&l.ID, &l.SourceID, &l.SourceKey, &l.TargetID, &l.TargetKey, &l.LinkType, &l.CreatedBy, &l.CreatedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
+}
+
+// ListLatestConsistencyChecksByItem returns the latest ConsistencyCheck keyed by item_id in one query.
+func (s *Store) ListLatestConsistencyChecksByItem(ctx context.Context) (map[string]ConsistencyCheck, error) {
+	rows, err := s.reader().QueryContext(ctx, `
+		SELECT c.id, c.item_id, i.key, c.pr_id, p.pr_number, p.html_url, c.checked_sha, c.verdict, c.summary, c.details_json, c.checked_at
+		FROM consistency_checks c
+		JOIN items i ON i.id = c.item_id
+		JOIN github_pull_requests p ON p.id = c.pr_id
+		ORDER BY c.checked_at DESC, c.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]ConsistencyCheck)
+	for rows.Next() {
+		var c ConsistencyCheck
+		if scanErr := rows.Scan(&c.ID, &c.ItemID, &c.ItemKey, &c.PRID, &c.PRNumber, &c.PRURL, &c.CheckedSHA, &c.Verdict, &c.Summary, &c.DetailsJSON, &c.CheckedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		if _, exists := out[c.ItemID]; !exists {
+			out[c.ItemID] = c
+		}
+	}
+	return out, rows.Err()
+}
+
+// ListLatestManualRevisionsByItem returns the timestamp of the latest manual revision (version > 1) keyed by item_id.
+func (s *Store) ListLatestManualRevisionsByItem(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.reader().QueryContext(ctx, `
+		SELECT ir.item_id, ir.created_at
+		FROM item_revisions ir
+		JOIN (
+			SELECT item_id, MAX(version) AS max_ver
+			FROM item_revisions
+			WHERE version > 1
+			GROUP BY item_id
+		) m ON m.item_id = ir.item_id AND m.max_ver = ir.version`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]time.Time)
+	for rows.Next() {
+		var itemID string
+		var createdAt time.Time
+		if scanErr := rows.Scan(&itemID, &createdAt); scanErr != nil {
+			return nil, scanErr
+		}
+		out[itemID] = createdAt.UTC()
+	}
+	return out, rows.Err()
+}
+
+// GetTraceMatrix は spec 一覧に上位 req・紐づく最新PR・最新整合性検証結果を一括クエリで結合して返す
 func (s *Store) GetTraceMatrix(ctx context.Context) ([]TraceMatrixRow, error) {
 	specs, err := s.ListItems(ctx, "spec", "", "")
 	if err != nil {
 		return nil, err
 	}
+	if len(specs) == 0 {
+		return []TraceMatrixRow{}, nil
+	}
+
+	type reqInfo struct {
+		key   string
+		title string
+	}
+	parentReqBySpecID := make(map[string]reqInfo, len(specs))
+	if reqRows, rErr := s.reader().QueryContext(ctx, `
+		SELECT l.source_id, r.key, r.title
+		FROM item_links l
+		JOIN items r ON r.id = l.target_id
+		WHERE l.link_type = 'derives_from' AND r.item_type = 'req'
+		ORDER BY l.id ASC`); rErr == nil {
+		for reqRows.Next() {
+			var srcID, rk, rt string
+			if reqRows.Scan(&srcID, &rk, &rt) == nil {
+				if _, exists := parentReqBySpecID[srcID]; !exists {
+					parentReqBySpecID[srcID] = reqInfo{key: rk, title: rt}
+				}
+			}
+		}
+		_ = reqRows.Close()
+	}
+
+	type checkWithCI struct {
+		check    ConsistencyCheck
+		ciStatus string
+	}
+	latestCheckBySpecID := make(map[string]checkWithCI, len(specs))
+	if chkRows, cErr := s.reader().QueryContext(ctx, `
+		SELECT c.id, c.item_id, i.key, c.pr_id, p.pr_number, p.html_url, p.ci_status, c.checked_sha, c.verdict, c.summary, c.details_json, c.checked_at
+		FROM consistency_checks c
+		JOIN items i ON i.id = c.item_id
+		JOIN github_pull_requests p ON p.id = c.pr_id
+		ORDER BY c.checked_at DESC, c.id DESC`); cErr == nil {
+		for chkRows.Next() {
+			var c ConsistencyCheck
+			var ci string
+			if chkRows.Scan(&c.ID, &c.ItemID, &c.ItemKey, &c.PRID, &c.PRNumber, &c.PRURL, &ci, &c.CheckedSHA, &c.Verdict, &c.Summary, &c.DetailsJSON, &c.CheckedAt) == nil {
+				if _, exists := latestCheckBySpecID[c.ItemID]; !exists {
+					latestCheckBySpecID[c.ItemID] = checkWithCI{check: c, ciStatus: ci}
+				}
+			}
+		}
+		_ = chkRows.Close()
+	}
+
+	type fallbackPR struct {
+		id       int64
+		number   int
+		url      string
+		ciStatus string
+	}
+	fallbackPRBySpecID := make(map[string]fallbackPR)
+	if prRows, pErr := s.reader().QueryContext(ctx, `
+		SELECT l.item_id, p.id, p.pr_number, p.html_url, p.ci_status
+		FROM item_pr_links l
+		JOIN github_pull_requests p ON p.id = l.pr_id
+		ORDER BY p.updated_at_gh DESC`); pErr == nil {
+		for prRows.Next() {
+			var itemID string
+			var fp fallbackPR
+			if prRows.Scan(&itemID, &fp.id, &fp.number, &fp.url, &fp.ciStatus) == nil {
+				if _, exists := fallbackPRBySpecID[itemID]; !exists {
+					fallbackPRBySpecID[itemID] = fp
+				}
+			}
+		}
+		_ = prRows.Close()
+	}
+
 	out := make([]TraceMatrixRow, 0, len(specs))
 	for _, sp := range specs {
 		row := TraceMatrixRow{
@@ -1157,31 +1359,22 @@ func (s *Store) GetTraceMatrix(ctx context.Context) ([]TraceMatrixRow, error) {
 			Component: sp.Component,
 			Status:    sp.Status,
 		}
-		// 親 req を1件取得
-		_ = s.DB.QueryRowContext(ctx, `
-			SELECT r.key, r.title
-			FROM item_links l
-			JOIN items r ON r.id = l.target_id
-			WHERE l.source_id = ? AND l.link_type = 'derives_from' AND r.item_type = 'req'
-			LIMIT 1`, sp.ID).Scan(&row.ReqKey, &row.ReqTitle)
-
-		// 最新の検証結果を取得
-		checks, _ := s.ListConsistencyChecksForItem(ctx, sp.ID)
-		if len(checks) > 0 {
-			c := checks[0]
+		if rq, ok := parentReqBySpecID[sp.ID]; ok {
+			row.ReqKey = rq.key
+			row.ReqTitle = rq.title
+		}
+		if cw, ok := latestCheckBySpecID[sp.ID]; ok {
+			c := cw.check
 			row.LatestCheck = &c
 			row.PRID = c.PRID
 			row.PRNumber = c.PRNumber
 			row.PRURL = c.PRURL
-			_ = s.DB.QueryRowContext(ctx, `SELECT ci_status FROM github_pull_requests WHERE id = ?`, c.PRID).Scan(&row.CIStatus)
-		} else {
-			// 未検証だがPRリンクがある場合
-			_ = s.DB.QueryRowContext(ctx, `
-				SELECT p.id, p.pr_number, p.html_url, p.ci_status
-				FROM item_pr_links l
-				JOIN github_pull_requests p ON p.id = l.pr_id
-				WHERE l.item_id = ?
-				ORDER BY p.updated_at_gh DESC LIMIT 1`, sp.ID).Scan(&row.PRID, &row.PRNumber, &row.PRURL, &row.CIStatus)
+			row.CIStatus = cw.ciStatus
+		} else if fp, ok := fallbackPRBySpecID[sp.ID]; ok {
+			row.PRID = fp.id
+			row.PRNumber = fp.number
+			row.PRURL = fp.url
+			row.CIStatus = fp.ciStatus
 		}
 		out = append(out, row)
 	}

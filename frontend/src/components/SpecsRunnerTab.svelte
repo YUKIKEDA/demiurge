@@ -1,5 +1,6 @@
 <script lang="ts">
   // @relation(SPEC-017)
+  import { onMount, untrack } from 'svelte';
   import {
     apiFetch,
     type ACCoverageSummary,
@@ -180,6 +181,7 @@
   let editLintTimer: number | undefined;
   let editLintSeq = 0;
   let lastLoadedKey = '';
+  let lastLoadedComp = '';
   let initialized = false;
   let jobsPollTimer: number | undefined;
   let hadActiveJobs = false;
@@ -258,40 +260,47 @@
     };
   });
 
-  $effect(() => {
-    const comp = initialComponent;
-    const key = initialKey;
-    filterComponent = comp;
-    if (!initialized) {
-      initialized = true;
-      loadItems();
-      loadJobs();
-      loadTree();
-    } else {
-      loadItems();
-    }
-    if (key && key !== lastLoadedKey) {
-      lastLoadedKey = key;
-      selectItem(key, false, true);
-    } else if (!key && lastLoadedKey) {
-      lastLoadedKey = '';
-      selectedItem = null;
-      selectedLinks = [];
-      selectedEARS = null;
-      selectedACCoverage = null;
-      selectedImpls = [];
-      selectedTests = [];
-      detailSubTab = 'content';
-      impactData = null;
-      revisions = [];
-      editMode = false;
-    }
+  onMount(() => {
     return () => {
       clearTimeout(editLintTimer);
       runnerAbort?.abort();
       runnerAbort = null;
       stopJobsPolling();
     };
+  });
+
+  $effect(() => {
+    const comp = initialComponent;
+    const key = initialKey;
+    untrack(() => {
+      const compChanged = comp !== lastLoadedComp;
+      filterComponent = comp;
+      lastLoadedComp = comp;
+      if (!initialized) {
+        initialized = true;
+        void loadItems();
+        void loadJobs();
+        void loadTree();
+      } else if (compChanged) {
+        void loadItems();
+      }
+      if (key && key !== lastLoadedKey) {
+        lastLoadedKey = key;
+        void selectItem(key, false, true);
+      } else if (!key && lastLoadedKey) {
+        lastLoadedKey = '';
+        selectedItem = null;
+        selectedLinks = [];
+        selectedEARS = null;
+        selectedACCoverage = null;
+        selectedImpls = [];
+        selectedTests = [];
+        detailSubTab = 'content';
+        impactData = null;
+        revisions = [];
+        editMode = false;
+      }
+    });
   });
 
   async function loadTree() {
