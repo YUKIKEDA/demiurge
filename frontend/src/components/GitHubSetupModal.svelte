@@ -3,6 +3,7 @@
   // @relation(SPEC-018)
   // @relation(SPEC-019)
   // @relation(SPEC-020)
+  // @relation(SPEC-023)
   import {
     apiFetch,
     type AIProviderConfig,
@@ -44,6 +45,7 @@
 
   let activeTab = $state<'github' | 'copilot'>('github');
   let rechecking = $state(false);
+  let aiMethodInitialized = false;
 
   // Admin RBAC state (SPEC-019 / SPEC-020)
   let adminStatus = $state<AdminStatus>({
@@ -73,7 +75,7 @@
     team_configured: false,
     team_provider: 'mock',
   });
-  let personalMethod = $state<'oauth' | 'local-cli' | 'pat'>('pat');
+  let personalMethod = $state<'oauth' | 'local-cli' | 'pat' | 'api-key'>('pat');
   let availableModels = $state<AvailableModel[]>([]);
   let loadingModels = $state(false);
   let modelsError = $state('');
@@ -132,12 +134,15 @@
       ]);
       aiSession = sess;
       aiConfig = cfg;
-      if (sess.oauth_available) {
-        personalMethod = 'oauth';
-      } else if (sess.local_cli_detected) {
-        personalMethod = 'local-cli';
-      } else {
-        personalMethod = 'pat';
+      if (!aiMethodInitialized) {
+        aiMethodInitialized = true;
+        if (sess.oauth_available) {
+          personalMethod = 'oauth';
+        } else if (sess.local_cli_detected || sess.detected_clis?.copilot) {
+          personalMethod = 'local-cli';
+        } else {
+          personalMethod = 'pat';
+        }
       }
       if (sess.connected || sess.effective_scope !== 'mock') {
         await loadAvailableModels();
@@ -246,7 +251,7 @@
           class="modal-tab {activeTab === 'copilot' ? 'active' : ''}"
           onclick={() => (activeTab = 'copilot')}
         >
-          GitHub Copilot SDK
+          AI / GitHub Copilot SDK
         </button>
       </div>
     </div>

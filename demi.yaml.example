@@ -15,11 +15,13 @@ github:
       local_path: "" # ローカルWorktree実行を使う場合のGitリポジトリパス
 
 ai:
-  # auto / copilot_sdk / http / cli / mock
+  # auto / copilot-sdk / antigravity-cli / claude-cli / codex-cli / gemini-cli / anthropic / openai / gemini / http / cli / mock
   provider: "auto"
   model: "gpt-5"
-  cli_path: ""   # 例: C:\Program Files\GitHub Copilot CLI\copilot.exe
+  cli_path: ""   # 例: C:\Program Files\GitHub Copilot CLI\copilot.exe または agy / claude / codex / gemini のパス
   cli_url: ""    # 既存のCopilot CLIサーバーへ接続する場合 (例: localhost:4321)
+  api_url: ""    # 任意のAPIエンドポイント上書き (http / openai / anthropic / gemini)
+  api_key: ""    # .env や環境変数 (ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / DEMI_AI_API_KEY) での指定を推奨
 
 runner:
   agent_cmd: ""  # Copilot SDK以外を使う場合の外部エージェントコマンド

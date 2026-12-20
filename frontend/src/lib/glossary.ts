@@ -85,11 +85,11 @@ export const GLOSSARY = {
   },
   aiChat: {
     label: 'AI アシスタント',
-    help: '現在の画面・選択中アイテムの文脈を引き継いで GitHub Copilot SDK と対話し、仕様レビューや影響分析を行います。',
+    help: '現在の画面・選択中アイテムの文脈を引き継いで接続済み AI プロバイダ（GitHub Copilot SDK / Claude / Codex / Gemini・Antigravity）と対話し、仕様レビューや影響分析を行います。',
   },
   copilotSdkSetup: {
-    label: 'GitHub Copilot SDK',
-    help: '公式 GitHub Copilot Go SDK を含む AI プロバイダの設定・動的切替・疎通テストを行います。',
+    label: 'AI プロバイダ / GitHub Copilot SDK',
+    help: 'GitHub Copilot SDK・Claude・Codex・Gemini / Antigravity を含む AI プロバイダの設定・動的切替・疎通テストを行います。',
   },
   githubSetup: {
     label: 'GitHub 連携を設定',
@@ -395,14 +395,27 @@ export function aiProviderJa(provider?: string | null): string {
   const key = (provider ?? '').trim().toLowerCase();
   if (!key || key === '-') return '未設定';
   if (key === 'mock' || key.startsWith('mock-')) return 'オフライン検証 AI';
-  if (key === 'copilot-sdk' || key.startsWith('copilot-sdk')) return 'GitHub Copilot SDK';
-  if (key === 'http' || key.includes('openai') || key.includes('http')) return 'OpenAI 互換 API';
+  if (
+    key === 'copilot-sdk' ||
+    key.startsWith('copilot-sdk') ||
+    key.startsWith('github-copilot-sdk')
+  )
+    return 'GitHub Copilot SDK';
+  if (key.startsWith('antigravity-cli') || key.startsWith('antigravity') || key.startsWith('agy'))
+    return 'Antigravity CLI (Gemini)';
+  if (key.startsWith('gemini-cli')) return 'Google Gemini CLI';
+  if (key.startsWith('gemini')) return 'Google Gemini API';
+  if (key.startsWith('claude-cli')) return 'Claude Code CLI';
+  if (key.startsWith('anthropic') || key.startsWith('claude')) return 'Claude API (Anthropic)';
+  if (key.startsWith('codex-cli')) return 'OpenAI Codex CLI';
+  if (key.startsWith('openai')) return 'OpenAI / Codex API';
+  if (key === 'http' || key.includes('http')) return 'OpenAI 互換 API';
   if (key === 'cli' || key.includes('cli')) return 'Copilot CLI';
   if (key === 'error') return '接続エラー';
   return provider ?? 'AI プロバイダ';
 }
 
-/** Formats personal Copilot connection mode into user-friendly Japanese labels. */
+/** Formats personal AI connection mode into user-friendly Japanese labels. */
 export function aiConnectionModeJa(mode?: string | null): string {
   switch ((mode ?? '').trim()) {
     case 'oauth':
@@ -411,6 +424,8 @@ export function aiConnectionModeJa(mode?: string | null): string {
       return 'ローカル CLI';
     case 'pat':
       return '個人トークン';
+    case 'api-key':
+      return '個人 API キー';
     default:
       return '個人セッション';
   }

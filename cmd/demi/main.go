@@ -326,7 +326,7 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	}
 }
 
-// @relation(SPEC-018)
+// @relation(SPEC-018, SPEC-023#AC-1)
 func initTeamAIClient(ctx context.Context, store *db.Store, cfg config.Config) ai.Client {
 	if store != nil {
 		raw, err := store.GetAppSetting(ctx, teamAIConfigSettingKey)
@@ -334,7 +334,8 @@ func initTeamAIClient(ctx context.Context, store *db.Store, cfg config.Config) a
 			var persisted ai.ProviderConfig
 			if uErr := json.Unmarshal([]byte(raw), &persisted); uErr == nil {
 				defaultTok := strings.TrimSpace(cfg.AI.APIKey)
-				if defaultTok == "" {
+				pNorm := ai.NormalizeProvider(persisted.Provider)
+				if defaultTok == "" && (pNorm == "copilot-sdk" || pNorm == "http") {
 					defaultTok = strings.TrimSpace(cfg.GitHub.Token)
 				}
 				if cl, desc, bErr := ai.BuildClientFromConfig(persisted, defaultTok); bErr == nil {
@@ -354,29 +355,8 @@ func initTeamAIClient(ctx context.Context, store *db.Store, cfg config.Config) a
 }
 
 func buildAIClient(cfg config.Config) ai.Client {
-	switch cfg.AI.Provider {
-	case "copilot_sdk":
-		return &ai.CopilotSDKClient{
-			Model:   cfg.AI.Model,
-			CLIPath: cfg.AI.CLIPath,
-			CLIUrl:  cfg.AI.CLIUrl,
-			Token:   cfg.GitHub.Token,
-		}
-	case "http":
-		tok := cfg.AI.APIKey
-		if tok == "" {
-			tok = cfg.GitHub.Token
-		}
-		return &ai.CopilotHTTPClient{
-			Endpoint: cfg.AI.APIUrl,
-			Token:    tok,
-			Model:    cfg.AI.Model,
-		}
-	case "cli":
-		return &ai.CLIClient{Command: cfg.AI.CLICmd}
-	case "mock":
-		return &ai.MockClient{}
-	default:
+	rawProvider := strings.ToLower(strings.TrimSpace(cfg.AI.Provider))
+	if rawProvider == "" || rawProvider == "auto" {
 		if cfg.AI.CLIPath != "" || cfg.AI.CLIUrl != "" {
 			return &ai.CopilotSDKClient{
 				Model:   cfg.AI.Model,
@@ -397,6 +377,26 @@ func buildAIClient(cfg config.Config) ai.Client {
 		}
 		return ai.NewDefaultClient()
 	}
+
+	provider := ai.NormalizeProvider(rawProvider)
+	defaultTok := strings.TrimSpace(cfg.AI.APIKey)
+	if defaultTok == "" && (provider == "copilot-sdk" || provider == "http") {
+		defaultTok = strings.TrimSpace(cfg.GitHub.Token)
+	}
+	cl, _, err := ai.BuildClientFromConfig(ai.ProviderConfig{
+		Provider: provider,
+		Model:    cfg.AI.Model,
+		CLIPath:  cfg.AI.CLIPath,
+		CLIUrl:   cfg.AI.CLIUrl,
+		CLICmd:   cfg.AI.CLICmd,
+		APIUrl:   cfg.AI.APIUrl,
+		Token:    defaultTok,
+	}, defaultTok)
+	if err != nil {
+		log.Printf("[ai] failed to build configured provider %q, falling back to mock: %v", rawProvider, err)
+		return &ai.MockClient{}
+	}
+	return cl
 }
 
 type cliEvidencePackOptions struct {

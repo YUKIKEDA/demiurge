@@ -170,7 +170,7 @@
         onNotify('AI チャットエラー: ' + errMsg, 'error');
         updateAssistantMessage(assistantId, (m) => ({
           ...m,
-          content: `応答の取得に失敗しました: \`${errMsg}\`\n\n右上のプロバイダ表示から **GitHub Copilot SDK** 設定と接続テストを確認してください。`,
+          content: `応答の取得に失敗しました: \`${errMsg}\`\n\n右上のプロバイダ表示から **AI プロバイダ** 設定と接続テストを確認してください。`,
           provider: health?.ai_provider || 'error',
           streaming: false,
         }));
@@ -203,7 +203,7 @@
         class="provider-pill {health?.ai_configured ? 'live' : 'mock'}"
         onclick={onOpenCopilotSettings}
         title={health?.ai_scope === 'personal'
-          ? `個人 Copilot (${health.ai_login || '接続済'}) — クリックして設定を開く`
+          ? `個人 AI (${aiProviderJa(health.ai_provider)} · ${health.ai_login || '接続済'}) — クリックして設定を開く`
           : health?.ai_scope === 'team'
             ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）— クリックして設定を開く`
             : `${aiProviderJa(health?.ai_provider)} — クリックして設定を開く`}
@@ -212,7 +212,7 @@
         <Icon name="cpu" size={12} class="pill-ico" />
         <span class="provider-pill-text">
           {health?.ai_scope === 'personal'
-            ? `個人 (${health.ai_login || 'Copilot'})`
+            ? `個人 (${health.ai_login || aiProviderJa(health.ai_provider)})`
             : health?.ai_scope === 'team'
               ? 'チーム共通 AI'
               : aiProviderJa(health?.ai_provider)}
@@ -248,7 +248,7 @@
     </span>
     {#if !health?.ai_configured}
       <button type="button" class="ctx-link" onclick={onOpenCopilotSettings}>
-        Copilot SDK を有効化 →
+        AI プロバイダを有効化 →
       </button>
     {/if}
   </div>
