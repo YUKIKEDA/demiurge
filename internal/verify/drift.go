@@ -353,7 +353,7 @@ func buildGitHistoryGraph(ctx context.Context, gitBin, repoRoot, headSHA string,
 		return graph
 	}
 
-	args := []string{"log", "--parents", "-c", "--format=COMMIT\t%H\t%P\t%at", "--name-only", "HEAD"}
+	args := []string{"log", "--date-order", "--parents", "-c", "--format=COMMIT\t%H\t%P\t%at", "--name-only", "HEAD"}
 	if len(cleanPaths) > 0 {
 		totalChars := 0
 		for _, p := range cleanPaths {

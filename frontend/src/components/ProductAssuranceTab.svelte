@@ -155,7 +155,7 @@
   let syncingGitOps = $state(false);
 
   onMount(() => {
-    void loadAssurance(false);
+    void loadAssurance(false, false);
   });
 
   async function loadStrategy(silent = false) {
@@ -433,6 +433,9 @@
           () => null,
         );
         if (trendData) trends = trendData;
+        if (viewMode === 'strategy') {
+          void loadStrategy(true);
+        }
         return false;
       }
       return true;
@@ -455,13 +458,17 @@
     expandedSpecs = next;
   }
 
-  async function loadAssurance(silent = false) {
+  async function loadAssurance(silent = false, refreshStrategy = true) {
     if (!silent) loading = true;
     try {
-      const [data, trendData] = await Promise.all([
+      const tasks: [Promise<AssuranceReport>, Promise<AssuranceTrendsResponse | null>, Promise<void>?] = [
         apiFetch<AssuranceReport>('/api/assurance'),
         apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => null),
-      ]);
+      ];
+      if (refreshStrategy && viewMode === 'strategy') {
+        tasks.push(loadStrategy(true));
+      }
+      const [data, trendData] = await Promise.all(tasks);
       report = data;
       if (trendData) trends = trendData;
       initDefaultExpansion(data);
@@ -537,6 +544,9 @@
       }
       if (finalReport) {
         trends = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => trends);
+        if (viewMode === 'strategy') {
+          void loadStrategy(true);
+        }
         const rep = finalReport as AssuranceReport;
         const s = rep.summary;
         onNotify(

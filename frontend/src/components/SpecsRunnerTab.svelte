@@ -274,14 +274,16 @@
     const key = initialKey;
     untrack(() => {
       const compChanged = comp !== lastLoadedComp;
-      filterComponent = comp;
-      lastLoadedComp = comp;
       if (!initialized) {
+        filterComponent = comp;
+        lastLoadedComp = comp;
         initialized = true;
         void loadItems();
         void loadJobs();
         void loadTree();
       } else if (compChanged) {
+        filterComponent = comp;
+        lastLoadedComp = comp;
         void loadItems();
       }
       if (key && key !== lastLoadedKey) {

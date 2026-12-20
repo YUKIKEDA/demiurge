@@ -341,7 +341,7 @@ func (s *Server) handleGetAssurance(w http.ResponseWriter, r *http.Request) {
 	if etag != "" {
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "private, no-cache")
-		if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" && inm == etag {
+		if etagMatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -350,6 +350,23 @@ func (s *Server) handleGetAssurance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(rawJSON)
 	_, _ = w.Write([]byte{'\n'})
+}
+
+func etagMatchesIfNoneMatch(headerVal, etag string) bool {
+	raw := strings.TrimSpace(headerVal)
+	if raw == "" || etag == "" {
+		return false
+	}
+	if raw == "*" {
+		return true
+	}
+	for _, part := range strings.Split(raw, ",") {
+		cand := strings.TrimSpace(part)
+		if cand == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleRunAssuranceVerify(w http.ResponseWriter, r *http.Request) {

@@ -117,7 +117,7 @@ func TestAssuranceETagAndParallelGitHubWorkspaceOverview(t *testing.T) {
 	}
 
 	req304 := httptest.NewRequest(http.MethodGet, "/api/assurance", nil)
-	req304.Header.Set("If-None-Match", etag)
+	req304.Header.Set("If-None-Match", `W/"stale000000000000", `+etag)
 	rec304 := httptest.NewRecorder()
 	mux.ServeHTTP(rec304, req304)
 	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {

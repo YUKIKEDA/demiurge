@@ -681,10 +681,11 @@ type reportCacheKey struct {
 }
 
 type reportFlight struct {
-	key  reportCacheKey
-	done chan struct{}
-	rep  AssuranceReport
-	err  error
+	key     reportCacheKey
+	waiters int
+	done    chan struct{}
+	rep     AssuranceReport
+	err     error
 }
 
 type cachedEARSLint struct {
@@ -722,6 +723,8 @@ type AssuranceEngine struct {
 	inflight         *reportFlight
 	cachedGitGraph   *gitHistoryGraph
 	earsCache        map[string]cachedEARSLint
+
+	testOnBuildUncached func()
 }
 
 func NewAssuranceEngine(store *db.Store, specsDir, repoRoot string) *AssuranceEngine {
@@ -1093,6 +1096,9 @@ func (e *AssuranceEngine) BuildReportJSON(ctx context.Context) ([]byte, string, 
 // Results are memoized against DB state, Git HEAD SHA, specs directory mtime, and live runner state,
 // with concurrent callers coalesced onto a single in-flight build.
 func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, error) {
+	if err := ctx.Err(); err != nil {
+		return AssuranceReport{}, err
+	}
 	cacheKey, gitState, canCache := e.inspectCacheState(ctx)
 	if canCache {
 		e.cacheMu.Lock()
@@ -1103,6 +1109,7 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		}
 		if e.inflight != nil && e.inflight.key == cacheKey {
 			fl := e.inflight
+			fl.waiters++
 			e.cacheMu.Unlock()
 			select {
 			case <-fl.done:
@@ -1121,7 +1128,11 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		e.inflight = fl
 		e.cacheMu.Unlock()
 
-		rep, err := e.buildReportUncached(ctx, gitState)
+		// Isolate shared flight from individual caller request cancellation so an aborted leader tab
+		// does not fail concurrent coalesced callers waiting on fl.done.
+		buildCtx, cancelBuild := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		rep, err := e.buildReportUncached(buildCtx, gitState)
+		cancelBuild()
 
 		e.cacheMu.Lock()
 		fl.rep = rep
@@ -1138,6 +1149,10 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		}
 		close(fl.done)
 		e.cacheMu.Unlock()
+
+		if err == nil && ctx.Err() != nil {
+			return AssuranceReport{}, ctx.Err()
+		}
 		return rep, err
 	}
 
@@ -1145,6 +1160,9 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 }
 
 func (e *AssuranceEngine) buildReportUncached(ctx context.Context, driftState gitRepoState) (AssuranceReport, error) {
+	if hook := e.testOnBuildUncached; hook != nil {
+		hook()
+	}
 	allItems, err := e.Store.ListItems(ctx, "", "", "")
 	if err != nil {
 		return AssuranceReport{}, err
