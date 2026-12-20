@@ -450,7 +450,7 @@
       {#if viewStep === 1}
         <div class="card" data-testid="wizard-panel-1">
           <h3 class="mt-0 section-h3">
-            <Icon name="file-plus" size={15} class="ico-warn" />
+            <Icon name="file-plus" size={15} class="ico-muted" />
             ステップ 1: 要望・議事録の入力
           </h3>
           <p class="muted mt-0">
@@ -587,7 +587,7 @@
 
         <div class="card">
           <h3 class="mt-0 section-h3">
-            <Icon name="sparkles" size={15} class="ico-warn" />
+            <Icon name="sparkles" size={15} class="ico-muted" />
             ステップ 2: AI深掘り質問（ターン {turnCount}/3）
           </h3>
           <p>{summary}</p>

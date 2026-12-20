@@ -194,7 +194,7 @@
 <aside class="ai-dock" class:overlay={overlay} data-testid="ai-chat-panel" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
   <div class="ai-dock-header">
     <div class="ai-dock-title">
-      <Icon name="sparkles" size={16} class="ico-warn" />
+      <Icon name="sparkles" size={15} class="ico-muted" />
       <span>{GLOSSARY.aiChat.label}</span>
     </div>
     <div class="ai-dock-actions">

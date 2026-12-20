@@ -750,7 +750,7 @@
                 >
                   <Icon name={stCollapsed ? 'chevron-right' : 'chevron-down'} size={13} />
                 </button>
-                <Icon name="users" size={13} class="ico-warn" />
+                <Icon name="users" size={13} class="ico-muted" />
                 <div class="tree-text">
                   <div class="tree-key-line">
                     <span class="item-key">{st.story.key}</span>
@@ -761,7 +761,7 @@
               </div>
 
               {#if !stCollapsed}
-                {#each st.requirements as rq (rq.req.key)}
+                {#each st.requirements as rq (`${st.story.key}:${rq.req.key}`)}
                   {@const rqNodeId = `${st.story.key}:${rq.req.key}`}
                   {@const rqCollapsed = !!collapsedNodes[rqNodeId]}
                   <div
@@ -790,7 +790,7 @@
                   </div>
 
                   {#if !rqCollapsed}
-                    {#each rq.specs as sp (sp.spec.key)}
+                    {#each rq.specs as sp (`${st.story.key}:${rq.req.key}:${sp.spec.key}`)}
                       <button
                         type="button"
                         class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
@@ -826,7 +826,7 @@
                   <div class="tree-title">{rq.req.title}</div>
                 </div>
               </button>
-              {#each rq.specs as sp (sp.spec.key)}
+              {#each rq.specs as sp (`direct:${rq.req.key}:${sp.spec.key}`)}
                 <button
                   type="button"
                   class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
@@ -1157,7 +1157,7 @@
                   onclick={onRequestAdminLogin}
                   title="削除や実装ランナーを実行するには管理者ログインが必要です"
                 >
-                  <Icon name="shield-check" size={13} class="ico-warn" />
+                  <Icon name="shield-check" size={13} class="ico-muted" />
                   管理者ログイン
                 </button>
               {/if}
@@ -1321,7 +1321,11 @@
     grid-template-columns: minmax(150px, 1.8fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 8px;
     align-items: center;
-    padding: 10px 12px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 0 0 10px 0;
     margin-bottom: 12px;
     flex-shrink: 0;
     min-width: 0;

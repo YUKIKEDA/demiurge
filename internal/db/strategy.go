@@ -366,7 +366,7 @@ func (s *Store) ListStrategyThemes(ctx context.Context, status string) ([]Strate
 	}
 	q += ` ORDER BY priority_score DESC, key ASC`
 
-	rows, err := s.DB.QueryContext(ctx, q, args...)
+	rows, err := s.reader().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

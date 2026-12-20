@@ -359,7 +359,7 @@
   <div class="header disc-header">
     <div class="disc-title-row">
       <h2>
-        <Icon name="compass" size={18} class="ico-ok" />
+        <Icon name="compass" size={18} class="ico-muted" />
         {GLOSSARY.navDiscovery.label}
         <HelpTooltip
           text="生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします"

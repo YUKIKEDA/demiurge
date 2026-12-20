@@ -488,9 +488,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog).toContainText('サーバー GitHub 認証');
     await expect(dialog).toContainText('監視リポジトリ一覧');
 
-    // 管理者認証後にモーダル内から監視リポジトリを登録できること
+    // 管理者認証タブへ切り替えて認証後、GitHub 連携タブから監視リポジトリを登録できること
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
     await dialog.getByRole('button', { name: '管理者として認証' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await dialog.getByLabel('GitHub オーナー').fill('YUKIKEDA');
     await dialog.getByLabel('GitHub リポジトリ名').fill('demiurge');
     await dialog.getByRole('button', { name: '追加' }).click();
@@ -608,8 +610,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     expect(modalMetrics).toBeLessThanOrEqual(8);
 
-    // 2. GitHub Copilot SDK タブへ切り替え、2層認証UI・ダークテーマpassword入力・個人セッション接続/解除・管理者設定折りたたみを確認
-    await dialog.getByRole('tab', { name: /GitHub Copilot SDK/ }).click();
+    // 2. 個人 AI タブへ切り替え、ダークテーマpassword入力・個人セッション接続/解除・チーム共通AI分離を確認
+    await dialog.getByRole('tab', { name: /個人 AI/ }).click();
     await expect(dialog.getByTestId('ai-scope-status')).toBeVisible();
     await dialog.getByRole('radio', { name: '個人 PAT' }).click();
 
@@ -639,11 +641,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // 3. サイドバーの AI プロバイダー表示クリックで直接 Copilot SDK タブが開くこと
+    // 3. サイドバーの AI プロバイダー表示クリックで直接「個人 AI」タブが開くこと
     await page.getByTestId('sidebar-copilot-btn').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(
-      page.getByRole('dialog').getByRole('tab', { name: /GitHub Copilot SDK/ }),
+      page.getByRole('dialog').getByRole('tab', { name: /個人 AI/ }),
     ).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
 
@@ -756,8 +758,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog.getByTestId('admin-auth-gate')).toBeVisible();
 
     const adminToken = process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret';
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByTestId('admin-token-input').fill(adminToken);
     await dialog.getByRole('button', { name: '管理者として認証' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await expect(dialog.getByTestId('admin-repo-form')).toBeVisible();
     await dialog.getByLabel('GitHub オーナー').fill('e2e-org');
     await dialog.getByLabel('GitHub リポジトリ名').fill('e2e-repo');
@@ -765,7 +769,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog.getByText('e2e-org/e2e-repo')).toBeVisible();
     await dialog.getByRole('button', { name: 'e2e-org/e2e-repo を削除' }).click();
     await expect(dialog.getByText('e2e-org/e2e-repo')).toHaveCount(0);
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByRole('button', { name: '管理者ログアウト' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await expect(dialog.getByTestId('admin-repo-form')).toHaveCount(0);
     await dialog.getByTestId('modal-close-btn').click();
     await expect(dialog).toHaveCount(0);
@@ -1831,19 +1837,19 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await geminiKeyRadio.click();
     await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    // 管理者ログイン時、チーム共通 AI アコーディオンから全11プロバイダを選択でき、ラジオ選択も維持されること
-    await dlg.getByTestId('toggle-admin-login-btn').click();
+    // 管理者ログイン時、チーム共通 AI タブから全11プロバイダを選択できること
+    await dlg.getByRole('tab', { name: /管理者認証/ }).click();
     await dlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
     await dlg.getByRole('button', { name: '管理者として認証' }).click();
-    await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    await dlg.getByTestId('admin-ai-toggle').click();
+    await dlg.getByRole('tab', { name: /チーム共通 AI/ }).click();
     const providerCombo = dlg.getByRole('combobox', { name: 'AI プロバイダ' });
     await providerCombo.click();
     const options = dlg.locator('.ds-menu[role="listbox"] [role="option"]');
     await expect(options).toHaveCount(11);
     await page.keyboard.press('Escape');
 
+    await dlg.getByRole('tab', { name: /管理者認証/ }).click();
     await dlg.getByRole('button', { name: '管理者ログアウト' }).click();
     await dlg.getByTestId('modal-close-btn').click();
 

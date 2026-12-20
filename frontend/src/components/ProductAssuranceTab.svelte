@@ -69,6 +69,7 @@
   let report = $state<AssuranceReport | null>(null);
   let trends = $state<AssuranceTrendsResponse | null>(null);
   let loading = $state(true);
+  let loadError = $state('');
   let runningLive = $state(false);
   let liveAbort: AbortController | null = null;
   let liveStreamStatus = $state('');
@@ -459,24 +460,30 @@
   }
 
   async function loadAssurance(silent = false, refreshStrategy = true) {
-    if (!silent) loading = true;
+    if (!silent) {
+      loading = true;
+      loadError = '';
+    }
+    const trendsPromise = apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(
+      () => null,
+    );
+    if (refreshStrategy && viewMode === 'strategy') {
+      void loadStrategy(true);
+    }
     try {
-      const tasks: [Promise<AssuranceReport>, Promise<AssuranceTrendsResponse | null>, Promise<void>?] = [
-        apiFetch<AssuranceReport>('/api/assurance'),
-        apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => null),
-      ];
-      if (refreshStrategy && viewMode === 'strategy') {
-        tasks.push(loadStrategy(true));
-      }
-      const [data, trendData] = await Promise.all(tasks);
+      const data = await apiFetch<AssuranceReport>('/api/assurance');
       report = data;
-      if (trendData) trends = trendData;
+      loadError = '';
       initDefaultExpansion(data);
     } catch (e) {
-      if (!silent) onNotify('Assurance 取得失敗: ' + (e as Error).message, 'error');
+      const msg = (e as Error).message;
+      if (!report) loadError = msg;
+      if (!silent) onNotify('Assurance 取得失敗: ' + msg, 'error');
     } finally {
       if (!silent) loading = false;
     }
+    const trendData = await trendsPromise;
+    if (trendData) trends = trendData;
   }
 
   function cancelLiveVerify() {
@@ -747,9 +754,9 @@
 
 <div class="assurance-shell">
 <div class="header assurance-header">
-  <div>
+  <div class="assurance-header-left">
     <h2>
-      <Icon name="shield-check" size={20} class="ico-ok" />
+      <Icon name="shield-check" size={18} class="ico-muted" />
       {GLOSSARY.navAssurance.label}
       <HelpTooltip text={GLOSSARY.navAssurance.help} label="品質ダッシュボードの説明" align="left" />
     </h2>
@@ -813,6 +820,17 @@
     <Icon name="loader" size={16} class="spin" />
     {GLOSSARY.productCharter.label}と品質保証チェーンを読み込み中...
   </div>
+{:else if loadError && !report}
+  <div class="card error-state-row" role="alert">
+    <div class="error-state-copy">
+      <Icon name="alert-triangle" size={16} class="ico-ng" />
+      <span>品質データの読み込みに失敗しました: {loadError}</span>
+    </div>
+    <button type="button" class="btn secondary small" onclick={() => loadAssurance(false)}>
+      <Icon name="refresh" size={13} />
+      再読み込み
+    </button>
+  </div>
 {:else if report}
   <div class={viewMode === 'strategy' ? 'strategy-view' : 'wb-body'} data-testid={viewMode === 'strategy' ? 'strategy-view' : undefined}>
   {#if viewMode === 'strategy'}
@@ -855,7 +873,7 @@
             <p class="muted small-txt">未定義</p>
           {:else}
             <ul class="persona-list">
-              {#each report.product.personas as p (p.role)}
+              {#each report.product.personas as p, i (`${p.role}-${i}`)}
                 <li>
                   <strong>{p.role}</strong>
                   <span>{p.goal}</span>
@@ -1093,7 +1111,7 @@
       {#if (sum.drift_warning_specs ?? 0) > 0}<button type="button" class="badge warn" data-testid="assurance-drift-banner" onclick={() => (statusFilter = statusFilter === 'drift' ? 'all' : 'drift')}>ドリフト疑い {sum.drift_warning_specs}件</button>{/if}
       {#if report.orphan_keys.length > 0}<span class="badge ng">未登録参照 {report.orphan_keys.length}件</span>{/if}
     </div>
-    <button type="button" class="btn ghost small" data-testid="charter-btn" aria-label="プロダクト方針（対象ユーザー・設計原則・非目標）" onclick={() => (charterView = true)}><Icon name="compass" size={13} class="ico-warn" /> {report.product.name} {GLOSSARY.productCharter.label}</button>
+    <button type="button" class="btn ghost small" data-testid="charter-btn" aria-label="プロダクト方針（対象ユーザー・設計原則・非目標）" onclick={() => (charterView = true)}><Icon name="compass" size={13} class="ico-muted" /> {report.product.name} {GLOSSARY.productCharter.label}</button>
   </section>
   <div class="chain-toolbar">
     <div class="search-wrap toolbar-search">
@@ -1147,7 +1165,7 @@
       <div class="strategy-bar">
         <div class="strategy-bar-left">
           <h3>
-            <Icon name="target" size={16} class="ico-ok" />
+            <Icon name="target" size={15} class="ico-muted" />
             戦略テーマ・成功指標 KPI 進捗
             <HelpTooltip
               text="各戦略テーマに対象ペルソナ・KPI・ユーザーストーリー紐づけを必須とし、配下の要件・仕様の記述ルール準拠率と実測テスト PASS 率を自動集約します。"
@@ -1390,7 +1408,7 @@
 
 
         <div class="spec-list">
-          {#each rq.specs as sp (sp.spec.key)}
+          {#each rq.specs as sp (`${rq.req.key}:${sp.spec.key}`)}
             {@const isOpen = !!expandedSpecs[sp.spec.key]}
             {@const spIcon = statusIcon(sp.assurance_status)}
             {@const tm = testMetric(sp)}
@@ -1455,7 +1473,7 @@
                       {#if sp.drift.drifted_files?.length}
                         <div class="drift-files-row">
                           <span class="muted">先行変更コード:</span>
-                          {#each sp.drift.drifted_files as f (f)}
+                          {#each sp.drift.drifted_files as f, idx (`${f}-${idx}`)}
                             <code>{f}</code>
                           {/each}
                         </div>
@@ -1479,7 +1497,7 @@
       <section class="story-group" data-testid="story-group-{st.story.key}">
         <div class="story-header story-row">
           <button type="button" class="story-title-block row-btn" onclick={() => onOpenSpec(st.story.key)} title="ストーリー詳細を開く">
-            <Icon name="users" size={16} class="ico-warn" />
+            <Icon name="users" size={15} class="ico-muted" />
             <span class="story-key">{st.story.key}</span>
             <h3 class="story-title">{st.story.title}</h3>
           </button>
@@ -1499,7 +1517,7 @@
           </div>
         </div>
         <div class="story-reqs">
-          {#each st.requirements as rq (rq.req.key)}
+          {#each st.requirements as rq (`${st.story.key}:${rq.req.key}`)}
             {@render renderReqGroup(rq)}
           {/each}
         </div>
@@ -1830,9 +1848,16 @@
     overflow: hidden;
   }
   .assurance-header {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     padding-bottom: 8px;
     flex-shrink: 0;
+  }
+  .assurance-header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    min-width: 0;
   }
   .list-scroll-area {
     flex: 1;
@@ -1848,6 +1873,20 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .error-state-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .error-state-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--text-sm);
+    color: var(--text);
   }
   .charter-card {
     background: var(--panel);
@@ -2048,6 +2087,9 @@
     border-radius: 6px;
     padding: 2px;
     gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .seg-btn {
     background: transparent;
@@ -2057,6 +2099,8 @@
     padding: 4px 10px;
     font-size: var(--text-xs);
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
   }
   .seg-btn:hover {

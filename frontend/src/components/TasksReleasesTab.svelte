@@ -649,7 +649,7 @@
 
   {#if overview?.configured && !canManage}
     <div class="scope-notice admin-readonly-banner" role="status" data-testid="tasks-admin-readonly-banner">
-      <Icon name="shield-check" size={14} class="ico-warn" />
+      <Icon name="shield-check" size={14} class="ico-muted" />
       <span>閲覧専用モード（Issue・Project・マイルストーン・Release の変更やモック切替には管理者ログインが必要です）</span>
       {#if onRequestAdminLogin}
         <button

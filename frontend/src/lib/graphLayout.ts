@@ -79,7 +79,6 @@ const PAD_X = 24;
 const HEADER_H = 54;
 const PAD_BOTTOM = 28;
 const LEAF_H = 52;
-const LEAF_GAP = 10;
 const SPEC_H = 66;
 const SPEC_GAP = 14;
 const REQ_GAP = 22;
@@ -214,18 +213,23 @@ export function buildAssuranceGraph(
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const nodeById = new Map<string, GraphNode>();
+  const edgeIdSet = new Set<string>();
 
   const addNode = (n: GraphNode) => {
+    if (nodeById.has(n.id)) return;
     nodes.push(n);
     nodeById.set(n.id, n);
   };
 
   const addEdge = (fromId: string, toId: string, status: NodeHealth, direct = false) => {
+    const id = `${fromId}->${toId}`;
+    if (edgeIdSet.has(id)) return;
     const f = nodeById.get(fromId);
     const t = nodeById.get(toId);
     if (!f || !t) return;
+    edgeIdSet.add(id);
     edges.push({
-      id: `${fromId}->${toId}`,
+      id,
       from: fromId,
       to: toId,
       path: bezierPath(f, t),
@@ -293,6 +297,7 @@ export function buildAssuranceGraph(
   let cursorY = HEADER_H;
   const storyNodeIds: string[] = [];
   const directReqNodeIds: string[] = [];
+  const placedSpecKeys = new Set<string>();
 
   for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
     const cluster = clusters[cIdx];
@@ -303,150 +308,185 @@ export function buildAssuranceGraph(
       const grp = cluster.groups[gIdx];
       const groupStartY = cursorY;
       const specNodeIds: string[] = [];
+      let placedAnySpecInGroup = false;
 
-      if (grp.specs.length === 0) {
-        cursorY += LEAF_H;
-      } else {
-        for (let sIdx = 0; sIdx < grp.specs.length; sIdx++) {
-          const sp = grp.specs[sIdx];
-          const specStartY = cursorY;
-          const implCount = Math.max(1, sp.implementations.length);
-          const testCount = Math.max(1, sp.tests.length);
-          const rows = showImplAndTest ? Math.max(implCount, testCount) : 1;
-          const blockH = showImplAndTest ? rows * LEAF_H + (rows - 1) * LEAF_GAP : SPEC_H;
+      for (let sIdx = 0; sIdx < grp.specs.length; sIdx++) {
+        const sp = grp.specs[sIdx];
+        const specId = `spec:${sp.spec.key}`;
+        specNodeIds.push(specId);
+        // 既に別REQから配置済みの共有SPECはエッジのみ張り、重複ノード生成を防ぐ (DAG対応)
+        if (placedSpecKeys.has(sp.spec.key)) {
+          continue;
+        }
+        placedSpecKeys.add(sp.spec.key);
+        if (placedAnySpecInGroup) {
+          cursorY += SPEC_GAP;
+        }
+        placedAnySpecInGroup = true;
 
-          const specId = `spec:${sp.spec.key}`;
-          const specHealth = mapAssuranceHealth(sp.assurance_status);
-          const specY = specStartY + (blockH - SPEC_H) / 2;
-          const specComp = (sp.spec.component || grp.component || '').trim().toLowerCase();
-          addNode({
-            id: specId,
-            layer: 'spec',
-            x: colX.spec,
-            y: specY,
-            w: COL_W.spec,
-            h: SPEC_H,
-            key: sp.spec.key,
-            title: clip(sp.spec.title, 26),
-            fullTitle: sp.spec.title,
-            subtitle: `受け入れ条件 ${sp.ears.clauses.length}件`,
-            status: specHealth,
-            refKey: sp.spec.key,
-            feature: specComp || undefined,
-            featureLabel: specComp ? featureLabel(specComp) : undefined,
-          });
-          specNodeIds.push(specId);
+        const specStartY = cursorY;
+        const blockH = SPEC_H;
+        const specHealth = mapAssuranceHealth(sp.assurance_status);
+        const specY = specStartY;
+        const specComp = (sp.spec.component || grp.component || '').trim().toLowerCase();
+        addNode({
+          id: specId,
+          layer: 'spec',
+          x: colX.spec,
+          y: specY,
+          w: COL_W.spec,
+          h: SPEC_H,
+          key: sp.spec.key,
+          title: clip(sp.spec.title, 26),
+          fullTitle: sp.spec.title,
+          subtitle: `受け入れ条件 ${sp.ears.clauses.length}件`,
+          status: specHealth,
+          refKey: sp.spec.key,
+          feature: specComp || undefined,
+          featureLabel: specComp ? featureLabel(specComp) : undefined,
+        });
 
-          if (showImplAndTest) {
-            const implIds: string[] = [];
-            const implTotalH = implCount * LEAF_H + (implCount - 1) * LEAF_GAP;
-            const implOffsetY = specStartY + (blockH - implTotalH) / 2;
-            if (sp.implementations.length === 0) {
-              const id = `impl:${sp.spec.key}:missing`;
-              addNode({
-                id,
-                layer: 'impl',
-                x: colX.impl,
-                y: implOffsetY,
-                w: COL_W.impl,
-                h: LEAF_H,
-                key: '実装未検出',
-                title: '実装証跡なし',
-                fullTitle: `${sp.spec.key} に紐づく実装コード証跡が見つかりません`,
-                subtitle: sp.spec.key,
-                status: 'warn',
-                missing: true,
-                refKey: sp.spec.key,
-              });
-              implIds.push(id);
-              addEdge(specId, id, 'warn');
-            } else {
-              sp.implementations.forEach((im, idx) => {
-                const id = `impl:${sp.spec.key}:${idx}`;
-                addNode({
-                  id,
-                  layer: 'impl',
-                  x: colX.impl,
-                  y: implOffsetY + idx * (LEAF_H + LEAF_GAP),
-                  w: COL_W.impl,
-                  h: LEAF_H,
-                  key: clip(im.symbol, 26),
-                  title: clip(`${im.file}:${im.line}`, 30),
-                  fullTitle: `${im.symbol} (${im.file}:${im.line})`,
-                  subtitle: im.package || 'implementation',
-                  status: 'ok',
-                  refKey: sp.spec.key,
-                  evidenceIndex: idx,
-                });
-                implIds.push(id);
-                addEdge(specId, id, 'ok');
-              });
-            }
-
-            const testTotalH = testCount * LEAF_H + (testCount - 1) * LEAF_GAP;
-            const testOffsetY = specStartY + (blockH - testTotalH) / 2;
-            if (sp.tests.length === 0) {
-              const id = `test:${sp.spec.key}:missing`;
-              addNode({
-                id,
-                layer: 'test',
-                x: colX.test,
-                y: testOffsetY,
-                w: COL_W.test,
-                h: LEAF_H,
-                key: 'テスト未検出',
-                title: '保証テストなし',
-                fullTitle: `${sp.spec.key} の保証テストが見つかりません`,
-                subtitle: sp.spec.key,
-                status: 'warn',
-                missing: true,
-                refKey: sp.spec.key,
-              });
-              for (const iid of implIds) addEdge(iid, id, 'warn');
-            } else {
-              sp.tests.forEach((ts, idx) => {
-                const id = `test:${sp.spec.key}:${idx}`;
-                const tHealth: NodeHealth =
-                  ts.status === 'pass'
-                    ? 'ok'
-                    : ts.status === 'fail'
-                      ? 'ng'
-                      : ts.status === 'skip'
-                        ? 'warn'
-                        : 'muted';
-                const statusText =
-                  ts.status === 'pass'
-                    ? `PASS · ${formatDurationMS(ts.duration_ms)}`
-                    : ts.status === 'fail'
-                      ? `FAIL · ${formatDurationMS(ts.duration_ms)}`
-                      : ts.status === 'skip'
-                        ? 'SKIP'
-                        : '未実行';
-                addNode({
-                  id,
-                  layer: 'test',
-                  x: colX.test,
-                  y: testOffsetY + idx * (LEAF_H + LEAF_GAP),
-                  w: COL_W.test,
-                  h: LEAF_H,
-                  key: clip(ts.symbol, 25),
-                  title: statusText,
-                  fullTitle: `${ts.symbol} (${ts.file}:${ts.line}) — ${statusText}`,
-                  subtitle: clip(`${ts.file}:${ts.line}`, 30),
-                  status: tHealth,
-                  refKey: sp.spec.key,
-                  evidenceIndex: idx,
-                });
-                for (const iid of implIds) addEdge(iid, id, tHealth);
-              });
-            }
+        if (showImplAndTest) {
+          const leafY = specStartY + (blockH - LEAF_H) / 2;
+          let implNodeId: string;
+          if (sp.implementations.length === 0) {
+            implNodeId = `impl:${sp.spec.key}:missing`;
+            addNode({
+              id: implNodeId,
+              layer: 'impl',
+              x: colX.impl,
+              y: leafY,
+              w: COL_W.impl,
+              h: LEAF_H,
+              key: '実装未検出',
+              title: '実装証跡なし',
+              fullTitle: `${sp.spec.key} に紐づく実装コード証跡が見つかりません`,
+              subtitle: sp.spec.key,
+              status: 'warn',
+              missing: true,
+              refKey: sp.spec.key,
+            });
+            addEdge(specId, implNodeId, 'warn');
+          } else {
+            const first = sp.implementations[0];
+            const count = sp.implementations.length;
+            implNodeId = `impl:${sp.spec.key}:0`;
+            const fileSet = new Set(sp.implementations.map((im) => im.file));
+            addNode({
+              id: implNodeId,
+              layer: 'impl',
+              x: colX.impl,
+              y: leafY,
+              w: COL_W.impl,
+              h: LEAF_H,
+              key: count === 1 ? clip(first.symbol, 26) : `実装 ${count}箇所`,
+              title:
+                count === 1
+                  ? clip(`${first.file}:${first.line}`, 30)
+                  : clip(`${first.symbol} ほか${count - 1}件`, 30),
+              fullTitle:
+                count === 1
+                  ? `${first.symbol} (${first.file}:${first.line})`
+                  : `${sp.spec.key}: 実装証跡 ${count}箇所（${fileSet.size}ファイル）`,
+              subtitle: count === 1 ? first.package || 'implementation' : 'クリックで全一覧を表示',
+              status: 'ok',
+              refKey: sp.spec.key,
+              evidenceIndex: 0,
+            });
+            addEdge(specId, implNodeId, 'ok');
           }
 
-          cursorY += blockH;
-          if (sIdx < grp.specs.length - 1) {
-            cursorY += SPEC_GAP;
+          if (sp.tests.length === 0) {
+            const testNodeId = `test:${sp.spec.key}:missing`;
+            addNode({
+              id: testNodeId,
+              layer: 'test',
+              x: colX.test,
+              y: leafY,
+              w: COL_W.test,
+              h: LEAF_H,
+              key: 'テスト未検出',
+              title: '保証テストなし',
+              fullTitle: `${sp.spec.key} の保証テストが見つかりません`,
+              subtitle: sp.spec.key,
+              status: 'warn',
+              missing: true,
+              refKey: sp.spec.key,
+            });
+            addEdge(implNodeId, testNodeId, 'warn');
+          } else {
+            const count = sp.tests.length;
+            const first = sp.tests[0];
+            let passCount = 0;
+            let failCount = 0;
+            let skipCount = 0;
+            let totalMs = 0;
+            for (const ts of sp.tests) {
+              if (ts.status === 'pass') passCount++;
+              else if (ts.status === 'fail') failCount++;
+              else if (ts.status === 'skip') skipCount++;
+              totalMs += ts.duration_ms || 0;
+            }
+            const tHealth: NodeHealth =
+              failCount > 0
+                ? 'ng'
+                : passCount === count
+                  ? 'ok'
+                  : passCount > 0
+                    ? 'ok'
+                    : skipCount > 0
+                      ? 'warn'
+                      : 'muted';
+            const statusText =
+              count === 1
+                ? first.status === 'pass'
+                  ? `PASS · ${formatDurationMS(first.duration_ms)}`
+                  : first.status === 'fail'
+                    ? `FAIL · ${formatDurationMS(first.duration_ms)}`
+                    : first.status === 'skip'
+                      ? 'SKIP'
+                      : '未実行'
+                : failCount > 0
+                  ? `FAIL ${failCount}/${count} · ${formatDurationMS(totalMs)}`
+                  : passCount > 0
+                    ? `PASS ${passCount}/${count} · ${formatDurationMS(totalMs)}`
+                    : skipCount > 0
+                      ? `SKIP ${skipCount}/${count}`
+                      : `未実行 ${count}件`;
+            const testNodeId = `test:${sp.spec.key}:0`;
+            addNode({
+              id: testNodeId,
+              layer: 'test',
+              x: colX.test,
+              y: leafY,
+              w: COL_W.test,
+              h: LEAF_H,
+              key:
+                count === 1
+                  ? clip(first.symbol, 25)
+                  : passCount > 0 || failCount > 0
+                    ? `合格 ${passCount}/${count}件`
+                    : `テスト ${count}件`,
+              title: statusText,
+              fullTitle:
+                count === 1
+                  ? `${first.symbol} (${first.file}:${first.line}) — ${statusText}`
+                  : `${sp.spec.key}: テスト ${count}件（合格 ${passCount} / 失敗 ${failCount}）`,
+              subtitle:
+                count === 1 ? clip(`${first.file}:${first.line}`, 30) : 'クリックで全一覧を表示',
+              status: tHealth,
+              refKey: sp.spec.key,
+              evidenceIndex: 0,
+            });
+            addEdge(implNodeId, testNodeId, tHealth);
           }
         }
+
+        cursorY += blockH;
+      }
+
+      if (!placedAnySpecInGroup) {
+        cursorY += LEAF_H;
       }
 
       const groupH = cursorY - groupStartY;

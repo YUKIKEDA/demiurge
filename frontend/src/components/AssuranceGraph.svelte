@@ -116,6 +116,8 @@
   const DRAG_THRESHOLD_PX = 5;
 
   let containerEl = $state<HTMLDivElement | null>(null);
+  let viewportW = $state(1440);
+  let viewportH = $state(900);
   let zoom = $state(0.8);
   let panX = $state(12);
   let panY = $state(12);
@@ -255,6 +257,21 @@
     const factor = Math.exp(-clampedDelta * intensity);
     zoomAroundPoint(zoom * factor, e.clientX, e.clientY);
   }
+
+  // Track viewport size for node/edge culling
+  $effect(() => {
+    const el = containerEl;
+    if (!el) return;
+    const syncSize = () => {
+      if (el.clientWidth > 0) viewportW = el.clientWidth;
+      if (el.clientHeight > 0) viewportH = el.clientHeight;
+    };
+    syncSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
 
   // Attach non-passive wheel listener so Ctrl/Cmd+wheel, pinch, and maximized wheel zoom cleanly
   $effect(() => {
@@ -434,11 +451,26 @@
     })),
   );
 
+  const CULL_MARGIN_X = 240;
+  const CULL_MARGIN_Y = 180;
+
   let projectedNodes = $derived(
     graph.nodes.map((node) => ({
       node,
       rect: projectRectToScreen(node.x, node.y, node.w, node.h, panX, panY, zoom),
     })),
+  );
+
+  let visibleNodes = $derived(
+    projectedNodes.filter(({ node, rect }) => {
+      if (node.id === selectedId) return true;
+      return (
+        rect.left + rect.width >= -CULL_MARGIN_X &&
+        rect.left <= viewportW + CULL_MARGIN_X &&
+        rect.top + rect.height >= -CULL_MARGIN_Y &&
+        rect.top <= viewportH + CULL_MARGIN_Y
+      );
+    }),
   );
 
   let projectedEdges = $derived.by(() => {
@@ -449,6 +481,18 @@
         const fromRect = rectMap.get(edge.from);
         const toRect = rectMap.get(edge.to);
         if (!fromRect || !toRect) return null;
+        const minX = Math.min(fromRect.left, toRect.left);
+        const maxX = Math.max(fromRect.left + fromRect.width, toRect.left + toRect.width);
+        const minY = Math.min(fromRect.top, toRect.top);
+        const maxY = Math.max(fromRect.top + fromRect.height, toRect.top + toRect.height);
+        if (
+          maxX < -CULL_MARGIN_X ||
+          minX > viewportW + CULL_MARGIN_X ||
+          maxY < -CULL_MARGIN_Y ||
+          minY > viewportH + CULL_MARGIN_Y
+        ) {
+          return null;
+        }
         return {
           edge,
           path: projectBezierPath(fromRect, toRect),
@@ -504,16 +548,16 @@
   }
 
   function edgeColor(status: NodeHealth, highlighted: boolean): string {
-    if (!highlighted) return '#283042';
+    if (!highlighted) return '#33363d';
     switch (status) {
       case 'ok':
         return '#4cc38a';
       case 'ng':
-        return '#f87171';
+        return '#f27272';
       case 'warn':
-        return '#f59e0b';
+        return '#e5a93c';
       default:
-        return '#58a6ff';
+        return '#6eb2f7';
     }
   }
 
@@ -660,7 +704,7 @@
         {/each}
 
         <!-- Nodes HTML Layer (Integer pixel placement + native DPR typography, zero CSS scale) -->
-        {#each projectedNodes as pn (pn.node.id)}
+        {#each visibleNodes as pn (pn.node.id)}
           {@const node = pn.node}
           {@const rect = pn.rect}
           {@const isHighlighted = !lineage || lineage.nodeIds.has(node.id)}
@@ -820,7 +864,7 @@
                 <div>
                   <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
                   <ul class="insp-list">
-                    {#each report.product.personas as p (p.role)}
+                    {#each report.product.personas as p, i (`${p.role}-${i}`)}
                       <li><strong>{p.role}:</strong> {p.goal}</li>
                     {/each}
                   </ul>
@@ -900,31 +944,49 @@
               />
               <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
               <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
-            {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
-              {@const detail = getSelectedEvidence(selectedNode)!}
+            {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
+              {@const sp = specByKey.get(selectedNode.refKey)!}
+              {@const isImpl = selectedNode.layer === 'impl'}
+              {@const evList = isImpl ? sp.implementations : sp.tests}
               <SpecMetaStrip
                 itemType="spec"
-                status={detail.spec.spec.status}
-                component={detail.spec.spec.component}
-                verdict={detail.spec.assurance_status}
-                prNumber={detail.spec.latest_pr_check?.pr_number}
+                status={sp.spec.status}
+                component={sp.spec.component}
+                verdict={sp.assurance_status}
+                prNumber={sp.latest_pr_check?.pr_number}
                 showExecutionEnv={true}
               />
-              <div class="ev-detail-meta">
-                <code>{detail.ev.symbol}</code>
-                <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
-                {#if detail.ev.is_test}
-                  <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
-                    {testExecStatusJa(detail.ev.status)}
-                    {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
-                      · {formatDurationMS(detail.ev.duration_ms)}
+              {#if evList.length === 1}
+                {@const detail = getSelectedEvidence(selectedNode)}
+                {#if detail}
+                  <div class="ev-detail-meta">
+                    <code>{detail.ev.symbol}</code>
+                    <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
+                    {#if detail.ev.is_test}
+                      <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
+                        {testExecStatusJa(detail.ev.status)}
+                        {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
+                          · {formatDurationMS(detail.ev.duration_ms)}
+                        {/if}
+                      </span>
                     {/if}
-                  </span>
+                  </div>
+                  <pre class="log-view mt-8">{detail.ev.snippet}</pre>
+                  {#if detail.ev.output}
+                    <pre class="log-view mt-8">{detail.ev.output}</pre>
+                  {/if}
                 {/if}
-              </div>
-              <pre class="log-view mt-8">{detail.ev.snippet}</pre>
-              {#if detail.ev.output}
-                <pre class="log-view mt-8">{detail.ev.output}</pre>
+              {:else if evList.length > 1}
+                <div class="insp-label mt-8">
+                  <Icon name={isImpl ? 'code' : 'flask'} size={13} />
+                  {isImpl ? `実装証跡 (${evList.length}箇所)` : `テスト保証 (${evList.length}件)`}
+                </div>
+                <EvidencePanel
+                  implementations={isImpl ? sp.implementations : []}
+                  tests={isImpl ? [] : sp.tests}
+                />
+              {:else}
+                <p class="muted mb-0">{selectedNode.fullTitle}</p>
               {/if}
             {:else}
               <p class="muted mb-0">{selectedNode.fullTitle}</p>

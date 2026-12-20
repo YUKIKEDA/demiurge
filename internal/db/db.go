@@ -449,7 +449,7 @@ func (s *Store) LatestManualRevisionAt(ctx context.Context, itemID string) (time
 
 // ListItemRevisions は指定アイテムのリビジョン履歴を新しい順 (version DESC) で返す。
 func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRevision, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
 		FROM item_revisions
 		WHERE item_id = ?
@@ -476,7 +476,7 @@ func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRev
 // GetItemRevision は指定アイテムの特定バージョンを取得する。
 func (s *Store) GetItemRevision(ctx context.Context, itemID string, version int) (ItemRevision, error) {
 	var rev ItemRevision
-	err := s.DB.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
 		FROM item_revisions
 		WHERE item_id = ? AND version = ?`, itemID, version).Scan(
@@ -1524,7 +1524,7 @@ func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
 // GetAppSetting retrieves a JSON-encoded persistent setting by key, returning ErrNotFound if absent.
 func (s *Store) GetAppSetting(ctx context.Context, key string) (string, error) {
 	var valueJSON string
-	err := s.DB.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
+	err := s.reader().QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -1629,7 +1629,7 @@ func (s *Store) ListAssuranceSnapshots(ctx context.Context, limit int) ([]Assura
 	if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT id, commit_sha, source, assurance_score, ears_valid_specs, total_specs,
 		       impl_covered, test_covered, live_tests_total, live_tests_passed, live_tests_failed, recorded_at
 		FROM assurance_snapshots
@@ -1839,7 +1839,7 @@ func (s *Store) UpdateDiscoveryInsight(ctx context.Context, in DiscoveryInsight)
 // GetDiscoveryInsightByKey returns a single discovery insight with its linked STORY keys.
 func (s *Store) GetDiscoveryInsightByKey(ctx context.Context, key string) (DiscoveryInsight, error) {
 	var out DiscoveryInsight
-	err := s.DB.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT id, key, title, source_type, insight_kind, target_persona, evidence_source,
 		       competitor_name, severity, summary_md, status, created_by, created_at, updated_at
 		FROM discovery_insights
@@ -1851,7 +1851,7 @@ func (s *Store) GetDiscoveryInsightByKey(ctx context.Context, key string) (Disco
 	if err != nil {
 		return DiscoveryInsight{}, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT i.key
 		FROM discovery_story_links l
 		JOIN items i ON i.id = l.story_id
@@ -1894,7 +1894,7 @@ func (s *Store) ListDiscoveryInsights(ctx context.Context, sourceType, query str
 	}
 	sqlStr += " ORDER BY severity ASC, updated_at DESC, key ASC"
 
-	rows, err := s.DB.QueryContext(ctx, sqlStr, args...)
+	rows, err := s.reader().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1918,7 +1918,7 @@ func (s *Store) ListDiscoveryInsights(ctx context.Context, sourceType, query str
 		return nil, err
 	}
 
-	linkRows, err := s.DB.QueryContext(ctx, `
+	linkRows, err := s.reader().QueryContext(ctx, `
 		SELECT l.insight_id, i.key
 		FROM discovery_story_links l
 		JOIN items i ON i.id = l.story_id
@@ -1986,7 +1986,7 @@ func (s *Store) GetDiscoveryTraceabilityGaps(ctx context.Context) (DiscoveryTrac
 		UnaddressedHighPriorityInsights: []DiscoveryInsight{},
 	}
 
-	sRows, err := s.DB.QueryContext(ctx, `
+	sRows, err := s.reader().QueryContext(ctx, `
 		SELECT i.id, i.key, i.item_type, i.title, i.body_md, i.status, i.component, i.priority,
 		       i.created_by, COALESCE(i.approved_by,''), i.approved_at, COALESCE(i.source_ref,''),
 		       i.metadata_json, i.created_at, i.updated_at
@@ -2010,7 +2010,7 @@ func (s *Store) GetDiscoveryTraceabilityGaps(ctx context.Context) (DiscoveryTrac
 		return gaps, err
 	}
 
-	iRows, err := s.DB.QueryContext(ctx, `
+	iRows, err := s.reader().QueryContext(ctx, `
 		SELECT d.id, d.key, d.title, d.source_type, d.insight_kind, d.target_persona, d.evidence_source,
 		       d.competitor_name, d.severity, d.summary_md, d.status, d.created_by, d.created_at, d.updated_at
 		FROM discovery_insights d

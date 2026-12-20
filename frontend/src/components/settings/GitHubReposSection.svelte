@@ -16,6 +16,8 @@
     configured: boolean;
     onReloadRepos: () => Promise<void>;
     onRefreshHealth: () => Promise<void>;
+    onRequestAdminLogin?: () => void;
+    onSyncNow?: () => void;
     onNotify: NotifyFn;
   }
 
@@ -29,6 +31,8 @@
     configured,
     onReloadRepos,
     onRefreshHealth,
+    onRequestAdminLogin,
+    onSyncNow,
     onNotify,
   }: Props = $props();
 
@@ -108,118 +112,91 @@
   }
 </script>
 
-<!-- Read-only server integration status for all users -->
-<section class="gh-section">
-  <div class="gh-status-grid">
-    <div class="gh-stat-item">
-      <span class="gh-stat-label">サーバー GitHub 認証</span>
-      <span class="gh-stat-val {tokenSet || mockMode ? 'ico-ok' : 'ico-warn'}">
-        <Icon name={tokenSet || mockMode ? 'check-circle' : 'alert-triangle'} size={13} />
-        {mockMode ? 'モックモード有効' : tokenSet ? '設定済' : '未設定（サーバー管理者設定）'}
-      </span>
-    </div>
-    <div class="gh-stat-item">
-      <span class="gh-stat-label">監視リポジトリ</span>
-      <span class="gh-stat-val {repoCount > 0 || mockMode ? 'ico-ok' : 'ico-warn'}">
-        <Icon name={repoCount > 0 || mockMode ? 'check-circle' : 'alert-triangle'} size={13} />
-        {mockMode ? 'demo-org/demiurge (モック)' : `${repoCount} 件登録済`}
-      </span>
-    </div>
-  </div>
-  {#if mockMode}
-    <div class="gh-banner mock">
-      <Icon name="flask" size={14} />
-      <span>GitHub モックモードが有効です。トークンなしで Issues / Projects v2 / マイルストーン / リリース下書き / PR・AI 照合を確認できます。</span>
-    </div>
-  {:else if configured}
-    <div class="gh-banner ok">
-      <Icon name="check-circle" size={14} />
-      <span>GitHub PR / CI 自動同期が有効です。</span>
-    </div>
-  {/if}
-</section>
+<div class="pane-head">
+  <h4 class="pane-title">GitHub 連携</h4>
+  <p class="pane-desc">監視対象リポジトリと PR・CI 自動同期の状態を管理します。</p>
+</div>
 
-<!-- Offline GitHub Mock Mode -->
-<section class="gh-section gh-mock-card" data-testid="github-mock-section">
-  <div class="gh-mock-row">
-    <div class="gh-mock-text">
-      <Icon name="flask" size={13} class="ico-warn" />
-      <span>
-        <strong>オフライン動作確認（GitHub モック）</strong>
-        <span class="muted"> — トークンなしで Issues / Projects / リリース / PR・AI 照合を操作</span>
+<!-- Compact status + mock toggle row -->
+<div class="gh-summary-row" data-testid="github-mock-section">
+  <div class="gh-summary-stats">
+    <div class="gh-stat">
+      <span class="gh-stat-lbl">サーバー GitHub 認証</span>
+      <span class="gh-stat-val {tokenSet || mockMode ? 'ico-ok' : 'ico-muted'}">
+        {mockMode ? 'モック有効' : tokenSet ? '設定済' : '未設定'}
       </span>
     </div>
-    <div class="gh-mock-actions">
-      {#if mockMode}
-        <StatusBadge tone="warn" testId="modal-mock-active-badge">動作中</StatusBadge>
-        <button
-          type="button"
-          class="btn secondary small"
-          data-testid="modal-reset-github-mock-btn"
-          disabled={mockBusy || !adminStatus.can_manage}
-          title={adminStatus.can_manage ? 'モックデータを初期化します' : 'モック操作には管理者ログインが必要です'}
-          onclick={() => toggleGitHubMock(true, true)}
-        >
-          <Icon name="refresh" size={12} />
-          初期化
-        </button>
-        <button
-          type="button"
-          class="btn ghost small"
-          data-testid="modal-disable-github-mock-btn"
-          disabled={mockBusy || !adminStatus.can_manage}
-          title={adminStatus.can_manage ? 'モックモードを終了します' : 'モック操作には管理者ログインが必要です'}
-          onclick={() => toggleGitHubMock(false)}
-        >
-          終了
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="btn secondary small"
-          data-testid="modal-enable-github-mock-btn"
-          disabled={mockBusy || !adminStatus.can_manage}
-          title={adminStatus.can_manage ? 'モックモードを有効化します' : 'モックモードの切替には管理者ログインが必要です'}
-          onclick={() => toggleGitHubMock(true)}
-        >
-          <Icon name="flask" size={12} />
-          {mockBusy ? '切替中...' : 'モック有効化'}
-        </button>
-      {/if}
+    <div class="gh-stat">
+      <span class="gh-stat-lbl">監視対象</span>
+      <span class="gh-stat-val">
+        {mockMode ? 'demo-org/demiurge' : `${repoCount} 件`}
+      </span>
     </div>
   </div>
-</section>
+  <div class="gh-summary-actions">
+    {#if configured && onSyncNow}
+      <button type="button" class="btn secondary small" onclick={onSyncNow}>
+        <Icon name="refresh" size={12} />
+        今すぐ同期
+      </button>
+    {/if}
+    {#if mockMode}
+      <button
+        type="button"
+        class="btn ghost small"
+        data-testid="modal-reset-github-mock-btn"
+        disabled={mockBusy || !adminStatus.can_manage}
+        onclick={() => toggleGitHubMock(true, true)}
+      >
+        初期化
+      </button>
+      <button
+        type="button"
+        class="btn secondary small"
+        data-testid="modal-disable-github-mock-btn"
+        disabled={mockBusy || !adminStatus.can_manage}
+        onclick={() => toggleGitHubMock(false)}
+      >
+        モック終了
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="btn ghost small"
+        data-testid="modal-enable-github-mock-btn"
+        disabled={mockBusy || !adminStatus.can_manage}
+        title={adminStatus.can_manage ? 'オフラインで Issues / PR / リリースを検証します' : '管理者ログインが必要です'}
+        onclick={() => toggleGitHubMock(true)}
+      >
+        <Icon name="flask" size={12} />
+        モック有効化
+      </button>
+    {/if}
+  </div>
+</div>
 
 <!-- Watched Repositories -->
 <section class="gh-section">
   <div class="section-head-row">
-    <h4 class="gh-h4">
-      <Icon name="folder" size={13} class="ico-muted" />
-      監視リポジトリ一覧
-    </h4>
+    <h5 class="gh-h5">監視リポジトリ一覧</h5>
     {#if adminStatus.can_manage}
-      <StatusBadge tone="ok" testId="admin-mode-badge">
-        {adminStatus.auth_method === 'proxy_sso' ? `管理者 SSO (${adminStatus.user || 'admin'})` : '管理者認証済'}
-      </StatusBadge>
+      <StatusBadge tone="ok" testId="admin-mode-badge">編集可能</StatusBadge>
     {:else}
-      <StatusBadge tone="neutral">
-        {adminStatus.auth_method === 'proxy_sso' && adminStatus.user ? `${adminStatus.user}（閲覧専用）` : '閲覧専用'}
-      </StatusBadge>
+      <StatusBadge tone="neutral">閲覧専用</StatusBadge>
     {/if}
   </div>
 
   <div class="gh-repo-list">
     {#if loadingRepos}
-      <p class="muted mb-0 mt-0">読み込み中...</p>
+      <p class="muted repo-empty">読み込み中...</p>
     {:else if repos.length === 0}
-      <p class="muted mb-0 mt-0">登録済みの監視リポジトリはまだありません。</p>
+      <p class="muted repo-empty">登録済みの監視リポジトリはまだありません。</p>
     {:else}
       {#each repos as r (r.id)}
         <div class="gh-repo-row" data-testid="watched-repo-row">
           <div class="gh-repo-name">
-            <Icon name="git-branch" size={13} class="ico-muted" />
             <code>{r.owner}/{r.repo}</code>
-            <StatusBadge tone="neutral">{r.default_branch}</StatusBadge>
+            <span class="repo-branch">{r.default_branch}</span>
             {#if r.local_path && adminStatus.can_manage}
               <span class="muted gh-local-path">{r.local_path}</span>
             {/if}
@@ -230,7 +207,6 @@
               class="btn ghost small danger-icon-btn"
               disabled={deletingRepoId === r.id}
               onclick={() => deleteRepo(r)}
-              title="この監視リポジトリを解除"
               aria-label="{r.owner}/{r.repo} を削除"
             >
               <Icon name="trash" size={12} />
@@ -244,163 +220,144 @@
 
   {#if adminStatus.can_manage}
     <form class="gh-repo-form" onsubmit={addRepo} data-testid="admin-repo-form">
-      <input type="text" bind:value={owner} placeholder="owner (例: YUKIKEDA)" aria-label="GitHub オーナー" />
-      <input type="text" bind:value={repo} placeholder="repo (例: demiurge)" aria-label="GitHub リポジトリ名" />
+      <input type="text" bind:value={owner} placeholder="オーナー (例: YUKIKEDA)" aria-label="GitHub オーナー" />
+      <input type="text" bind:value={repo} placeholder="リポジトリ名 (例: demiurge)" aria-label="GitHub リポジトリ名" />
       <input type="text" bind:value={defaultBranch} placeholder="main" aria-label="既定ブランチ" />
-      <input type="text" bind:value={localPath} placeholder="ローカルGitパス (任意)" aria-label="ローカルGitパス" />
+      <input type="text" bind:value={localPath} placeholder="ローカルパス (任意)" aria-label="ローカルGitパス" />
       <button type="submit" class="btn small" disabled={savingRepo}>
-        <Icon name="plus" size={13} />
         {savingRepo ? '登録中...' : '追加'}
       </button>
     </form>
+  {:else}
+    <div class="readonly-gate" data-testid="admin-auth-gate">
+      <span class="muted">追加・削除・モック切替を行うには管理者認証が必要です。</span>
+      {#if onRequestAdminLogin}
+        <button type="button" class="btn secondary small" onclick={onRequestAdminLogin}>
+          管理者認証を開く
+        </button>
+      {/if}
+    </div>
   {/if}
 </section>
 
 <style>
+  .pane-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pane-title {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .pane-desc {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+  .gh-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .gh-summary-stats {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .gh-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .gh-stat-lbl {
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .gh-stat-val {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .gh-summary-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
   .gh-section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
   .section-head-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-wrap: wrap;
   }
-  .gh-h4 {
+  .gh-h5 {
     margin: 0;
     font-size: var(--text-sm);
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    font-weight: 600;
     color: var(--text);
-  }
-  .gh-status-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  @media (max-width: 560px) {
-    .gh-status-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-  .gh-stat-item {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 11px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .gh-stat-label {
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .gh-stat-val {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--text-xs);
-    font-weight: 700;
-  }
-  .gh-banner {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 11px;
-    border-radius: 7px;
-    font-size: var(--text-xs);
-    line-height: 1.45;
-  }
-  .gh-banner.mock {
-    align-items: center;
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: rgba(245, 158, 11, 0.1);
-    border: 1px solid rgba(245, 158, 11, 0.32);
-    color: var(--text);
-    font-size: var(--text-sm);
-  }
-  .gh-banner.ok {
-    background: rgba(63, 185, 80, 0.1);
-    border: 1px solid rgba(63, 185, 80, 0.35);
-    color: #7ee787;
-  }
-  .gh-mock-card {
-    padding: 9px 12px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.02);
-  }
-  .gh-mock-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .gh-mock-text {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: var(--text-xs);
-    flex: 1;
-    min-width: 240px;
-  }
-  .gh-mock-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
   }
   .gh-repo-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 11px;
-    font-size: var(--text-xs);
-    max-height: 150px;
-    overflow-y: auto;
+    border-radius: var(--r-md);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .repo-empty {
+    margin: 0;
+    padding: 14px 12px;
+    font-size: var(--text-sm);
   }
   .gh-repo-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .gh-repo-row:last-child {
+    border-bottom: none;
   }
   .gh-repo-name {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    min-width: 0;
     flex-wrap: wrap;
+    font-size: var(--text-sm);
+  }
+  .repo-branch {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-family: var(--mono);
   }
   .gh-local-path {
-    font-family: var(--mono);
     font-size: var(--text-xs);
-  }
-  .danger-icon-btn {
-    color: #ff7b72;
-    border-color: rgba(248, 81, 73, 0.3);
+    font-family: var(--mono);
   }
   .danger-icon-btn:hover:not(:disabled) {
-    background: rgba(248, 81, 73, 0.14);
-    border-color: rgba(248, 81, 73, 0.55);
-    color: #ffa198;
+    color: var(--red);
   }
   .gh-repo-form {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
-    gap: 7px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 88px minmax(0, 1fr) auto;
+    gap: 8px;
     align-items: center;
   }
   @media (max-width: 680px) {
@@ -410,5 +367,16 @@
     .gh-repo-form button {
       grid-column: 1 / -1;
     }
+  }
+  .readonly-gate {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-size: var(--text-xs);
   }
 </style>

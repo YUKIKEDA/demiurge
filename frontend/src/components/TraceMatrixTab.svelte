@@ -386,7 +386,7 @@
           data-testid="matrix-admin-login-btn"
           onclick={onRequestAdminLogin}
         >
-          <Icon name="shield-check" size={13} class="ico-warn" />
+          <Icon name="shield-check" size={13} class="ico-muted" />
           管理者ログイン
         </button>
       {/if}
@@ -931,8 +931,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px;
-    margin-bottom: 8px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 0 0 10px 0;
+    margin-bottom: 10px;
     flex-shrink: 0;
     min-width: 0;
   }

@@ -196,8 +196,8 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 		log.Printf("[assurance] initial static scan completed (specs=%s, repo=%s)", cfg.SpecsDir, cfg.RepoRoot)
 	}
 
-	// バックグラウンドで初回ライブテスト検証 (ビルド/テストキャッシュ活用) を1回実行
-	if os.Getenv("DEMI_SKIP_STARTUP_LIVE_TEST") != "1" {
+	// 初回ライブテスト検証は起動負荷を抑えるため既定で無効とし、環境変数で明示有効化された場合のみ実行する
+	if shouldRunStartupLiveVerification(os.Getenv("DEMI_RUN_STARTUP_LIVE_TEST")) {
 		go func() {
 			if err := assurance.RunStartupLiveVerification(ctx); err != nil {
 				log.Printf("[assurance] background live verification note: %v", err)
@@ -205,9 +205,9 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 		}()
 	}
 
-	// demi.yaml に定義されたリポジトリを起動時に同期登録
+	// demi.yaml に定義されたリポジトリを起動時に同期登録（テンプレートのプレースホルダは除外）
 	for _, r := range cfg.GitHub.Repos {
-		if r.Owner != "" && r.Repo != "" {
+		if r.Owner != "" && r.Repo != "" && !isPlaceholderGitHubRepo(r.Owner, r.Repo) {
 			if _, err := store.UpsertGitHubRepo(ctx, r.Owner, r.Repo, r.DefaultBranch, r.LocalPath); err != nil {
 				log.Printf("[config] upsert repo %s/%s failed: %v", r.Owner, r.Repo, err)
 			}
@@ -644,4 +644,14 @@ func runOnboardCLI(ctx context.Context, cfg config.Config, format, outPath strin
 		fmtName, len(payload), out, rep.Summary.TotalStories, rep.Summary.TotalReqs, rep.Summary.TotalSpecs,
 		rep.Summary.EARSValidSpecs, rep.Summary.TotalSpecs, rep.Summary.TotalRelations)
 	return nil
+}
+
+func shouldRunStartupLiveVerification(envValue string) bool {
+	return strings.TrimSpace(envValue) == "1"
+}
+
+func isPlaceholderGitHubRepo(owner, repo string) bool {
+	o := strings.ToLower(strings.TrimSpace(owner))
+	r := strings.ToLower(strings.TrimSpace(repo))
+	return o == "your-org" || r == "your-repo"
 }

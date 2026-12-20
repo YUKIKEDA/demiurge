@@ -7,20 +7,11 @@
   interface Props {
     adminStatus: AdminStatus;
     adminBusy: boolean;
-    activeTab: 'github' | 'copilot';
-    showLoginBox?: boolean;
     onLogin: (token: string) => Promise<boolean>;
     onLogout: () => Promise<void>;
   }
 
-  let {
-    adminStatus,
-    adminBusy,
-    activeTab,
-    showLoginBox = $bindable(false),
-    onLogin,
-    onLogout,
-  }: Props = $props();
+  let { adminStatus, adminBusy, onLogin, onLogout }: Props = $props();
 
   let adminTokenInput = $state('');
 
@@ -29,55 +20,47 @@
     const ok = await onLogin(adminTokenInput);
     if (ok) {
       adminTokenInput = '';
-      showLoginBox = false;
     }
   }
 </script>
 
-<!-- Persistent Role & Admin Login Bar (visible across both GitHub & Copilot tabs) -->
-<div class="admin-role-bar {adminStatus.can_manage ? 'is-admin' : ''}" data-testid="admin-auth-gate">
-  <div class="admin-role-row">
-    <div class="admin-role-info">
-      <Icon name="shield-check" size={14} class={adminStatus.can_manage ? 'ico-ok' : 'ico-muted'} />
-      {#if adminStatus.can_manage}
-        <span>
-          現在の権限: <strong class="ico-ok">管理者モード</strong>
-          <span class="muted">
-            （{adminStatus.auth_method === 'proxy_sso' ? `SSO: ${adminStatus.user || 'admin'}` : 'トークン認証'}・監査ログ記録対象）
-          </span>
-        </span>
-      {:else}
-        <span>
-          現在の権限: <strong>一般ユーザー</strong>
-          <span class="muted">（監視リポジトリ・チーム共通AIの変更には管理者ログインが必要）</span>
-        </span>
-      {/if}
+<div class="pane-head">
+  <h4 class="pane-title">管理者認証</h4>
+  <p class="pane-desc">監視リポジトリやチーム共通 AI の設定変更は管理者権限で保護されます。</p>
+</div>
+
+<div class="admin-panel" data-testid="admin-auth-gate">
+  <div class="admin-status-row">
+    <div class="admin-status-copy">
+      <Icon name="shield-check" size={16} class={adminStatus.can_manage ? 'ico-ok' : 'ico-muted'} />
+      <div>
+        <div class="admin-role-label">
+          {adminStatus.can_manage ? '管理者モードで認証中' : '閲覧モード（一般ユーザー）'}
+        </div>
+        <div class="admin-role-sub">
+          {#if adminStatus.can_manage}
+            {adminStatus.auth_method === 'proxy_sso'
+              ? `SSO: ${adminStatus.user || 'admin'} · 監査ログ記録対象`
+              : 'トークン認証済 · 監査ログ記録対象'}
+          {:else}
+            個人 AI 接続はログイン不要で利用できます。
+          {/if}
+        </div>
+      </div>
     </div>
-    <div class="admin-role-actions">
-      {#if adminStatus.can_manage && adminStatus.auth_method === 'token'}
-        <button type="button" class="btn ghost small" disabled={adminBusy} onclick={onLogout}>
-          管理者ログアウト
-        </button>
-      {:else if !adminStatus.can_manage}
-        <button
-          type="button"
-          class="btn secondary small"
-          onclick={() => (showLoginBox = !showLoginBox)}
-          data-testid="toggle-admin-login-btn"
-        >
-          <Icon name="shield-check" size={13} />
-          {showLoginBox ? '閉じる' : '管理者ログイン'}
-        </button>
-      {/if}
-    </div>
+    {#if adminStatus.can_manage && adminStatus.auth_method === 'token'}
+      <button type="button" class="btn secondary small" disabled={adminBusy} onclick={onLogout}>
+        管理者ログアウト
+      </button>
+    {/if}
   </div>
 
-  {#if !adminStatus.can_manage && (showLoginBox || (adminStatus.configured && activeTab === 'github'))}
-    <div class="admin-login-drawer">
+  {#if !adminStatus.can_manage}
+    <div class="admin-form-section">
       {#if adminStatus.configured}
-        <p class="muted scope-note mt-0">
+        <p class="muted scope-note">
           {#if adminStatus.bootstrap_token}
-            サーバー起動時のターミナルに表示された <strong>管理者ログイン用トークン</strong>（<code>demi_adm_...</code>）を入力してください。固定する場合は環境変数 <code>DEMI_ADMIN_TOKEN</code> を設定します。
+            サーバー起動時のターミナルに表示された管理者トークン（<code>demi_adm_...</code>）を入力してください。
           {:else}
             サーバー起動時に設定した <code>DEMI_ADMIN_TOKEN</code>（または <code>demi.yaml</code> の <code>admin_token</code>）を入力してください。
           {/if}
@@ -86,23 +69,22 @@
           <input
             type="password"
             bind:value={adminTokenInput}
-            placeholder={adminStatus.bootstrap_token ? '起動ログの管理者トークン (demi_adm_...)' : '管理者トークン (DEMI_ADMIN_TOKEN)'}
+            placeholder={adminStatus.bootstrap_token ? 'demi_adm_...' : 'DEMI_ADMIN_TOKEN'}
             aria-label="管理者トークン"
             autocomplete="off"
             data-testid="admin-token-input"
           />
-          <button type="submit" class="btn small" disabled={adminBusy || !adminTokenInput.trim()}>
-            <Icon name="shield-check" size={13} />
+          <button type="submit" class="btn" disabled={adminBusy || !adminTokenInput.trim()}>
             {adminBusy ? '認証中...' : '管理者として認証'}
           </button>
         </form>
       {:else if adminStatus.proxy_enabled}
-        <p class="muted scope-note mt-0">
-          SSO ユーザー（<code>{adminStatus.user || '未認証'}</code>）には管理者ロールが付与されていません。リバースプロキシ経由の管理者グループ（<code>DEMI_ADMIN_GROUPS</code> / <code>DEMI_ADMIN_USERS</code>）でアクセスしてください。
+        <p class="muted scope-note">
+          SSO ユーザー（<code>{adminStatus.user || '未認証'}</code>）には管理者ロールが付与されていません。リバースプロキシ経由の管理者グループ設定を確認してください。
         </p>
       {:else}
-        <p class="muted scope-note mt-0">
-          管理者ログインを有効にするには、サーバーを <code>DEMI_ADMIN_TOKEN=任意トークン ./demi</code> で起動するか、社内リバースプロキシ SSO（<code>DEMI_AUTH_PROXY_ENABLED=true</code>）を設定してください。
+        <p class="muted scope-note">
+          管理者ログインを有効にするには、サーバーを <code>DEMI_ADMIN_TOKEN</code> 付きで起動するか、リバースプロキシ SSO を有効化してください。
         </p>
       {/if}
     </div>
@@ -110,42 +92,58 @@
 </div>
 
 <style>
-  .admin-role-bar {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg);
-    padding: 9px 12px;
+  .pane-head {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
   }
-  .admin-role-bar.is-admin {
-    border-color: rgba(63, 185, 80, 0.4);
-    background: rgba(63, 185, 80, 0.06);
+  .pane-title {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--text);
   }
-  .admin-role-row {
+  .pane-desc {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+  .admin-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .admin-status-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
     flex-wrap: wrap;
   }
-  .admin-role-info {
+  .admin-status-copy {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 10px;
+  }
+  .admin-role-label {
     font-size: var(--text-sm);
-    line-height: 1.4;
+    font-weight: 600;
+    color: var(--text);
   }
-  .admin-role-actions {
-    flex-shrink: 0;
+  .admin-role-sub {
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
-  .admin-login-drawer {
-    border-top: 1px solid var(--border);
-    padding-top: 8px;
+  .admin-form-section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
   }
   .admin-login-form {
     display: grid;
@@ -156,6 +154,6 @@
   .scope-note {
     margin: 0;
     font-size: var(--text-xs);
-    line-height: 1.45;
+    line-height: 1.5;
   }
 </style>

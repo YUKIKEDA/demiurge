@@ -21,6 +21,7 @@
   type PersonalCLIProvider = 'copilot-sdk' | 'claude-cli' | 'codex-cli' | 'antigravity-cli' | 'gemini-cli';
 
   interface Props {
+    pane?: 'personal' | 'team';
     adminStatus: AdminStatus;
     adminBusy: boolean;
     aiSession: AISessionStatus;
@@ -40,6 +41,7 @@
   }
 
   let {
+    pane = 'personal',
     adminStatus,
     adminBusy,
     aiSession,
@@ -67,18 +69,11 @@
   let connectError = $state('');
   let switchingModel = $state(false);
 
-  let showAdminAI = $state(false);
   let aiTokenInput = $state('');
   let savingAI = $state(false);
   let testingAI = $state(false);
   let testResult = $state<AITestResponse | null>(null);
   let lastSyncedSessionModel = '';
-
-  $effect(() => {
-    if (!adminStatus.can_manage) {
-      showAdminAI = false;
-    }
-  });
 
   $effect(() => {
     const serverModel = aiSession.connected ? aiSession.model || '' : '';
@@ -182,10 +177,10 @@
   }
 
   function tokenPlaceholder(): string {
-    if (personalFamily === 'claude') return 'Anthropic API キー (sk-ant-...)';
-    if (personalFamily === 'openai') return 'OpenAI API キー (sk-...)';
-    if (personalFamily === 'gemini') return 'Google Gemini API キー (AIza...)';
-    return '個人用 Fine-grained PAT (github_pat_... · Copilot Requests 権限)';
+    if (personalFamily === 'claude') return 'sk-ant-...';
+    if (personalFamily === 'openai') return 'sk-...';
+    if (personalFamily === 'gemini') return 'AIza...';
+    return 'github_pat_...';
   }
 
   function tokenAriaLabel(): string {
@@ -248,7 +243,7 @@
       onNotify(
         resolved.mode === 'local-cli'
           ? `${aiProviderJa(resolved.provider)} で個人セッションを接続しました`
-          : `${aiProviderJa(resolved.provider)} の個人セッションを接続しました（このブラウザのみ有効）`,
+          : `${aiProviderJa(resolved.provider)} の個人セッションを接続しました`,
         'success',
       );
     } catch (err) {
@@ -272,7 +267,7 @@
       onSessionUpdated(updated);
       customModelInput = cleaned;
       await onRefreshHealth();
-      onNotify(`個人セッションのモデルを ${cleaned} に変更しました`, 'success');
+      onNotify(`モデルを ${cleaned} に変更しました`, 'success');
     } catch (err) {
       onNotify('モデル変更失敗: ' + (err as Error).message, 'error');
     } finally {
@@ -338,7 +333,7 @@
       onConfigUpdated(updated);
       aiTokenInput = '';
       await Promise.all([onReloadAIState(), onRefreshHealth()]);
-      onNotify(`チーム共通 AI プロバイダを ${aiProviderJa(updated.active_name)} へ更新しました`, 'success');
+      onNotify(`チーム共通 AI を ${aiProviderJa(updated.active_name)} へ更新しました`, 'success');
     } catch (err) {
       onNotify('チーム共通 AI 設定の適用に失敗しました: ' + (err as Error).message, 'error');
     } finally {
@@ -364,75 +359,58 @@
   }
 </script>
 
-<!-- 2-Tier AI Authentication (Personal Developer Override + Admin Team Shared Fallback) -->
-<section class="gh-section">
-  <div class="gh-status-grid">
-    <div class="gh-stat-item">
-      <span class="gh-stat-label">利用中の AI スコープ</span>
-      <span
-        class="gh-stat-val {aiSession.effective_scope === 'personal' ? 'ico-ok' : aiSession.effective_scope === 'team' ? 'ico-blue' : 'ico-warn'}"
-        data-testid="ai-scope-status"
-      >
-        <Icon name={aiSession.effective_scope === 'mock' ? 'alert-triangle' : 'check-circle'} size={13} />
-        {#if aiSession.effective_scope === 'personal'}
-          個人 AI ({aiProviderJa(aiSession.effective_provider)} · {aiSession.login || '接続中'})
-        {:else if aiSession.effective_scope === 'team'}
-          チーム共通 AI（認証不要）
-        {:else}
-          オフライン検証モード
-        {/if}
-      </span>
+{#if pane === 'personal'}
+  <div class="pane-head">
+    <div class="pane-title-row">
+      <h4 class="pane-title">個人 AI</h4>
+      {#if aiSession.connected}
+        <StatusBadge tone="ok">接続済 · {aiConnectionModeJa(aiSession.mode)}</StatusBadge>
+      {/if}
     </div>
-    <div class="gh-stat-item">
-      <span class="gh-stat-label">アクティブプロバイダ</span>
-      <span class="gh-stat-val">{aiProviderJa(aiSession.effective_provider)}</span>
-    </div>
+    <p class="pane-desc">このブラウザセッションだけで使う自分の AI 接続を設定します。</p>
   </div>
-  <p class="muted scope-note">
-    個人ログイン不要でチーム共通 AI をそのまま利用できます。開発者が自分の GitHub Copilot / Claude / Codex / Gemini・Antigravity 枠を使う場合のみ下の個人接続を行ってください。
-  </p>
-</section>
 
-<!-- Tier 1: Personal Developer AI Connection -->
-<section class="gh-section">
-  <div class="personal-head">
-    <h4 class="gh-h4">
-      <Icon name="users" size={13} class="ico-muted" />
-      個人 AI 接続（開発者向け・このブラウザのみ有効）
-    </h4>
-    {#if aiSession.connected}
-      <StatusBadge tone="ok">接続済（{aiConnectionModeJa(aiSession.mode)}）</StatusBadge>
-    {/if}
+  <!-- Compact single-line effective status -->
+  <div class="scope-strip" data-testid="ai-scope-status">
+    <span class="scope-dot {aiSession.effective_scope === 'personal' ? 'ok' : aiSession.effective_scope === 'team' ? 'blue' : ''}"></span>
+    <span class="scope-lbl">現在の実行経路:</span>
+    <strong>
+      {#if aiSession.effective_scope === 'personal'}
+        個人 AI · {aiProviderJa(aiSession.effective_provider)}
+      {:else if aiSession.effective_scope === 'team'}
+        チーム共通 AI · {aiProviderJa(aiSession.effective_provider)}
+      {:else}
+        オフライン検証モード
+      {/if}
+    </strong>
   </div>
 
   {#if aiSession.connected}
-    <div class="connected-panel">
+    <div class="connected-block">
       <div class="connected-row">
         <div class="connected-meta">
-          <span>アカウント: <strong>{aiSession.login || '個人アカウント'}</strong></span>
+          <strong>{aiSession.login || '個人アカウント'}</strong>
           {#if aiSession.model}
-            <span class="muted">現在のモデル: <code>{aiSession.model}</code></span>
+            <code class="muted">{aiSession.model}</code>
           {/if}
         </div>
-        <div class="ai-actions-row">
+        <div class="inline-actions">
           <button type="button" class="btn secondary small" disabled={testingAI} onclick={runAITest}>
-            <Icon name={testingAI ? 'loader' : 'play'} size={13} class={testingAI ? 'spin' : ''} />
-            {testingAI ? '接続テスト中...' : '接続テスト'}
+            <Icon name={testingAI ? 'loader' : 'play'} size={12} class={testingAI ? 'spin' : ''} />
+            {testingAI ? '確認中...' : '疎通テスト'}
           </button>
           <button type="button" class="btn danger small" disabled={disconnectingPersonal} onclick={disconnectPersonalSession}>
-            <Icon name="x" size={13} />
             {disconnectingPersonal ? '解除中...' : '個人接続を解除'}
           </button>
         </div>
       </div>
 
-      <!-- Dynamic Model Selector (ONLY after connection, populated from GET /api/ai/models) -->
-      <div class="dynamic-model-row" data-testid="dynamic-model-section">
-        <span class="field-inline-lbl">利用可能モデル</span>
+      <div class="field-group" data-testid="dynamic-model-section">
+        <span class="field-label">モデル</span>
         {#if loadingModels}
-          <span class="muted scope-note">
+          <span class="muted field-hint">
             <Icon name="loader" size={12} class="spin" />
-            アカウントの利用可能モデルを取得中...
+            利用可能モデルを取得中...
           </span>
         {:else if availableModels.length > 0}
           <DarkSelect
@@ -448,7 +426,7 @@
           />
         {:else}
           <form
-            class="custom-model-form"
+            class="input-row"
             onsubmit={(e) => {
               e.preventDefault();
               changePersonalModel(customModelInput);
@@ -457,211 +435,199 @@
             <input
               type="text"
               bind:value={customModelInput}
-              placeholder={modelsError ? '既定モデル (手動指定可)' : 'モデルIDを任意で指定'}
+              placeholder={modelsError ? '既定モデル (手動指定可)' : 'モデルIDを入力'}
               aria-label="カスタムモデルID"
             />
             <button type="submit" class="btn secondary small" disabled={switchingModel || !customModelInput.trim()}>
-              モデル適用
+              適用
             </button>
           </form>
         {/if}
       </div>
     </div>
   {:else}
-    <!-- Provider Family Selector -->
-    <div class="method-segmented" role="radiogroup" aria-label="個人 AI ファミリ" data-testid="personal-provider-tabs">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={personalFamily === 'copilot'}
-        class="method-seg-btn {personalFamily === 'copilot' ? 'active' : ''}"
-        onclick={() => selectFamily('copilot')}
-      >
-        Copilot
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={personalFamily === 'claude'}
-        class="method-seg-btn {personalFamily === 'claude' ? 'active' : ''}"
-        onclick={() => selectFamily('claude')}
-      >
-        Claude
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={personalFamily === 'openai'}
-        class="method-seg-btn {personalFamily === 'openai' ? 'active' : ''}"
-        onclick={() => selectFamily('openai')}
-      >
-        Codex / OpenAI
-      </button>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={personalFamily === 'gemini'}
-        class="method-seg-btn {personalFamily === 'gemini' ? 'active' : ''}"
-        onclick={() => selectFamily('gemini')}
-      >
-        Gemini / Antigravity
-      </button>
+    <div class="field-group">
+      <span class="field-label">プロバイダ</span>
+      <div class="seg-bar" role="radiogroup" aria-label="個人 AI ファミリ" data-testid="personal-provider-tabs">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalFamily === 'copilot'}
+          class="seg-item {personalFamily === 'copilot' ? 'active' : ''}"
+          onclick={() => selectFamily('copilot')}
+        >
+          Copilot
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalFamily === 'claude'}
+          class="seg-item {personalFamily === 'claude' ? 'active' : ''}"
+          onclick={() => selectFamily('claude')}
+        >
+          Claude
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalFamily === 'openai'}
+          class="seg-item {personalFamily === 'openai' ? 'active' : ''}"
+          onclick={() => selectFamily('openai')}
+        >
+          Codex / OpenAI
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={personalFamily === 'gemini'}
+          class="seg-item {personalFamily === 'gemini' ? 'active' : ''}"
+          onclick={() => selectFamily('gemini')}
+        >
+          Gemini / Antigravity
+        </button>
+      </div>
     </div>
 
-    <!-- Mutually Exclusive Connection Method Selector -->
-    <div class="method-segmented" role="radiogroup" aria-label="個人 AI 接続方式" data-testid="personal-method-tabs">
-      {#if personalFamily === 'copilot'}
-        {#if aiSession.oauth_available}
+    <div class="field-group">
+      <span class="field-label">接続方式</span>
+      <div class="seg-bar" role="radiogroup" aria-label="個人 AI 接続方式" data-testid="personal-method-tabs">
+        {#if personalFamily === 'copilot'}
+          {#if aiSession.oauth_available}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={personalMethod === 'oauth'}
+              class="seg-item {personalMethod === 'oauth' ? 'active' : ''}"
+              onclick={() => (personalMethod = 'oauth')}
+            >
+              GitHub SSO
+            </button>
+          {/if}
+          {#if isCLIDetected('copilot')}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={personalMethod === 'local-cli'}
+              class="seg-item {personalMethod === 'local-cli' ? 'active' : ''}"
+              onclick={() => (personalMethod = 'local-cli')}
+            >
+              Copilot CLI
+            </button>
+          {/if}
           <button
             type="button"
             role="radio"
-            aria-checked={personalMethod === 'oauth'}
-            class="method-seg-btn {personalMethod === 'oauth' ? 'active' : ''}"
-            onclick={() => (personalMethod = 'oauth')}
+            aria-checked={personalMethod === 'pat'}
+            class="seg-item {personalMethod === 'pat' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'pat')}
           >
-            <Icon name="git-branch" size={13} />
-            GitHub SSO
+            個人 PAT
           </button>
-        {/if}
-        {#if isCLIDetected('copilot')}
+        {:else if personalFamily === 'claude'}
           <button
             type="button"
             role="radio"
             aria-checked={personalMethod === 'local-cli'}
-            class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
+            class="seg-item {personalMethod === 'local-cli' ? 'active' : ''}"
             onclick={() => (personalMethod = 'local-cli')}
           >
-            <Icon name="terminal" size={13} />
-            ローカル Copilot CLI
+            Claude Code CLI ({isCLIDetected('claude') ? '検出済' : '未検出'})
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'api-key'}
+            class="seg-item {personalMethod === 'api-key' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'api-key')}
+          >
+            Anthropic API キー
+          </button>
+        {:else if personalFamily === 'openai'}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'local-cli'}
+            class="seg-item {personalMethod === 'local-cli' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'local-cli')}
+          >
+            Codex CLI ({isCLIDetected('codex') ? '検出済' : '未検出'})
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'api-key'}
+            class="seg-item {personalMethod === 'api-key' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'api-key')}
+          >
+            OpenAI API キー
+          </button>
+        {:else}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli'}
+            class="seg-item {personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli' ? 'active' : ''}"
+            onclick={() => {
+              selectedGeminiCLI = 'antigravity-cli';
+              personalMethod = 'local-cli';
+            }}
+          >
+            Antigravity CLI ({isCLIDetected('antigravity') ? '検出済' : '未検出'})
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli'}
+            class="seg-item {personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli' ? 'active' : ''}"
+            onclick={() => {
+              selectedGeminiCLI = 'gemini-cli';
+              personalMethod = 'local-cli';
+            }}
+          >
+            Gemini CLI ({isCLIDetected('gemini') ? '検出済' : '未検出'})
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={personalMethod === 'api-key'}
+            class="seg-item {personalMethod === 'api-key' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'api-key')}
+          >
+            Gemini API キー
           </button>
         {/if}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'pat'}
-          class="method-seg-btn {personalMethod === 'pat' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'pat')}
-        >
-          <Icon name="shield-check" size={13} />
-          個人 PAT
-        </button>
-      {:else if personalFamily === 'claude'}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'local-cli'}
-          class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'local-cli')}
-        >
-          <Icon name="terminal" size={13} />
-          Claude Code CLI ({isCLIDetected('claude') ? '検出済' : '未検出'})
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'api-key'}
-          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'api-key')}
-        >
-          <Icon name="shield-check" size={13} />
-          Anthropic API キー
-        </button>
-      {:else if personalFamily === 'openai'}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'local-cli'}
-          class="method-seg-btn {personalMethod === 'local-cli' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'local-cli')}
-        >
-          <Icon name="terminal" size={13} />
-          Codex CLI ({isCLIDetected('codex') ? '検出済' : '未検出'})
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'api-key'}
-          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'api-key')}
-        >
-          <Icon name="shield-check" size={13} />
-          OpenAI API キー
-        </button>
-      {:else}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli'}
-          class="method-seg-btn {personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli' ? 'active' : ''}"
-          onclick={() => {
-            selectedGeminiCLI = 'antigravity-cli';
-            personalMethod = 'local-cli';
-          }}
-        >
-          <Icon name="terminal" size={13} />
-          Antigravity CLI (agy · {isCLIDetected('antigravity') ? '検出済' : '未検出'})
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli'}
-          class="method-seg-btn {personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli' ? 'active' : ''}"
-          onclick={() => {
-            selectedGeminiCLI = 'gemini-cli';
-            personalMethod = 'local-cli';
-          }}
-        >
-          <Icon name="terminal" size={13} />
-          Gemini CLI ({isCLIDetected('gemini') ? '検出済' : '未検出'})
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={personalMethod === 'api-key'}
-          class="method-seg-btn {personalMethod === 'api-key' ? 'active' : ''}"
-          onclick={() => (personalMethod = 'api-key')}
-        >
-          <Icon name="shield-check" size={13} />
-          Gemini API キー
-        </button>
-      {/if}
-    </div>
+      </div>
 
-    <div class="method-panel">
       {#if personalFamily === 'copilot' && personalMethod === 'oauth' && aiSession.oauth_available}
-        <p class="muted scope-note">
-          GitHub アカウント（SSO / OAuth）でサインインし、あなたの Copilot 枠でこのブラウザセッションを接続します。
-        </p>
-        <div class="ai-actions-row">
+        <p class="field-hint">GitHub アカウントでサインインしてこのブラウザのみ接続します。</p>
+        <div>
           <a class="btn small oauth-btn" href="/api/auth/github/login">
-            <Icon name="git-branch" size={13} />
             GitHub アカウントでサインイン
           </a>
         </div>
       {:else if personalMethod === 'local-cli'}
         {@const target = currentPersonalTarget()}
         {@const detected = cliDetectedForSelection()}
-        <p class="muted scope-note">
+        <p class="field-hint">
           {#if detected}
-            ローカルにログイン済みの <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI 認証情報をそのまま利用します（トークン入力不要）。
+            ローカルの <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI のログイン状態を利用します（キー入力不要）。
           {:else}
-            ローカルに <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI が見つかりません。インストールしてログイン後に再確認するか、API キー方式を選択してください。
+            <code>{cliCommandLabel(target.provider as PersonalCLIProvider)}</code> CLI が未検出です。ログイン後に再確認するか API キーを使用してください。
           {/if}
         </p>
-        <div class="ai-actions-row">
+        <div>
           <button
             type="button"
             class="btn small"
             disabled={connectingPersonal || !detected}
             onclick={() => connectPersonalSession(target.provider, 'local-cli')}
           >
-            <Icon name="check-circle" size={13} />
             {connectingPersonal ? '接続中...' : 'ローカル CLI で個人接続'}
           </button>
         </div>
       {:else}
         <form
-          class="personal-pat-form"
+          class="input-row"
           onsubmit={(e) => {
             e.preventDefault();
             connectPersonalSession();
@@ -676,330 +642,292 @@
             data-testid="personal-pat-input"
           />
           <button type="submit" class="btn small" disabled={connectingPersonal || !personalToken.trim()}>
-            <Icon name="check-circle" size={13} />
             {connectingPersonal ? '接続中...' : '個人接続'}
           </button>
         </form>
+        <p class="field-hint">
+          モデル一覧は接続後に自動取得されます。トークンはこのブラウザセッションでのみ保持されます。
+        </p>
       {/if}
-      <p class="muted scope-note model-fetch-note">
-        利用可能なモデル一覧は接続後にアカウント権限から自動取得されます（CLI で未対応の場合は手動指定できます）。
-      </p>
     </div>
   {/if}
 
   {#if connectError}
-    <div class="gh-banner warn" role="alert" data-testid="personal-connect-error">
+    <div class="inline-alert ng" role="alert" data-testid="personal-connect-error">
       <Icon name="alert-triangle" size={14} />
-      <div><strong>接続失敗:</strong> {connectError}</div>
+      <span>{connectError}</span>
     </div>
   {/if}
 
   {#if testResult}
-    <div class="gh-banner {testResult.ok ? 'ok' : 'warn'}">
+    <div class="inline-alert {testResult.ok ? 'ok' : 'ng'}" role="status">
       <Icon name={testResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
-      <div>
+      <span>
         {#if testResult.ok}
-          <strong>疎通OK</strong>（{aiProviderJa(testResult.provider)} · {testResult.latency_ms}ms）
+          疎通OK · {aiProviderJa(testResult.provider)} ({testResult.latency_ms}ms)
         {:else}
-          <strong>接続失敗:</strong> {testResult.error}
+          接続失敗: {testResult.error}
         {/if}
-      </div>
+      </span>
     </div>
   {/if}
-</section>
-
-<!-- Tier 2: Admin-Only Team Shared AI Settings -->
-{#if adminStatus.can_manage}
-  <section class="gh-section admin-accordion">
-    <button
-      type="button"
-      class="admin-toggle"
-      aria-expanded={showAdminAI}
-      data-testid="admin-ai-toggle"
-      onclick={() => (showAdminAI = !showAdminAI)}
-    >
-      <span class="admin-toggle-title">
-        <Icon name={showAdminAI ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
-        <Icon name="sliders" size={13} class="ico-muted" />
-        管理者設定: チーム共通 AI（QC・マネジメント含む全員の既定）
-      </span>
-      <StatusBadge tone="neutral">{aiProviderJa(aiConfig.provider)}</StatusBadge>
-    </button>
-
-    {#if showAdminAI}
-      <form class="admin-body" onsubmit={saveTeamAIProviderConfig}>
-        <div class="ai-grid-2">
-          <label class="field-lbl">
-            <span>チーム共通 AI プロバイダ</span>
-            <DarkSelect
-              bind:value={aiConfig.provider}
-              ariaLabel="AI プロバイダ"
-              options={[
-                { value: 'http', label: 'OpenAI 互換 HTTP / Azure OpenAI (BYOK・チーム推奨)' },
-                { value: 'copilot-sdk', label: 'GitHub Copilot SDK (サーバー共通)' },
-                { value: 'antigravity-cli', label: 'Antigravity CLI (agy · ローカル)' },
-                { value: 'claude-cli', label: 'Claude Code CLI (ローカル)' },
-                { value: 'codex-cli', label: 'OpenAI Codex CLI (ローカル)' },
-                { value: 'gemini-cli', label: 'Google Gemini CLI (ローカル)' },
-                { value: 'anthropic', label: 'Claude API (Anthropic Messages API)' },
-                { value: 'openai', label: 'OpenAI / Codex API' },
-                { value: 'gemini', label: 'Google Gemini REST API' },
-                { value: 'cli', label: '汎用 CLI ラッパーコマンド' },
-                { value: 'mock', label: 'Mock (オフライン検証用)' },
-              ]}
-            />
-          </label>
-
-          <label class="field-lbl">
-            <span>既定モデル名（任意）</span>
-            <input
-              type="text"
-              bind:value={aiConfig.model}
-              placeholder="接続先プロバイダのモデルID"
-              disabled={aiConfig.provider === 'mock' || aiConfig.provider === 'cli'}
-              aria-label="AI モデル名"
-            />
-          </label>
-        </div>
-
-        {#if aiConfig.provider === 'copilot-sdk'}
-          <div class="ai-grid-2">
-            <label class="field-lbl">
-              <span>Copilot CLI パス (任意: 空で自動検出)</span>
-              <input type="text" bind:value={aiConfig.cli_path} placeholder="例: copilot" />
-            </label>
-            <label class="field-lbl">
-              <span>Copilot CLI サーバーURL (任意)</span>
-              <input type="text" bind:value={aiConfig.cli_url} placeholder="例: http://127.0.0.1:4321" />
-            </label>
-          </div>
-        {:else if isTeamCLIProvider(aiConfig.provider)}
-          <label class="field-lbl">
-            <span>CLI バイナリパス (任意: 空で PATH から自動検出)</span>
-            <input type="text" bind:value={aiConfig.cli_path} placeholder="例: {cliCommandLabel(aiConfig.provider as PersonalCLIProvider)}" />
-          </label>
-        {:else if aiConfig.provider === 'cli'}
-          <label class="field-lbl">
-            <span>CLI コマンド (<code>COPILOT_CLI_CMD</code>)</span>
-            <input type="text" bind:value={aiConfig.cli_cmd} placeholder="例: gh copilot ..." required />
-          </label>
-        {:else if aiConfig.provider === 'http'}
-          <label class="field-lbl">
-            <span>Chat Completions URL (<code>COPILOT_API_URL</code>)</span>
-            <input type="text" bind:value={aiConfig.api_url} placeholder="https://your-org-llm-proxy/v1/chat/completions" required />
-          </label>
-        {:else if isTeamAPIProvider(aiConfig.provider)}
-          <label class="field-lbl">
-            <span>API エンドポイント URL 上書き (任意: 空で公式既定値)</span>
-            <input
-              type="text"
-              bind:value={aiConfig.api_url}
-              placeholder={aiConfig.provider === 'anthropic'
-                ? 'https://api.anthropic.com/v1/messages'
-                : aiConfig.provider === 'gemini'
-                  ? 'https://generativelanguage.googleapis.com/v1beta'
-                  : 'https://api.openai.com/v1/chat/completions'}
-            />
-          </label>
-        {/if}
-
-        {#if aiConfig.provider !== 'mock' && !isTeamCLIProvider(aiConfig.provider)}
-          <label class="field-lbl">
-            <span>サーバー共通 API キー / トークン (任意・空欄で既存環境変数を維持)</span>
-            <input type="password" bind:value={aiTokenInput} placeholder="sk-... または ghp_..." autocomplete="off" />
-          </label>
-        {/if}
-
-        <div class="ai-actions-row">
-          <button type="submit" class="btn small" disabled={savingAI}>
-            <Icon name="check-circle" size={13} />
-            {savingAI ? '適用中...' : 'チーム共通設定を適用'}
-          </button>
-        </div>
-      </form>
-    {/if}
-  </section>
 {:else}
-  <section class="gh-section">
-    <div class="section-head-row">
-      <h4 class="gh-h4">
-        <Icon name="server" size={13} class="ico-muted" />
-        チーム共通 AI（サーバー既定）
-      </h4>
-      <StatusBadge tone="neutral">{aiProviderJa(aiSession.team_provider)}</StatusBadge>
+  <div class="pane-head">
+    <div class="pane-title-row">
+      <h4 class="pane-title">チーム共通 AI</h4>
+      <StatusBadge tone={aiSession.team_configured ? 'ok' : 'neutral'}>
+        {aiProviderJa(aiSession.team_provider)}
+      </StatusBadge>
     </div>
-    {#if adminStatus.configured}
-      <div class="admin-redirect-row">
-        <p class="muted scope-note" style="margin:0;">チーム共通 AI の変更には上部の「管理者認証」からログインしてください。</p>
-        {#if onRequestAdminLogin}
-          <button type="button" class="btn secondary small" disabled={adminBusy} onclick={onRequestAdminLogin}>
-            <Icon name="shield-check" size={13} />
-            管理者認証を開く
-          </button>
-        {/if}
+    <p class="pane-desc">個人接続をしていないメンバー全員に適用される既定プロバイダです。</p>
+  </div>
+
+  {#if !adminStatus.can_manage}
+    <div class="readonly-gate">
+      <span class="muted">
+        {adminStatus.configured
+          ? '設定を変更するには管理者認証が必要です。'
+          : 'サーバー管理者権限が必要です。'}
+      </span>
+      {#if adminStatus.configured && onRequestAdminLogin}
+        <button type="button" class="btn secondary small" disabled={adminBusy} onclick={onRequestAdminLogin}>
+          管理者認証を開く
+        </button>
+      {/if}
+    </div>
+  {:else}
+    <form class="team-form" onsubmit={saveTeamAIProviderConfig}>
+      <label class="field-group">
+        <span class="field-label">AI プロバイダ</span>
+        <DarkSelect
+          bind:value={aiConfig.provider}
+          ariaLabel="AI プロバイダ"
+          options={[
+            { value: 'http', label: 'OpenAI 互換 HTTP / Azure OpenAI (チーム推奨)' },
+            { value: 'copilot-sdk', label: 'GitHub Copilot SDK (サーバー共通)' },
+            { value: 'antigravity-cli', label: 'Antigravity CLI (agy · ローカル)' },
+            { value: 'claude-cli', label: 'Claude Code CLI (ローカル)' },
+            { value: 'codex-cli', label: 'OpenAI Codex CLI (ローカル)' },
+            { value: 'gemini-cli', label: 'Google Gemini CLI (ローカル)' },
+            { value: 'anthropic', label: 'Claude API (Anthropic Messages API)' },
+            { value: 'openai', label: 'OpenAI / Codex API' },
+            { value: 'gemini', label: 'Google Gemini REST API' },
+            { value: 'cli', label: '汎用 CLI ラッパーコマンド' },
+            { value: 'mock', label: 'Mock (オフライン検証用)' },
+          ]}
+        />
+      </label>
+
+      <label class="field-group">
+        <span class="field-label">既定モデル名（任意）</span>
+        <input
+          type="text"
+          bind:value={aiConfig.model}
+          placeholder="接続先プロバイダのモデルID"
+          disabled={aiConfig.provider === 'mock' || aiConfig.provider === 'cli'}
+          aria-label="AI モデル名"
+        />
+      </label>
+
+      {#if aiConfig.provider === 'copilot-sdk'}
+        <div class="field-row-2">
+          <label class="field-group">
+            <span class="field-label">Copilot CLI パス（任意）</span>
+            <input type="text" bind:value={aiConfig.cli_path} placeholder="copilot" />
+          </label>
+          <label class="field-group">
+            <span class="field-label">Copilot CLI サーバーURL（任意）</span>
+            <input type="text" bind:value={aiConfig.cli_url} placeholder="http://127.0.0.1:4321" />
+          </label>
+        </div>
+      {:else if isTeamCLIProvider(aiConfig.provider)}
+        <label class="field-group">
+          <span class="field-label">CLI バイナリパス（任意）</span>
+          <input type="text" bind:value={aiConfig.cli_path} placeholder={cliCommandLabel(aiConfig.provider as PersonalCLIProvider)} />
+        </label>
+      {:else if aiConfig.provider === 'cli'}
+        <label class="field-group">
+          <span class="field-label">CLI コマンド</span>
+          <input type="text" bind:value={aiConfig.cli_cmd} placeholder="gh copilot ..." required />
+        </label>
+      {:else if aiConfig.provider === 'http'}
+        <label class="field-group">
+          <span class="field-label">Chat Completions URL</span>
+          <input type="text" bind:value={aiConfig.api_url} placeholder="https://your-org-llm-proxy/v1/chat/completions" required />
+        </label>
+      {:else if isTeamAPIProvider(aiConfig.provider)}
+        <label class="field-group">
+          <span class="field-label">API エンドポイント URL 上書き（任意）</span>
+          <input
+            type="text"
+            bind:value={aiConfig.api_url}
+            placeholder={aiConfig.provider === 'anthropic'
+              ? 'https://api.anthropic.com/v1/messages'
+              : aiConfig.provider === 'gemini'
+                ? 'https://generativelanguage.googleapis.com/v1beta'
+                : 'https://api.openai.com/v1/chat/completions'}
+          />
+        </label>
+      {/if}
+
+      {#if aiConfig.provider !== 'mock' && !isTeamCLIProvider(aiConfig.provider)}
+        <label class="field-group">
+          <span class="field-label">サーバー共通 API キー / トークン（任意・空欄で既存維持）</span>
+          <input type="password" bind:value={aiTokenInput} placeholder="sk-... または ghp_..." autocomplete="off" />
+        </label>
+      {/if}
+
+      <div class="inline-actions">
+        <button type="submit" class="btn small" disabled={savingAI}>
+          {savingAI ? '保存中...' : 'チーム設定を保存'}
+        </button>
+        <button type="button" class="btn secondary small" disabled={testingAI} onclick={runAITest}>
+          <Icon name={testingAI ? 'loader' : 'play'} size={12} class={testingAI ? 'spin' : ''} />
+          {testingAI ? '確認中...' : '疎通テスト'}
+        </button>
       </div>
-    {:else}
-      <p class="muted scope-note">チーム共通 AI の変更はサーバー管理者権限が必要です。</p>
+    </form>
+
+    {#if testResult}
+      <div class="inline-alert {testResult.ok ? 'ok' : 'ng'}" role="status">
+        <Icon name={testResult.ok ? 'check-circle' : 'alert-triangle'} size={14} />
+        <span>
+          {#if testResult.ok}
+            疎通OK · {aiProviderJa(testResult.provider)} ({testResult.latency_ms}ms)
+          {:else}
+            接続失敗: {testResult.error}
+          {/if}
+        </span>
+      </div>
     {/if}
-  </section>
+  {/if}
 {/if}
 
 <style>
-  .gh-section {
+  .pane-head {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
   }
-  .section-head-row,
-  .personal-head {
+  .pane-title-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
   }
-  .gh-h4 {
+  .pane-title {
     margin: 0;
-    font-size: var(--text-sm);
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    font-size: var(--text-md);
+    font-weight: 600;
     color: var(--text);
   }
-  .gh-status-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .pane-desc {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+  .scope-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-sm);
+  }
+  .scope-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--amber);
+    flex-shrink: 0;
+  }
+  .scope-dot.ok {
+    background: var(--green);
+  }
+  .scope-dot.blue {
+    background: var(--blue);
+  }
+  .scope-lbl {
+    color: var(--muted);
+  }
+  .field-group {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
   }
+  .field-label {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-sec);
+  }
+  .field-hint {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .field-row-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
   @media (max-width: 560px) {
-    .gh-status-grid {
+    .field-row-2 {
       grid-template-columns: 1fr;
     }
   }
-  .gh-stat-item {
+  .seg-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 11px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .gh-stat-label {
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .gh-stat-val {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--text-xs);
-    font-weight: 700;
-  }
-  .ico-blue {
-    color: var(--blue);
-  }
-  .scope-note {
-    margin: 0;
-    font-size: var(--text-xs);
-    line-height: 1.45;
-  }
-  .model-fetch-note {
-    font-size: var(--text-xs);
-  }
-  .gh-banner {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 11px;
-    border-radius: 7px;
-    font-size: var(--text-xs);
-    line-height: 1.45;
-  }
-  .gh-banner.warn {
-    background: rgba(245, 158, 11, 0.1);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    color: #fcd34d;
-  }
-  .gh-banner.ok {
-    background: rgba(63, 185, 80, 0.1);
-    border: 1px solid rgba(63, 185, 80, 0.35);
-    color: #7ee787;
-  }
-  .method-segmented {
-    display: inline-flex;
-    align-self: flex-start;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 3px;
-    gap: 3px;
+    border-radius: var(--r-sm);
     flex-wrap: wrap;
   }
-  .method-seg-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+  .seg-item {
+    flex: 1 1 auto;
+    height: 30px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 4px;
     background: transparent;
-    border: 1px solid transparent;
     color: var(--muted);
-    padding: 5px 11px;
-    border-radius: 5px;
+    font-family: inherit;
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
     transition:
       background-color 140ms var(--ease-out),
-      color 140ms var(--ease-out),
-      border-color 140ms var(--ease-out);
+      color 140ms var(--ease-out);
   }
-  .method-seg-btn:hover {
+  .seg-item:hover {
     color: var(--text);
+    background: rgba(237, 237, 239, 0.04);
   }
-  .method-seg-btn.active {
-    background: var(--panel-2);
-    border-color: var(--amber);
+  .seg-item.active {
+    background: var(--panel-3);
     color: var(--text);
+    font-weight: 600;
   }
-  .method-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 2px;
-  }
-  .oauth-btn {
-    text-decoration: none;
-  }
-  .admin-redirect-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .personal-pat-form {
+  .input-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     align-items: center;
   }
-  .custom-model-form {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    max-width: 340px;
-  }
-  .custom-model-form input {
-    min-width: 0;
-    flex: 1;
-  }
-  .connected-panel {
+  .connected-block {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
+    padding: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
   }
   .connected-row {
     display: flex;
@@ -1011,86 +939,40 @@
   .connected-meta {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     font-size: var(--text-sm);
-    flex-wrap: wrap;
   }
-  .dynamic-model-row {
+  .team-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .inline-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
+    gap: 8px;
     flex-wrap: wrap;
   }
-  .dynamic-model-row :global(.ds-root) {
-    max-width: 320px;
+  .oauth-btn {
+    text-decoration: none;
   }
-  .field-inline-lbl {
+  .inline-alert {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
     font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--muted);
-    white-space: nowrap;
   }
-  .admin-accordion {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--bg);
-    gap: 0;
-  }
-  .admin-toggle {
-    width: 100%;
+  .readonly-gate {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 9px 12px;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    cursor: pointer;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-align: left;
-  }
-  .admin-toggle:hover {
-    background: rgba(255, 255, 255, 0.03);
-  }
-  .admin-toggle-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .admin-body {
-    border-top: 1px solid var(--border);
-    padding: 11px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .ai-grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  @media (max-width: 600px) {
-    .ai-grid-2 {
-      grid-template-columns: 1fr;
-    }
-  }
-  .field-lbl {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-xs);
-    color: var(--muted);
-    min-width: 0;
-  }
-  .ai-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    gap: 12px;
     flex-wrap: wrap;
+    padding: 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-size: var(--text-xs);
   }
 </style>

@@ -10,6 +10,7 @@
     titleId?: string;
     ariaLabel?: string;
     size?: 'sm' | 'md' | 'lg' | 'xl';
+    flushBody?: boolean;
     closeTestId?: string;
     footerAlign?: 'end' | 'between';
     disableEscape?: boolean;
@@ -24,6 +25,7 @@
     titleId,
     ariaLabel,
     size = 'md',
+    flushBody = false,
     closeTestId,
     footerAlign = 'end',
     disableEscape = false,
@@ -71,7 +73,7 @@
     </button>
   </div>
 
-  <div class="ui-modal-body">
+  <div class="ui-modal-body" class:flush-body={flushBody}>
     {@render children()}
   </div>
 
@@ -112,7 +114,11 @@
     width: min(760px, 94vw);
   }
   .ui-modal-box.size-xl {
-    width: min(1080px, 96vw);
+    width: min(860px, 95vw);
+  }
+  .ui-modal-body.flush-body {
+    padding: 0;
+    gap: 0;
   }
   .ui-modal-head {
     display: flex;
