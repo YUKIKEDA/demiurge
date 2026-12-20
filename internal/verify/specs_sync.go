@@ -166,6 +166,21 @@ func validateSpecSegment(seg string) error {
 	return nil
 }
 
+func isNonItemManagedSpecFile(relSlash, baseName string) bool {
+	if strings.EqualFold(baseName, "product.md") || strings.EqualFold(baseName, "glossary.md") {
+		return true
+	}
+	upperBase := strings.ToUpper(baseName)
+	if strings.HasPrefix(upperBase, "INSIGHT-") || strings.HasPrefix(upperBase, "STRAT-") { //nolint:misspell
+		return true
+	}
+	firstSeg := relSlash
+	if slash := strings.IndexByte(relSlash, '/'); slash >= 0 {
+		firstSeg = relSlash[:slash]
+	}
+	return strings.EqualFold(firstSeg, "discovery") || strings.EqualFold(firstSeg, "strategy")
+}
+
 // @relation(SPEC-008)
 // PlanSpecsExport computes the diff between SQLite items and specs/*.md files on disk without modifying files.
 func PlanSpecsExport(ctx context.Context, store *db.Store, specsDir string) (SpecsExportPlan, error) {
@@ -249,14 +264,14 @@ func PlanSpecsExport(ctx context.Context, store *db.Store, specsDir string) (Spe
 			if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
 				return nil
 			}
-			if strings.EqualFold(d.Name(), "product.md") || strings.EqualFold(d.Name(), "glossary.md") {
-				return nil
-			}
 			rel, relErr := filepath.Rel(specsDir, path)
 			if relErr != nil {
 				return nil
 			}
 			relSlash := filepath.ToSlash(rel)
+			if isNonItemManagedSpecFile(relSlash, d.Name()) {
+				return nil
+			}
 			if _, ok := seenRel[relSlash]; ok {
 				return nil
 			}

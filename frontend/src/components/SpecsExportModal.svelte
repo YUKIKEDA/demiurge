@@ -36,18 +36,33 @@
   let prBody = $state('');
   let createdPR = $state<SpecsPRResult | null>(null);
 
-  let visibleFiles = $derived.by(() => {
+  function isManagedNonItemFile(f: SpecSyncFile): boolean {
+    const rel = (f.rel_path || '').replace(/^\/+/, '');
+    const base = (rel.split('/').pop() || f.key || '').toUpperCase();
+    if (base === 'PRODUCT.MD' || base === 'GLOSSARY.MD') return true;
+    if (base.startsWith('INSIGHT-') || base.startsWith('STRAT-')) return true;
+    const first = rel.split('/')[0]?.toLowerCase();
+    return first === 'discovery' || first === 'strategy';
+  }
+
+  let itemFiles = $derived.by(() => {
     if (!plan) return [] as SpecSyncFile[];
-    if (!showOnlyChanged) return plan.files;
-    return plan.files.filter((f) => f.status !== 'unchanged');
+    return plan.files.filter((f) => !isManagedNonItemFile(f));
+  });
+
+  let diskOnlyCount = $derived(itemFiles.filter((f) => f.status === 'disk_only').length);
+
+  let visibleFiles = $derived.by(() => {
+    if (!showOnlyChanged) return itemFiles;
+    return itemFiles.filter((f) => f.status !== 'unchanged');
   });
 
   let activeFile = $derived.by(() => {
     if (!plan) return null;
     return (
-      plan.files.find((f) => f.rel_path === activeRelPath) ||
+      itemFiles.find((f) => f.rel_path === activeRelPath) ||
       visibleFiles[0] ||
-      plan.files[0] ||
+      itemFiles[0] ||
       null
     );
   });
@@ -233,8 +248,8 @@
             <span class="badge ok">追加 {plan.summary.added}</span>
             <span class="badge warn">変更 {plan.summary.modified}</span>
             <span class="badge neutral">変更なし {plan.summary.unchanged}</span>
-            {#if plan.summary.disk_only > 0}
-              <span class="badge danger">ディスクのみ {plan.summary.disk_only}</span>
+            {#if diskOnlyCount > 0}
+              <span class="badge danger">ディスクのみ {diskOnlyCount}</span>
             {/if}
             <span class="muted sync-dir-label">出力先: <code>{plan.specs_dir}</code></span>
           </div>

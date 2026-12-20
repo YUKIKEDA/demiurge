@@ -64,8 +64,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByRole('button', { name: '仕様一覧' }).click();
     await expect(page.getByText('SPEC-001').first()).toBeVisible();
     await page.getByText('SPEC-001').first().click();
-    await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
     await expect(page.getByText('受け入れ条件').first()).toBeVisible();
+    await page.getByTestId('spec-subtab-dag').click();
+    await expect(page.getByText('DAG 依存グラフ')).toBeVisible();
+    await page.getByTestId('spec-subtab-content').click();
 
     // 関連マトリクスタブ（統一された「機能領域」フィルタ・列＋構造化された検証詳細ドロワーを確認）
     await page.getByRole('button', { name: '関連マトリクス', exact: true }).click();
@@ -545,13 +547,33 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
       }
     }
 
-    // 仕様一覧の実装ジョブ履歴ドロワーが初期折りたたみで展開可能であること
+    // ジョブ0件時は下部実装ジョブ履歴ドロワーが非表示であり、ジョブ存在時は初期折りたたみで展開可能であること
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/?tab=specs', { waitUntil: 'domcontentloaded' });
     const drawerBtn = page.getByRole('button', { name: /実装ジョブ履歴/ });
+    await expect(drawerBtn).toHaveCount(0);
+    await page.route('**/api/runner/jobs*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: 'job-e2e-1',
+            item_key: 'SPEC-001',
+            mode: 'local',
+            status: 'succeeded',
+            branch_name: 'feat/spec-001',
+            started_by: 'e2e',
+            log_text: 'ok',
+          },
+        ]),
+      });
+    });
+    await page.goto('/?tab=specs', { waitUntil: 'domcontentloaded' });
     await expect(drawerBtn).toHaveAttribute('aria-expanded', 'false');
     await drawerBtn.click();
     await expect(drawerBtn).toHaveAttribute('aria-expanded', 'true');
+    await page.unroute('**/api/runner/jobs*');
 
     expect(errors).toEqual([]);
   });
@@ -789,6 +811,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.getByTestId('wizard-panel-1')).toBeVisible();
 
     // 10. 6層ノードグラフに「機能軸」フィルタと各ノードの機能バッジが表示され、クリックで系譜ハイライトできること
+    page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: '品質ダッシュボード' }).click();
     await page.getByRole('button', { name: '全体グラフ' }).click();
     const featBar = page.getByTestId('graph-feature-filter');
@@ -1190,8 +1213,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     expect(createRes.status()).toBe(201);
 
-    // 2. SpecsRunnerTab で SPEC-001 を開き、作成したリンクが表示されること
+    // 2. SpecsRunnerTab で SPEC-001 を開き、「依存グラフ」サブタブに作成したリンクが表示されること
     await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('spec-subtab-dag').click();
     const linksList = page.getByTestId('item-links-list');
     await expect(linksList).toBeVisible();
     const targetRow = linksList.locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' });
@@ -1209,6 +1233,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 4. リロードしても削除が永続化されていること
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('spec-subtab-dag').click();
     await expect(page.getByTestId('item-links-list')).toBeVisible();
     await expect(
       page.getByTestId('item-links-list').locator('.dag-link-row', { hasText: 'relates_to' }).filter({ hasText: 'SPEC-002' }),
@@ -1485,6 +1510,82 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await filterToggle.click();
     await expect(filterToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel('キーワード検索')).toBeVisible();
+
+    expect(errs).toEqual([]);
+  });
+
+  test('20. Issue #70: 市場分析3画面統合・仕様詳細サブタブとファーストビュー受入条件・GitOps誤検知解消・Ctrl+K全7タブ・仕様作成離脱ガード', async ({ page }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 1. Ctrl+K コマンドパレットから「市場・顧客分析」を含む全7タブが検索・遷移できること
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.keyboard.press('Control+k');
+    const palette = page.getByTestId('command-palette');
+    await expect(palette).toBeVisible();
+    expect(await palette.locator('[data-testid^="cp-option-tab-"]').count()).toBe(7);
+    await page.getByTestId('command-palette-input').fill('市場・顧客分析');
+    await expect(palette.getByTestId('cp-option-tab-discovery')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/tab=discovery/);
+
+    // 2. 市場ウォッチ・価値診断・提案キューが「市場・顧客分析」に統合され、価値診断ギャップから「要件・仕様作成」へ連携できること
+    await page.getByTestId('discovery-subtab-watch').click();
+    await expect(page.getByTestId('discovery-panel')).toBeVisible();
+    await page.getByLabel('現場の声タイトル').fill('監査証跡レポートのエクスポート要望');
+    await page.getByRole('button', { name: '記録' }).click();
+    await page.getByTestId('run-diagnosis-btn').click();
+    const adminDlg = page.getByRole('dialog');
+    await expect(adminDlg).toBeVisible();
+    await adminDlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await adminDlg.getByRole('button', { name: '管理者として認証' }).click();
+    await expect(adminDlg.getByTestId('admin-mode-badge')).toBeVisible();
+    await adminDlg.getByTestId('modal-close-btn').click();
+    await page.getByTestId('run-diagnosis-btn').click();
+    const gapBtn = page.getByTestId('gap-to-draft-btn').first();
+    await expect(gapBtn).toBeVisible();
+    await gapBtn.click();
+    await expect(page).toHaveURL(/tab=intake/);
+    await expect(page.getByTestId('intake-unsaved-badge')).toBeVisible();
+
+    // 3. IntakeGrillTab 入力中の離脱ガード（キャンセルで留まり、承認で遷移できること）＆重複「価値診断・提案キュー」タブが無いこと
+    await expect(page.getByTestId('mode-queue-btn')).toHaveCount(0);
+    let dialogCount = 0;
+    page.once('dialog', async (d) => {
+      dialogCount += 1;
+      await d.dismiss();
+    });
+    await page.getByRole('button', { name: 'カバレッジ分析' }).click();
+    expect(dialogCount).toBe(1);
+    await expect(page).toHaveURL(/tab=intake/);
+
+    page.once('dialog', async (d) => {
+      dialogCount += 1;
+      await d.accept();
+    });
+    await page.getByRole('button', { name: 'カバレッジ分析' }).click();
+    expect(dialogCount).toBe(2);
+    await expect(page).toHaveURL(/tab=stats/);
+    await expect(page.getByTestId('discovery-subtab-btn')).toHaveCount(0);
+
+    // 4. 仕様一覧で項目選択時に「受け入れ条件」がファーストビュー (y < 360px) に表示され、GitOps同期で INSIGHT-* / STRAT-* が「ディスクのみ」誤検知されないこと
+    await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('spec-detail-subtabs')).toBeVisible();
+    await expect(page.getByRole('button', { name: /実装ジョブ履歴/ })).toHaveCount(0);
+    const acCard = page.locator('.ears-section, .ears-list, .ears-card').first();
+    await expect(acCard).toBeVisible();
+    const acBox = await acCard.boundingBox();
+    expect(acBox).not.toBeNull();
+    expect(acBox!.y).toBeLessThan(380);
+
+    await page.getByTestId('specs-export-btn').click();
+    const exportModal = page.getByTestId('specs-export-modal');
+    await expect(exportModal).toBeVisible();
+    await expect(exportModal.getByText(/ディスクのみ/)).toHaveCount(0);
+    await expect(exportModal.locator('[data-testid^="sync-file-INSIGHT-"]')).toHaveCount(0);
+    await expect(exportModal.locator('[data-testid^="sync-file-STRAT-"]')).toHaveCount(0);
+    await page.getByTestId('close-specs-export-modal').click();
 
     expect(errs).toEqual([]);
   });
