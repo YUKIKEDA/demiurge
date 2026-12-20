@@ -33,9 +33,10 @@
     onOpenSpec: (key: string) => void;
     canManage?: boolean;
     onRequestAdminLogin?: () => void;
+    onDetailOpenChange?: (open: boolean) => void;
   }
 
-  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin }: Props = $props();
+  let { onNotify, onOpenSpec, canManage = false, onRequestAdminLogin, onDetailOpenChange }: Props = $props();
   const STRAT_JA: Record<string, string> = { active: '進行中', achieved: '達成', paused: '保留', archived: 'アーカイブ' };
   const sumMd = (m = '') => m.replace(/^##\s*背景・目的\s*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*`>~_-]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -1244,6 +1245,7 @@
       requirements={filteredReqs}
       unlinkedSpecs={filteredUnlinked}
       {onOpenSpec}
+      onInspectorOpenChange={onDetailOpenChange}
     />
   {:else}
     {#snippet renderReqGroup(rq: ReqAssurance)}

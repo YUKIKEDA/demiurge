@@ -8,6 +8,7 @@ export default defineConfig({
     outDir: path.resolve(__dirname, '../cmd/demi/web/dist'),
     emptyOutDir: true,
     sourcemap: false,
+    chunkSizeWarningLimit: 750,
   },
   server: {
     proxy: {

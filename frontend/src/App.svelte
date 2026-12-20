@@ -91,6 +91,10 @@
   let prefillIssueSpecKey = $state('');
   let prefillIntakePrompt = $state('');
   let hasUnsavedSpecEdit = $state(false);
+  let viewportWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1440);
+  let mobileSidebarOpen = $state(false);
+  let rightDetailOpen = $state(false);
+  let isMobileShell = $derived(viewportWidth <= 900);
 
   function openIssueCreatorForSpec(key: string) {
     if (!adminStatus?.can_manage) {
@@ -103,6 +107,7 @@
   }
 
   function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
+    mobileSidebarOpen = false;
     githubModalTab = tab;
     focusAdminLogin = openAdmin;
     showGitHubModal = true;
@@ -111,6 +116,7 @@
   // Collapsible & resizable left sidebar state
   let sidebarWidth = $state(loadSidebarWidth());
   let sidebarCollapsed = $state(loadSidebarCollapsed());
+  let effectiveSidebarCollapsed = $derived(isMobileShell ? false : sidebarCollapsed);
   let resizingSidebar = $state(false);
   let resizeStartX = 0;
   let resizeStartWidth = SIDEBAR_DEFAULT_WIDTH;
@@ -118,6 +124,10 @@
 
   function applyRoute(route: RouteState) {
     const normalized = normalizeRoute(route);
+    if (activeTab !== normalized.tab) {
+      rightDetailOpen = false;
+    }
+    mobileSidebarOpen = false;
     activeTab = normalized.tab;
     selectedItemKey = normalized.item;
     selectedComponent = normalized.component;
@@ -184,6 +194,10 @@
     if (isAiChatShortcut(e)) {
       e.preventDefault();
       showAiChat = !showAiChat;
+      return;
+    }
+    if (e.key === 'Escape' && mobileSidebarOpen && !showCommandPalette && !showGitHubModal && !logModal) {
+      mobileSidebarOpen = false;
     }
   }
 
@@ -250,6 +264,10 @@
   });
 
   function toggleSidebar() {
+    if (isMobileShell) {
+      mobileSidebarOpen = false;
+      return;
+    }
     sidebarCollapsed = !sidebarCollapsed;
   }
 
@@ -395,15 +413,27 @@
   }
 </script>
 
+<svelte:window bind:innerWidth={viewportWidth} />
+
+{#if isMobileShell && mobileSidebarOpen}
+  <div
+    class="mobile-sidebar-backdrop"
+    data-testid="mobile-sidebar-backdrop"
+    role="presentation"
+    onclick={() => (mobileSidebarOpen = false)}
+  ></div>
+{/if}
+
 <aside
   class="sidebar"
-  class:collapsed={sidebarCollapsed}
+  class:collapsed={effectiveSidebarCollapsed}
+  class:mobile-open={mobileSidebarOpen}
   class:resizing={resizingSidebar}
-  style="width: {sidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth}px;"
+  style="width: {effectiveSidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth}px;"
   aria-label="メインナビゲーション"
 >
   <div class="brand">
-    {#if !sidebarCollapsed}
+    {#if !effectiveSidebarCollapsed}
       <div class="brand-ident">
         <img src="/favicon.svg" width="28" height="28" alt="Demiurge" />
         <div class="brand-text">
@@ -416,11 +446,11 @@
       type="button"
       class="btn ghost small sidebar-toggle"
       onclick={toggleSidebar}
-      title={sidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'}
-      aria-label={sidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'}
-      aria-expanded={!sidebarCollapsed}
+      title={isMobileShell ? 'メニューを閉じる' : effectiveSidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'}
+      aria-label={isMobileShell ? 'メニューを閉じる' : effectiveSidebarCollapsed ? 'サイドバーを展開' : 'サイドバーを折りたたむ'}
+      aria-expanded={isMobileShell ? mobileSidebarOpen : !effectiveSidebarCollapsed}
     >
-      <Icon name={sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'} size={15} />
+      <Icon name={effectiveSidebarCollapsed ? 'panel-left-open' : 'panel-left-close'} size={15} />
     </button>
   </div>
 
@@ -429,14 +459,15 @@
       <button
         type="button"
         class="nav-btn {activeTab === item.id ? 'active' : ''}"
-        title={sidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
+        title={effectiveSidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
         aria-label={item.label}
         onclick={() => {
+          mobileSidebarOpen = false;
           navigate({ tab: item.id, item: '', component: '' });
         }}
       >
         <Icon name={item.icon} size={16} />
-        {#if !sidebarCollapsed}
+        {#if !effectiveSidebarCollapsed}
           <span class="nav-label">{item.label}</span>
         {/if}
       </button>
@@ -444,7 +475,7 @@
   </nav>
 
   <div class="sidebar-footer">
-    {#if sidebarCollapsed}
+    {#if effectiveSidebarCollapsed}
       <div
         class="sys-compact"
         title="API: {health ? health.status : 'offline'} · {health?.specs_loaded ? health.specs_dir || './specs' : 'not loaded'}"
@@ -572,7 +603,7 @@
   </div>
 </aside>
 
-{#if !sidebarCollapsed}
+{#if !effectiveSidebarCollapsed && !isMobileShell}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
@@ -600,6 +631,17 @@
     <div class="history-controls">
       <button
         type="button"
+        class="btn ghost small mobile-menu-btn"
+        data-testid="mobile-menu-btn"
+        onclick={() => (mobileSidebarOpen = !mobileSidebarOpen)}
+        aria-expanded={mobileSidebarOpen}
+        aria-label={mobileSidebarOpen ? 'ナビゲーションメニューを閉じる' : 'ナビゲーションメニューを開く'}
+        title="ナビゲーションメニュー"
+      >
+        <Icon name="list" size={15} />
+      </button>
+      <button
+        type="button"
         class="btn ghost small"
         onclick={goBack}
         disabled={historyIndex <= 0}
@@ -607,7 +649,7 @@
         aria-label="戻る"
       >
         <Icon name="arrow-left" size={13} />
-        戻る
+        <span class="top-btn-text">戻る</span>
       </button>
       <button
         type="button"
@@ -617,7 +659,7 @@
         title="次の画面へ進む（ブラウザの進む連動）"
         aria-label="進む"
       >
-        進む
+        <span class="top-btn-text">進む</span>
         <Icon name="arrow-right" size={13} />
       </button>
     </div>
@@ -638,10 +680,11 @@
         class="btn ghost small cp-trigger-btn"
         onclick={() => (showCommandPalette = true)}
         data-testid="command-palette-btn"
+        aria-label="検索"
         title="クイック検索・コマンドパレットを開く (Ctrl+K)"
       >
         <Icon name="search" size={13} class="ico-muted" />
-        <span>検索</span>
+        <span class="top-btn-text">検索</span>
         <kbd class="kbd-hint">Ctrl+K</kbd>
       </button>
       <button
@@ -649,11 +692,12 @@
         class="btn {showAiChat ? 'secondary ai-btn-active' : 'ghost'} small ai-toggle-btn"
         onclick={() => (showAiChat = !showAiChat)}
         aria-pressed={showAiChat}
+        aria-label={GLOSSARY.aiChat.label}
         data-testid="ai-chat-toggle-btn"
         title="{GLOSSARY.aiChat.help} (Ctrl+Shift+L)"
       >
         <Icon name="sparkles" size={13} class="ico-warn" />
-        <span>{GLOSSARY.aiChat.label}</span>
+        <span class="top-btn-text">{GLOSSARY.aiChat.label}</span>
         <kbd class="kbd-hint">Ctrl+Shift+L</kbd>
       </button>
     </div>
@@ -668,7 +712,13 @@
         onRequestAdminLogin={() => openSettingsModal('github', true)}
       />
     {:else if activeTab === 'assurance'}
-      <ProductAssuranceTab onNotify={notify} onOpenSpec={openSpecFromAssurance} canManage={adminStatus?.can_manage ?? false} onRequestAdminLogin={() => openSettingsModal('github', true)} />
+      <ProductAssuranceTab
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
+        onDetailOpenChange={(open) => (rightDetailOpen = open)}
+      />
     {:else if activeTab === 'specs'}
       <SpecsRunnerTab
         initialComponent={selectedComponent}
@@ -691,6 +741,7 @@
         onEnableGitHubMock={enableGitHubMockQuick}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
+        onDrawerOpenChange={(open) => (rightDetailOpen = open)}
       />
     {:else if activeTab === 'tasks'}
       <TasksReleasesTab
@@ -729,6 +780,7 @@
     {activeTab}
     selectedKey={selectedItemKey}
     {health}
+    overlay={viewportWidth <= 1366 || rightDetailOpen}
     onClose={() => (showAiChat = false)}
     onOpenCopilotSettings={() => openSettingsModal('copilot')}
     onNotify={notify}
@@ -1133,25 +1185,63 @@
       display: none;
     }
   }
+  .mobile-menu-btn {
+    display: none;
+    padding: 5px 7px;
+  }
+  .mobile-sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 15, 0.68);
+    backdrop-filter: blur(2px);
+    z-index: 60;
+  }
   .history-bar {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     padding-bottom: 8px;
     margin-bottom: 10px;
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+    min-width: 0;
   }
-  @media (max-width: 860px) {
+  @media (max-width: 900px) {
+    .mobile-menu-btn {
+      display: inline-flex;
+    }
+    aside.sidebar {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(264px, 84vw) !important;
+      z-index: 65;
+      transform: translateX(-105%);
+      transition: transform 180ms var(--ease-out);
+      box-shadow: 16px 0 40px rgba(0, 0, 0, 0.6);
+    }
+    aside.sidebar.mobile-open {
+      transform: translateX(0);
+    }
     main {
+      width: 100%;
       height: auto;
       min-height: 100dvh;
       overflow-y: auto;
-      padding: 12px 14px 20px;
+      padding: 10px 12px 20px;
     }
     .tab-stage {
       overflow: visible;
       flex: none;
+    }
+    .history-bar {
+      gap: 6px;
+    }
+  }
+  @media (max-width: 560px) {
+    .top-btn-text {
+      display: none;
     }
   }
   .history-controls {
