@@ -119,11 +119,19 @@
     return null;
   });
 
-  async function loadAll() {
+  async function loadAll(forceRefresh = false) {
     loading = true;
     try {
       const target = selectedRepoKey.includes('/') ? selectedRepoKey.split('/') : null;
-      const qs = target ? `?owner=${encodeURIComponent(target[0])}&repo=${encodeURIComponent(target[1])}` : '';
+      const params = new URLSearchParams();
+      if (target) {
+        params.set('owner', target[0]);
+        params.set('repo', target[1]);
+      }
+      if (forceRefresh) {
+        params.set('refresh', '1');
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
       const [ov, items] = await Promise.all([
         apiFetch<GitHubWorkspaceOverview>(`/api/github/workspace/overview${qs}`),
         apiFetch<Item[]>('/api/items').catch(() => [] as Item[]),
@@ -597,7 +605,7 @@
           </button>
         {/if}
       {/if}
-      <button type="button" class="btn secondary small" onclick={loadAll} disabled={loading}>
+      <button type="button" class="btn secondary small" onclick={() => loadAll(true)} disabled={loading}>
         <Icon name="refresh" size={14} />
         更新
       </button>

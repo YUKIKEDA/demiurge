@@ -543,6 +543,10 @@ func RunLiveGoTests(ctx context.Context, repoRoot string) (map[string]LiveTestRe
 // @relation(SPEC-010)
 // RunLiveGoTestsWithProgress executes `go test -json -count=1 ./...` and streams parsed test events via onEvent as they arrive.
 func RunLiveGoTestsWithProgress(ctx context.Context, repoRoot string, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, float64, bool, error) {
+	return runLiveGoTestsInternal(ctx, repoRoot, false, onEvent)
+}
+
+func runLiveGoTestsInternal(ctx context.Context, repoRoot string, allowCache bool, onEvent func(LiveProgressEvent)) (map[string]LiveTestResult, float64, bool, error) {
 	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err != nil {
 		return nil, 0, false, fmt.Errorf("go.mod not found in %s", repoRoot)
 	}
@@ -554,8 +558,14 @@ func RunLiveGoTestsWithProgress(ctx context.Context, repoRoot string, onEvent fu
 	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
+	goArgs := []string{"test", "-json"}
+	if !allowCache {
+		goArgs = append(goArgs, "-count=1")
+	}
+	goArgs = append(goArgs, "./...")
+
 	start := time.Now()
-	cmd := exec.CommandContext(runCtx, goBin, "test", "-json", "-count=1", "./...")
+	cmd := exec.CommandContext(runCtx, goBin, goArgs...)
 	cmd.Dir = repoRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -654,7 +664,36 @@ func RunLiveGoTestsWithProgress(ctx context.Context, repoRoot string, onEvent fu
 	return results, elapsedMS, allPassed, nil
 }
 
-// AssuranceEngine caches Product Charter, static code evidence, and live Go test results.
+type reportCacheKey struct {
+	dbFingerprint    string
+	gitAvailable     bool
+	gitShallow       bool
+	gitHeadSHA       string
+	specIndexSig     string
+	stateGen         uint64
+	liveStatus       string
+	liveResultsCount int
+	liveDurationMS   float64
+	lastStaticNano   int64
+	lastLiveNano     int64
+	implKeyCount     int
+	testKeyCount     int
+}
+
+type reportFlight struct {
+	key     reportCacheKey
+	waiters int
+	done    chan struct{}
+	rep     AssuranceReport
+	err     error
+}
+
+type cachedEARSLint struct {
+	bodyMD string
+	lint   EARSSpecLint
+}
+
+// AssuranceEngine caches Product Charter, static code evidence, git drift graph, and live test results.
 type AssuranceEngine struct {
 	Store    *db.Store
 	SpecsDir string
@@ -662,6 +701,7 @@ type AssuranceEngine struct {
 
 	runMu             sync.Mutex
 	mu                sync.RWMutex
+	stateGen          uint64
 	product           ProductCharter
 	implByKey         map[string][]CodeEvidence
 	testByKey         map[string][]CodeEvidence
@@ -673,6 +713,18 @@ type AssuranceEngine struct {
 	liveRunStatus     string
 	liveRunDurationMS float64
 	liveRunError      string
+
+	cacheMu          sync.Mutex
+	hasCachedReport  bool
+	cachedReportKey  reportCacheKey
+	cachedReport     AssuranceReport
+	cachedReportJSON []byte
+	cachedReportETag string
+	inflight         *reportFlight
+	cachedGitGraph   *gitHistoryGraph
+	earsCache        map[string]cachedEARSLint
+
+	testOnBuildUncached func()
 }
 
 func NewAssuranceEngine(store *db.Store, specsDir, repoRoot string) *AssuranceEngine {
@@ -684,14 +736,26 @@ func NewAssuranceEngine(store *db.Store, specsDir, repoRoot string) *AssuranceEn
 		testByKey:     make(map[string][]CodeEvidence),
 		liveResults:   make(map[string]LiveTestResult),
 		liveRunStatus: "idle",
+		earsCache:     make(map[string]cachedEARSLint),
 	}
+}
+
+// InvalidateCache explicitly clears the memoized AssuranceReport snapshot.
+func (e *AssuranceEngine) InvalidateCache() {
+	e.cacheMu.Lock()
+	e.hasCachedReport = false
+	e.cachedReportJSON = nil
+	e.cachedReportETag = ""
+	e.cacheMu.Unlock()
 }
 
 // SetTestRunners configures explicit multi-language test runner suites for live verification.
 func (e *AssuranceEngine) SetTestRunners(runners []TestRunnerSpec) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.runners = append([]TestRunnerSpec(nil), runners...)
+	e.stateGen++
+	e.mu.Unlock()
+	e.InvalidateCache()
 }
 
 // ScanStatic reloads specs/product.md and rescans local repository @relation annotations.
@@ -710,18 +774,29 @@ func (e *AssuranceEngine) ScanStatic() error {
 	e.implByKey = impls
 	e.testByKey = tests
 	e.lastStaticScanAt = time.Now().UTC()
+	e.stateGen++
 	e.mu.Unlock()
+	e.InvalidateCache()
 	return nil
 }
 
-// RunLiveVerification runs static rescan + `go test -json ./...` and caches live test outcomes.
+// RunStartupLiveVerification runs the background startup test pass reusing recent static scan and Go's build/test cache.
+func (e *AssuranceEngine) RunStartupLiveVerification(ctx context.Context) error {
+	return e.runLiveVerificationInternal(ctx, true, nil)
+}
+
+// RunLiveVerification runs static rescan + `go test -json -count=1 ./...` and caches live test outcomes.
 func (e *AssuranceEngine) RunLiveVerification(ctx context.Context) error {
 	return e.RunLiveVerificationStream(ctx, nil)
 }
 
 // @relation(SPEC-010)
-// RunLiveVerificationStream runs static rescan + `go test -json ./...` while streaming progress events via onEvent.
+// RunLiveVerificationStream runs static rescan + `go test -json -count=1 ./...` while streaming progress events via onEvent.
 func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent func(LiveProgressEvent)) error {
+	return e.runLiveVerificationInternal(ctx, false, onEvent)
+}
+
+func (e *AssuranceEngine) runLiveVerificationInternal(ctx context.Context, startupCached bool, onEvent func(LiveProgressEvent)) error {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
 
@@ -732,8 +807,14 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 		})
 	}
 
-	if err := e.ScanStatic(); err != nil {
-		return err
+	e.mu.RLock()
+	recentStatic := startupCached && !e.lastStaticScanAt.IsZero() && time.Since(e.lastStaticScanAt) < 5*time.Second
+	e.mu.RUnlock()
+
+	if !recentStatic {
+		if err := e.ScanStatic(); err != nil {
+			return err
+		}
 	}
 
 	if onEvent != nil {
@@ -746,20 +827,31 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 	e.mu.Lock()
 	e.liveRunStatus = "running"
 	e.liveRunError = ""
+	e.stateGen++
 	configured := append([]TestRunnerSpec(nil), e.runners...)
 	e.mu.Unlock()
+	e.InvalidateCache()
 
 	runnerSpecs := DiscoverTestRunners(e.RepoRoot, configured)
+	if startupCached && len(configured) == 0 {
+		for i := range runnerSpecs {
+			if runnerSpecs[i].Kind == "go_test" {
+				runnerSpecs[i].UseCache = true
+			}
+		}
+	}
 	results, summaries, durMS, allPassed, err := RunAllTestRunnersWithProgress(ctx, e.RepoRoot, runnerSpecs, onEvent)
 
 	e.mu.Lock()
 	e.lastLiveRunAt = time.Now().UTC()
 	e.liveRunDurationMS = durMS
 	e.runnerSummaries = summaries
+	e.stateGen++
 	if err != nil && len(results) == 0 {
 		e.liveRunStatus = "unavailable"
 		e.liveRunError = err.Error()
 		e.mu.Unlock()
+		e.InvalidateCache()
 		return nil
 	}
 	e.liveResults = results
@@ -773,6 +865,7 @@ func (e *AssuranceEngine) RunLiveVerificationStream(ctx context.Context, onEvent
 		}
 	}
 	e.mu.Unlock()
+	e.InvalidateCache()
 	_, _, _ = e.RecordSnapshot(ctx, "live_verify")
 	return nil
 }
@@ -873,8 +966,203 @@ func (e *AssuranceEngine) findLiveResultLocked(pkg, file, sym string) (LiveTestR
 	return agg, true
 }
 
+func (e *AssuranceEngine) cachedParseAndLintEARS(specKey, bodyMD string) EARSSpecLint {
+	e.cacheMu.Lock()
+	if e.earsCache == nil {
+		e.earsCache = make(map[string]cachedEARSLint)
+	}
+	if hit, ok := e.earsCache[specKey]; ok && hit.bodyMD == bodyMD {
+		e.cacheMu.Unlock()
+		return cloneEARSSpecLint(hit.lint)
+	}
+	e.cacheMu.Unlock()
+
+	lint := ParseAndLintEARS(specKey, bodyMD)
+
+	e.cacheMu.Lock()
+	e.earsCache[specKey] = cachedEARSLint{bodyMD: bodyMD, lint: cloneEARSSpecLint(lint)}
+	e.cacheMu.Unlock()
+	return lint
+}
+
+func (e *AssuranceEngine) cachedGitHistory(ctx context.Context, state gitRepoState, trackedPaths []string) *gitHistoryGraph {
+	if !state.available {
+		return nil
+	}
+	cleanPaths, pathsSig := normalizeTrackedPaths(trackedPaths)
+	if len(cleanPaths) == 0 {
+		pathsSig = "*"
+	}
+
+	e.cacheMu.Lock()
+	if e.cachedGitGraph != nil &&
+		e.cachedGitGraph.headSHA == state.headSHA &&
+		(e.cachedGitGraph.pathsSig == "*" || e.cachedGitGraph.pathsSig == pathsSig) {
+		g := e.cachedGitGraph
+		e.cacheMu.Unlock()
+		return g
+	}
+	e.cacheMu.Unlock()
+
+	graph := buildGitHistoryGraph(ctx, state.gitBin, e.RepoRoot, state.headSHA, cleanPaths)
+
+	e.cacheMu.Lock()
+	e.cachedGitGraph = graph
+	e.cacheMu.Unlock()
+	return graph
+}
+
+func (e *AssuranceEngine) inspectCacheState(ctx context.Context) (reportCacheKey, gitRepoState, bool) {
+	if e.Store == nil {
+		return reportCacheKey{}, gitRepoState{}, false
+	}
+	dbFP, err := e.Store.AssuranceCacheFingerprint(ctx)
+	if err != nil {
+		return reportCacheKey{}, gitRepoState{}, false
+	}
+	gitState := prepareGitRepoState(ctx, e.RepoRoot, e.SpecsDir)
+
+	e.mu.RLock()
+	key := reportCacheKey{
+		dbFingerprint:    dbFP,
+		gitAvailable:     gitState.available,
+		gitShallow:       gitState.shallow,
+		gitHeadSHA:       gitState.headSHA,
+		specIndexSig:     gitState.specIndexSig,
+		stateGen:         e.stateGen,
+		liveStatus:       e.liveRunStatus,
+		liveResultsCount: len(e.liveResults),
+		liveDurationMS:   e.liveRunDurationMS,
+		lastStaticNano:   e.lastStaticScanAt.UnixNano(),
+		lastLiveNano:     e.lastLiveRunAt.UnixNano(),
+		implKeyCount:     len(e.implByKey),
+		testKeyCount:     len(e.testByKey),
+	}
+	e.mu.RUnlock()
+	return key, gitState, true
+}
+
+func formatReportETag(k reportCacheKey) string {
+	raw := fmt.Sprintf("%s|%t|%t|%s|%s|%d|%s|%d|%.1f|%d|%d|%d|%d",
+		k.dbFingerprint, k.gitAvailable, k.gitShallow, k.gitHeadSHA, k.specIndexSig,
+		k.stateGen, k.liveStatus, k.liveResultsCount, k.liveDurationMS,
+		k.lastStaticNano, k.lastLiveNano, k.implKeyCount, k.testKeyCount,
+	)
+	var h uint64 = 14695981039346656037
+	for i := 0; i < len(raw); i++ {
+		h ^= uint64(raw[i])
+		h *= 1099511628211
+	}
+	return fmt.Sprintf(`W/"%016x"`, h)
+}
+
+// BuildReportJSON returns a pre-marshaled JSON payload and weak ETag for GET /api/assurance,
+// avoiding repeated 180KB JSON serialization and struct cloning on warm cache hits.
+func (e *AssuranceEngine) BuildReportJSON(ctx context.Context) ([]byte, string, error) {
+	cacheKey, _, canCache := e.inspectCacheState(ctx)
+	if canCache {
+		e.cacheMu.Lock()
+		if e.hasCachedReport && e.cachedReportKey == cacheKey && len(e.cachedReportJSON) > 0 {
+			raw := e.cachedReportJSON
+			etag := e.cachedReportETag
+			e.cacheMu.Unlock()
+			return raw, etag, nil
+		}
+		e.cacheMu.Unlock()
+	}
+
+	rep, err := e.BuildReport(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, mErr := json.Marshal(rep)
+	if mErr != nil {
+		return nil, "", mErr
+	}
+	if !canCache {
+		return raw, "", nil
+	}
+	etag := formatReportETag(cacheKey)
+	e.cacheMu.Lock()
+	if e.hasCachedReport && e.cachedReportKey == cacheKey {
+		e.cachedReportJSON = raw
+		e.cachedReportETag = etag
+	}
+	e.cacheMu.Unlock()
+	return raw, etag, nil
+}
+
 // BuildReport constructs the complete Product -> REQ -> EARS SPEC -> Impl -> Test AssuranceReport.
+// Results are memoized against DB state, Git HEAD SHA, specs directory mtime, and live runner state,
+// with concurrent callers coalesced onto a single in-flight build.
 func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, error) {
+	if err := ctx.Err(); err != nil {
+		return AssuranceReport{}, err
+	}
+	cacheKey, gitState, canCache := e.inspectCacheState(ctx)
+	if canCache {
+		e.cacheMu.Lock()
+		if e.hasCachedReport && e.cachedReportKey == cacheKey {
+			hit := cloneAssuranceReport(e.cachedReport)
+			e.cacheMu.Unlock()
+			return hit, nil
+		}
+		if e.inflight != nil && e.inflight.key == cacheKey {
+			fl := e.inflight
+			fl.waiters++
+			e.cacheMu.Unlock()
+			select {
+			case <-fl.done:
+				if fl.err != nil {
+					return AssuranceReport{}, fl.err
+				}
+				return cloneAssuranceReport(fl.rep), nil
+			case <-ctx.Done():
+				return AssuranceReport{}, ctx.Err()
+			}
+		}
+		fl := &reportFlight{
+			key:  cacheKey,
+			done: make(chan struct{}),
+		}
+		e.inflight = fl
+		e.cacheMu.Unlock()
+
+		// Isolate shared flight from individual caller request cancellation so an aborted leader tab
+		// does not fail concurrent coalesced callers waiting on fl.done.
+		buildCtx, cancelBuild := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		rep, err := e.buildReportUncached(buildCtx, gitState)
+		cancelBuild()
+
+		e.cacheMu.Lock()
+		fl.rep = rep
+		fl.err = err
+		if err == nil {
+			e.cachedReportKey = cacheKey
+			e.cachedReport = cloneAssuranceReport(rep)
+			e.cachedReportJSON = nil
+			e.cachedReportETag = formatReportETag(cacheKey)
+			e.hasCachedReport = true
+		}
+		if e.inflight == fl {
+			e.inflight = nil
+		}
+		close(fl.done)
+		e.cacheMu.Unlock()
+
+		if err == nil && ctx.Err() != nil {
+			return AssuranceReport{}, ctx.Err()
+		}
+		return rep, err
+	}
+
+	return e.buildReportUncached(ctx, prepareGitRepoState(ctx, e.RepoRoot, e.SpecsDir))
+}
+
+func (e *AssuranceEngine) buildReportUncached(ctx context.Context, driftState gitRepoState) (AssuranceReport, error) {
+	if hook := e.testOnBuildUncached; hook != nil {
+		hook()
+	}
 	allItems, err := e.Store.ListItems(ctx, "", "", "")
 	if err != nil {
 		return AssuranceReport{}, err
@@ -899,6 +1187,14 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	sort.Slice(reqs, func(i, j int) bool { return reqs[i].Key < reqs[j].Key })
 	sort.Slice(specs, func(i, j int) bool { return specs[i].Key < specs[j].Key })
 	sort.Slice(adrs, func(i, j int) bool { return adrs[i].Key < adrs[j].Key })
+
+	allLinks, _ := e.Store.ListAllItemLinks(ctx)
+	linksBySourceID := make(map[string][]db.ItemLink, len(specs)+len(reqs))
+	for _, l := range allLinks {
+		linksBySourceID[l.SourceID] = append(linksBySourceID[l.SourceID], l)
+	}
+	latestCheckByItemID, _ := e.Store.ListLatestConsistencyChecksByItem(ctx)
+	latestRevByItemID, _ := e.Store.ListLatestManualRevisionsByItem(ctx)
 
 	e.mu.RLock()
 	product := e.product
@@ -936,6 +1232,22 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	}
 	sort.Strings(orphanKeys)
 
+	var gitGraph *gitHistoryGraph
+	if driftState.available && len(specs) > 0 {
+		trackedPaths := make([]string, 0, len(specs)*3)
+		for _, sp := range specs {
+			if specRel := resolveSpecRelPath(e.RepoRoot, driftState.specFileByID, sp); specRel != "" {
+				trackedPaths = append(trackedPaths, specRel)
+			}
+			for _, ev := range implSnap[sp.Key] {
+				if ev.File != "" {
+					trackedPaths = append(trackedPaths, ev.File)
+				}
+			}
+		}
+		gitGraph = e.cachedGitHistory(ctx, driftState, trackedPaths)
+	}
+
 	specAssuranceMap := make(map[string]SpecAssurance, len(specs))
 	specsByReq := make(map[string][]SpecAssurance)
 	adrsByReq := make(map[string]map[string]db.Item)
@@ -947,10 +1259,9 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 	summary.TotalSpecs = len(specs)
 	summary.TotalADRs = len(adrs)
 	livePassedSpecs := 0
-	driftState := prepareGitRepoState(ctx, e.RepoRoot, e.SpecsDir)
 
 	for _, sp := range specs {
-		earsLint := ParseAndLintEARS(sp.Key, sp.BodyMD)
+		earsLint := e.cachedParseAndLintEARS(sp.Key, sp.BodyMD)
 		impls := implSnap[sp.Key]
 		if impls == nil {
 			impls = []CodeEvidence{}
@@ -960,13 +1271,9 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 			tests = []CodeEvidence{}
 		}
 
-		links, _ := e.Store.ListLinksForItem(ctx, sp.ID)
 		reqKeys := make([]string, 0)
 		adrKeys := make([]string, 0)
-		for _, l := range links {
-			if l.SourceID != sp.ID {
-				continue
-			}
+		for _, l := range linksBySourceID[sp.ID] {
 			switch l.LinkType {
 			case "derives_from":
 				if target, ok := itemByKey[l.TargetKey]; ok && target.ItemType == "req" {
@@ -980,9 +1287,9 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		}
 
 		var latestPR *db.ConsistencyCheck
-		if checks, err := e.Store.ListConsistencyChecksForItem(ctx, sp.ID); err == nil && len(checks) > 0 {
-			c := checks[0]
-			latestPR = &c
+		if c, ok := latestCheckByItemID[sp.ID]; ok {
+			cCopy := c
+			latestPR = &cCopy
 		}
 
 		anyTestFail := false
@@ -1026,10 +1333,11 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		}
 
 		var latestRevPtr *time.Time
-		if revAt, ok, revErr := e.Store.LatestManualRevisionAt(ctx, sp.ID); revErr == nil && ok {
-			latestRevPtr = &revAt
+		if revAt, ok := latestRevByItemID[sp.ID]; ok {
+			rCopy := revAt
+			latestRevPtr = &rCopy
 		}
-		drift := detectSpecDriftWithState(ctx, e.RepoRoot, driftState, sp, impls, latestPR, latestRevPtr, DriftOptions{})
+		drift := detectSpecDriftWithGraph(e.RepoRoot, driftState, gitGraph, sp, impls, latestPR, latestRevPtr, DriftOptions{})
 		if drift != nil && drift.Status == "warning" {
 			summary.DriftWarningSpecs++
 		}
@@ -1082,10 +1390,9 @@ func (e *AssuranceEngine) BuildReport(ctx context.Context) (AssuranceReport, err
 		}
 		sort.Slice(adrList, func(i, j int) bool { return adrList[i].Key < adrList[j].Key })
 
-		reqLinks, _ := e.Store.ListLinksForItem(ctx, rq.ID)
 		storyKeys := make([]string, 0)
-		for _, l := range reqLinks {
-			if l.SourceID == rq.ID && l.LinkType == "derives_from" {
+		for _, l := range linksBySourceID[rq.ID] {
+			if l.LinkType == "derives_from" {
 				if target, ok := itemByKey[l.TargetKey]; ok && target.ItemType == "story" {
 					storyKeys = appendUnique(storyKeys, target.Key)
 				}
@@ -1480,4 +1787,131 @@ func ComputeACCoverage(ears EARSSpecLint, impls, tests []CodeEvidence) ACCoverag
 		summary.PartialCoverage = true
 	}
 	return summary
+}
+
+func cloneEARSSpecLint(in EARSSpecLint) EARSSpecLint {
+	out := in
+	if in.Clauses != nil {
+		out.Clauses = make([]EARSClause, len(in.Clauses))
+		for i, cl := range in.Clauses {
+			cCopy := cl
+			if cl.Issues != nil {
+				cCopy.Issues = append([]EARSLintIssue{}, cl.Issues...)
+			}
+			out.Clauses[i] = cCopy
+		}
+	}
+	return out
+}
+
+func cloneSpecAssurance(in *SpecAssurance) SpecAssurance {
+	out := *in
+	if in.REQKeys != nil {
+		out.REQKeys = append([]string{}, in.REQKeys...)
+	}
+	if in.ADRKeys != nil {
+		out.ADRKeys = append([]string{}, in.ADRKeys...)
+	}
+	out.EARS = cloneEARSSpecLint(in.EARS)
+	if in.ACCoverage.UncoveredACIDs != nil {
+		out.ACCoverage.UncoveredACIDs = append([]string{}, in.ACCoverage.UncoveredACIDs...)
+	}
+	if in.ACCoverage.Clauses != nil {
+		out.ACCoverage.Clauses = append([]ACCoverage{}, in.ACCoverage.Clauses...)
+	}
+	if in.Implementations != nil {
+		out.Implementations = append([]CodeEvidence{}, in.Implementations...)
+	}
+	if in.Tests != nil {
+		out.Tests = append([]CodeEvidence{}, in.Tests...)
+	}
+	if in.LatestPRCheck != nil {
+		cp := *in.LatestPRCheck
+		out.LatestPRCheck = &cp
+	}
+	if in.Drift != nil {
+		dp := *in.Drift
+		if in.Drift.Reasons != nil {
+			dp.Reasons = append([]string{}, in.Drift.Reasons...)
+		}
+		if in.Drift.DriftedFiles != nil {
+			dp.DriftedFiles = append([]string{}, in.Drift.DriftedFiles...)
+		}
+		if in.Drift.UndocumentedChanges != nil {
+			dp.UndocumentedChanges = append([]string{}, in.Drift.UndocumentedChanges...)
+		}
+		out.Drift = &dp
+	}
+	return out
+}
+
+func cloneReqAssurance(in ReqAssurance) ReqAssurance {
+	out := in
+	if in.StoryKeys != nil {
+		out.StoryKeys = append([]string{}, in.StoryKeys...)
+	}
+	if in.Specs != nil {
+		out.Specs = make([]SpecAssurance, len(in.Specs))
+		for i := range in.Specs {
+			out.Specs[i] = cloneSpecAssurance(&in.Specs[i])
+		}
+	}
+	if in.ADRs != nil {
+		out.ADRs = append([]db.Item{}, in.ADRs...)
+	}
+	return out
+}
+
+func cloneAssuranceReport(in AssuranceReport) AssuranceReport {
+	out := in
+	if in.Product.Personas != nil {
+		out.Product.Personas = append([]ProductPersona{}, in.Product.Personas...)
+	}
+	if in.Product.Principles != nil {
+		out.Product.Principles = append([]string{}, in.Product.Principles...)
+	}
+	if in.Product.NonGoals != nil {
+		out.Product.NonGoals = append([]string{}, in.Product.NonGoals...)
+	}
+	if in.Stories != nil {
+		out.Stories = make([]StoryAssurance, len(in.Stories))
+		for i, st := range in.Stories {
+			stCopy := st
+			if st.Requirements != nil {
+				stCopy.Requirements = make([]ReqAssurance, len(st.Requirements))
+				for j := range st.Requirements {
+					stCopy.Requirements[j] = cloneReqAssurance(st.Requirements[j])
+				}
+			}
+			out.Stories[i] = stCopy
+		}
+	}
+	if in.DirectRequirements != nil {
+		out.DirectRequirements = make([]ReqAssurance, len(in.DirectRequirements))
+		for i := range in.DirectRequirements {
+			out.DirectRequirements[i] = cloneReqAssurance(in.DirectRequirements[i])
+		}
+	}
+	if in.Requirements != nil {
+		out.Requirements = make([]ReqAssurance, len(in.Requirements))
+		for i := range in.Requirements {
+			out.Requirements[i] = cloneReqAssurance(in.Requirements[i])
+		}
+	}
+	if in.UnlinkedSpecs != nil {
+		out.UnlinkedSpecs = make([]SpecAssurance, len(in.UnlinkedSpecs))
+		for i := range in.UnlinkedSpecs {
+			out.UnlinkedSpecs[i] = cloneSpecAssurance(&in.UnlinkedSpecs[i])
+		}
+	}
+	if in.OrphanKeys != nil {
+		out.OrphanKeys = append([]string{}, in.OrphanKeys...)
+	}
+	if in.RunnerSummaries != nil {
+		out.RunnerSummaries = append([]RunnerRunSummary{}, in.RunnerSummaries...)
+	}
+	if in.NextBestActions != nil {
+		out.NextBestActions = append([]NextBestAction{}, in.NextBestActions...)
+	}
+	return out
 }

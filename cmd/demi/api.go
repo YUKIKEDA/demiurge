@@ -24,34 +24,36 @@ import (
 )
 
 type Server struct {
-	Store        *db.Store
-	AI           ai.Client
-	Grill        *ai.GrillEngine
-	Poller       *github.Poller
-	Discovery    *discovery.Scheduler
-	discoveryMu  sync.Mutex
-	Verifier     *verify.Pipeline
-	Assurance    *verify.AssuranceEngine
-	Runner       *runner.HybridRunner
-	GHToken      string
-	GHAPI        github.API
-	GHWorkspace  github.WorkspaceAPI
-	ghMockMu     sync.RWMutex
-	ghMockMode   bool
-	ghMockClient *github.MockWorkspaceClient
-	Admin        *AdminAuth
-	SpecsDir     string
-	SpecsLoaded  bool
-	RepoRoot     string
-	aiMu         sync.RWMutex
-	aiConfigMu   sync.Mutex
-	aiMgr        *ai.ClientManager
-	aiMgrSeed    ai.Client
-	aiMgrSwapped bool
-	aiSessions   *ai.SessionStore
-	aiToken      string
-	BaseCtx      context.Context
-	VerifyAI     func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
+	Store             *db.Store
+	AI                ai.Client
+	Grill             *ai.GrillEngine
+	Poller            *github.Poller
+	Discovery         *discovery.Scheduler
+	discoveryMu       sync.Mutex
+	Verifier          *verify.Pipeline
+	Assurance         *verify.AssuranceEngine
+	Runner            *runner.HybridRunner
+	GHToken           string
+	GHAPI             github.API
+	GHWorkspace       github.WorkspaceAPI
+	ghMockMu          sync.RWMutex
+	ghMockMode        bool
+	ghMockClient      *github.MockWorkspaceClient
+	ghOverviewCacheMu sync.Mutex
+	ghOverviewCache   map[string]cachedGitHubOverview
+	Admin             *AdminAuth
+	SpecsDir          string
+	SpecsLoaded       bool
+	RepoRoot          string
+	aiMu              sync.RWMutex
+	aiConfigMu        sync.Mutex
+	aiMgr             *ai.ClientManager
+	aiMgrSeed         ai.Client
+	aiMgrSwapped      bool
+	aiSessions        *ai.SessionStore
+	aiToken           string
+	BaseCtx           context.Context
+	VerifyAI          func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
 
 func (s *Server) baseContext() context.Context {
@@ -331,12 +333,40 @@ func (s *Server) handleGetAssurance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("assurance engine not initialized"))
 		return
 	}
-	rep, err := s.Assurance.BuildReport(r.Context())
+	rawJSON, etag, err := s.Assurance.BuildReportJSON(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rep)
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "private, no-cache")
+		if etagMatchesIfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(rawJSON)
+	_, _ = w.Write([]byte{'\n'})
+}
+
+func etagMatchesIfNoneMatch(headerVal, etag string) bool {
+	raw := strings.TrimSpace(headerVal)
+	if raw == "" || etag == "" {
+		return false
+	}
+	if raw == "*" {
+		return true
+	}
+	for _, part := range strings.Split(raw, ",") {
+		cand := strings.TrimSpace(part)
+		if cand == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleRunAssuranceVerify(w http.ResponseWriter, r *http.Request) {
@@ -792,6 +822,7 @@ func (s *Server) handleUpsertRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.invalidateGitHubOverviewCache()
 	logging.Audit(r.Context(), actor, "github.repo.add", req.Owner+"/"+req.Repo, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, gr)
 }
@@ -813,11 +844,13 @@ func (s *Server) handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	s.invalidateGitHubOverviewCache()
 	logging.Audit(r.Context(), actor, "github.repo.delete", gr.Owner+"/"+gr.Repo, "success", "repo_id", id, "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "repo": gr})
 }
 
 func (s *Server) handleSyncGitHub(w http.ResponseWriter, _ *http.Request) {
+	s.invalidateGitHubOverviewCache()
 	if s.isGitHubMockMode() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "sync_started", "mode": "mock"})
 		return

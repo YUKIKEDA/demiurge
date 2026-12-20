@@ -24,6 +24,7 @@ type TestRunnerSpec struct {
 	Command    []string `yaml:"command,omitempty" json:"command,omitempty"`
 	ReportFile string   `yaml:"report_file,omitempty" json:"report_file,omitempty"`
 	TimeoutSec int      `yaml:"timeout_sec,omitempty" json:"timeout_sec,omitempty"`
+	UseCache   bool     `yaml:"-" json:"-"`
 }
 
 // RunnerRunSummary reports aggregated execution metrics for a single test runner suite.
@@ -444,7 +445,7 @@ func (a *specAdapter) runWithProgress(ctx context.Context, repoRoot string, onEv
 	}
 
 	if kind == "go_test" && len(a.spec.Command) == 0 && a.spec.ReportFile == "" {
-		parsed, durMS, _, err := RunLiveGoTestsWithProgress(ctx, dir, onEvent)
+		parsed, durMS, _, err := runLiveGoTestsInternal(ctx, dir, a.spec.UseCache, onEvent)
 		for k, v := range parsed {
 			v.Runner = a.Name()
 			parsed[k] = v

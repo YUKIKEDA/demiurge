@@ -155,8 +155,7 @@
   let syncingGitOps = $state(false);
 
   onMount(() => {
-    loadAssurance(false);
-    loadStrategy(true);
+    void loadAssurance(false, false);
   });
 
   async function loadStrategy(silent = false) {
@@ -402,12 +401,48 @@
   }
 
   $effect(() => {
-    if (report?.live_run_status !== 'running') return;
-    const timer = window.setInterval(() => {
-      loadAssurance(true);
-    }, 1500);
-    return () => clearInterval(timer);
+    if (runningLive || report?.live_run_status !== 'running') return;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = window.setTimeout(async () => {
+        if (cancelled) return;
+        const stillRunning = await pollRunningAssurance();
+        if (!cancelled && stillRunning) {
+          scheduleNext();
+        }
+      }, 1500);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   });
+
+  async function pollRunningAssurance(): Promise<boolean> {
+    try {
+      const data = await apiFetch<AssuranceReport>('/api/assurance');
+      report = data;
+      initDefaultExpansion(data);
+      if (data.live_run_status !== 'running') {
+        const trendData = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(
+          () => null,
+        );
+        if (trendData) trends = trendData;
+        if (viewMode === 'strategy') {
+          void loadStrategy(true);
+        }
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   function initDefaultExpansion(rep: AssuranceReport) {
     if (initializedExpand) return;
@@ -423,13 +458,17 @@
     expandedSpecs = next;
   }
 
-  async function loadAssurance(silent = false) {
+  async function loadAssurance(silent = false, refreshStrategy = true) {
     if (!silent) loading = true;
     try {
-      const [data, trendData] = await Promise.all([
+      const tasks: [Promise<AssuranceReport>, Promise<AssuranceTrendsResponse | null>, Promise<void>?] = [
         apiFetch<AssuranceReport>('/api/assurance'),
         apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => null),
-      ]);
+      ];
+      if (refreshStrategy && viewMode === 'strategy') {
+        tasks.push(loadStrategy(true));
+      }
+      const [data, trendData] = await Promise.all(tasks);
       report = data;
       if (trendData) trends = trendData;
       initDefaultExpansion(data);
@@ -505,6 +544,9 @@
       }
       if (finalReport) {
         trends = await apiFetch<AssuranceTrendsResponse>('/api/assurance/trends?limit=24').catch(() => trends);
+        if (viewMode === 'strategy') {
+          void loadStrategy(true);
+        }
         const rep = finalReport as AssuranceReport;
         const s = rep.summary;
         onNotify(

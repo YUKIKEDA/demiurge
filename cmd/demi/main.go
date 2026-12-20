@@ -196,10 +196,10 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 		log.Printf("[assurance] initial static scan completed (specs=%s, repo=%s)", cfg.SpecsDir, cfg.RepoRoot)
 	}
 
-	// バックグラウンドで初回ライブテスト検証 (go test -json) を1回実行
+	// バックグラウンドで初回ライブテスト検証 (ビルド/テストキャッシュ活用) を1回実行
 	if os.Getenv("DEMI_SKIP_STARTUP_LIVE_TEST") != "1" {
 		go func() {
-			if err := assurance.RunLiveVerification(ctx); err != nil {
+			if err := assurance.RunStartupLiveVerification(ctx); err != nil {
 				log.Printf("[assurance] background live verification note: %v", err)
 			}
 		}()
@@ -281,7 +281,15 @@ func startDemiurge(ctx context.Context, cfg config.Config, enableGHMock bool) er
 	go srvApp.ensureDiscoveryScheduler().Start(ctx)
 
 	subFS, _ := fs.Sub(webFS, "web/dist")
-	mux.Handle("/", http.FileServer(http.FS(subFS)))
+	fileSrv := http.FileServer(http.FS(subFS))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		fileSrv.ServeHTTP(w, r)
+	})
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
