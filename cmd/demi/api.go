@@ -52,6 +52,7 @@ type Server struct {
 	aiMgrSwapped      bool
 	aiSessions        *ai.SessionStore
 	aiToken           string
+	aiTokens          map[string]string
 	BaseCtx           context.Context
 	VerifyAI          func(ctx context.Context, cl ai.Client) ([]ai.AvailableModel, error)
 }
@@ -1044,10 +1045,18 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 	s.aiConfigMu.Lock()
 	defer s.aiConfigMu.Unlock()
 
+	providerNorm := ai.NormalizeProvider(in.Provider)
+
 	s.aiMu.RLock()
-	existingTok := s.aiToken
-	if existingTok == "" {
-		existingTok = s.GHToken
+	var existingTok string
+	if s.aiTokens != nil {
+		existingTok = s.aiTokens[providerNorm]
+	}
+	if existingTok == "" && (providerNorm == "copilot-sdk" || providerNorm == "http") {
+		existingTok = s.aiToken
+		if existingTok == "" {
+			existingTok = s.GHToken
+		}
 	}
 	s.aiMu.RUnlock()
 
@@ -1079,8 +1088,14 @@ func (s *Server) handleUpdateAIConfig(w http.ResponseWriter, r *http.Request) {
 	mgr := s.ensureAIManager()
 	s.aiMu.Lock()
 	s.aiMgrSwapped = true
-	if strings.TrimSpace(in.Token) != "" {
-		s.aiToken = strings.TrimSpace(in.Token)
+	if tok := strings.TrimSpace(in.Token); tok != "" {
+		if s.aiTokens == nil {
+			s.aiTokens = make(map[string]string)
+		}
+		s.aiTokens[desc.Provider] = tok
+		if desc.Provider == "copilot-sdk" || desc.Provider == "http" {
+			s.aiToken = tok
+		}
 	}
 	s.aiMu.Unlock()
 

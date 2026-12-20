@@ -256,7 +256,8 @@ func (s *Server) handleConnectAISession(w http.ResponseWriter, r *http.Request) 
 	// Verify actual provider connectivity & authentication BEFORE persisting session or setting cookie.
 	verifyCtx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	if _, vErr := s.verifyAIClient(verifyCtx, client); vErr != nil {
+	discoveredModels, vErr := s.verifyAIClient(verifyCtx, client)
+	if vErr != nil {
 		if closer, ok := client.(io.Closer); ok {
 			_ = closer.Close()
 		}
@@ -269,7 +270,13 @@ func (s *Server) handleConnectAISession(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if model == "" {
-		model = ai.DescribeClient(client).Model
+		descModel := strings.TrimSpace(ai.DescribeClient(client).Model)
+		model = resolveInitialSessionModel(descModel, discoveredModels)
+		if model != "" && model != descModel {
+			if setter, ok := client.(ai.ModelSetter); ok {
+				setter.SetModel(model)
+			}
+		}
 	}
 
 	// Replace any previous session cookie for this browser only after verification succeeds.
@@ -490,7 +497,7 @@ func (s *Server) handleUpdateAISessionModel(w http.ResponseWriter, r *http.Reque
 	}
 	ck, err := r.Cookie(aiSessionCookieName)
 	if err != nil || strings.TrimSpace(ck.Value) == "" {
-		writeErr(w, http.StatusUnauthorized, errors.New("個人 Copilot セッションが接続されていません"))
+		writeErr(w, http.StatusUnauthorized, errors.New("個人 AI セッションが接続されていません"))
 		return
 	}
 	sess, ok := s.sessionStore().UpdateModel(ck.Value, model)
@@ -500,6 +507,25 @@ func (s *Server) handleUpdateAISessionModel(w http.ResponseWriter, r *http.Reque
 	}
 	logging.Audit(r.Context(), sess.Login, "ai.session.model_change", model, "success", "remote_addr", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, s.buildAISessionStatus(r))
+}
+
+func resolveInitialSessionModel(descModel string, discovered []ai.AvailableModel) string {
+	if len(discovered) == 0 {
+		return descModel
+	}
+	if descModel != "" {
+		for _, m := range discovered {
+			if m.ID == descModel {
+				return descModel
+			}
+		}
+		for _, m := range discovered {
+			if strings.HasPrefix(m.ID, descModel) {
+				return m.ID
+			}
+		}
+	}
+	return strings.TrimSpace(discovered[0].ID)
 }
 
 // verifyAIClient runs a live connectivity & auth check (model listing or chat ping) before accepting a personal session.

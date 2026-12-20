@@ -52,6 +52,7 @@ func (c *CopilotSDKClient) getModel() string {
 	return m
 }
 
+// @relation(SPEC-023#AC-3)
 // SetModel updates the active Copilot SDK model in a thread-safe manner.
 func (c *CopilotSDKClient) SetModel(model string) {
 	m := strings.TrimSpace(model)
@@ -64,7 +65,11 @@ func (c *CopilotSDKClient) SetModel(model string) {
 }
 
 func (c *CopilotSDKClient) Name() string {
-	return "github-copilot-sdk:" + c.getModel()
+	m := strings.TrimSpace(c.getModel())
+	if m == "" {
+		return "github-copilot-sdk"
+	}
+	return "github-copilot-sdk:" + m
 }
 
 func (c *CopilotSDKClient) ensureClient(ctx context.Context) (*copilot.Client, error) {

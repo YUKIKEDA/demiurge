@@ -97,6 +97,89 @@ func TestPersonalMultiProviderSession_ConnectModelSwitchAndFailClosed(t *testing
 	if anthCl.Name() != "anthropic:claude-opus-4-5" {
 		t.Fatalf("expected model updated to claude-opus-4-5, got %s", anthCl.Name())
 	}
+
+	// 4. Initial model auto-sync from discovered models when connecting CLI/API without explicit model
+	agyBin := filepath.Join(t.TempDir(), "agy-mock")
+	if err := os.WriteFile(agyBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_CLI_PATH", agyBin)
+	srv.VerifyAI = func(_ context.Context, _ ai.Client) ([]ai.AvailableModel, error) {
+		return []ai.AvailableModel{
+			{ID: "gemini-4-carbon-medium", Name: "Gemini Carbon"},
+			{ID: "claude-sonnet-4-5-20250929", Name: "Claude Sonnet 4.5"},
+		}, nil
+	}
+	agyReq := httptest.NewRequest(http.MethodPost, "/api/ai/session/connect", strings.NewReader(`{"provider":"antigravity-cli","mode":"local-cli"}`))
+	agyRec := httptest.NewRecorder()
+	mux.ServeHTTP(agyRec, agyReq)
+	if agyRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on agy connect, got %d body=%s", agyRec.Code, agyRec.Body.String())
+	}
+	var agyStatus ai.SessionStatus
+	if err := json.Unmarshal(agyRec.Body.Bytes(), &agyStatus); err != nil {
+		t.Fatal(err)
+	}
+	if agyStatus.Model != "gemini-4-carbon-medium" || agyStatus.EffectiveProvider != "antigravity-cli:gemini-4-carbon-medium" {
+		t.Fatalf("expected discovered initial model synced, got %+v", agyStatus)
+	}
+}
+
+func TestTeamAIConfig_IsolatesTokensAcrossProvidersAndBlocksGHTokenLeak(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+
+	store, err := db.Open(filepath.Join(t.TempDir(), "token-isolation.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	srv := &Server{
+		Store:   store,
+		AI:      &ai.MockClient{},
+		GHToken: "ghp_server_github_pat_must_not_leak",
+		Admin:   NewAdminAuth("admin-secret", ""),
+	}
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	postConfig := func(cfg ai.ProviderConfig) *httptest.ResponseRecorder {
+		t.Helper()
+		b, _ := json.Marshal(cfg)
+		req := httptest.NewRequest(http.MethodPost, "/api/ai/config", bytes.NewReader(b))
+		req.Header.Set("X-Demi-Admin-Token", "admin-secret")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Blank token on anthropic/openai/gemini must NOT fall back to Server.GHToken
+	for _, prov := range []string{"anthropic", "openai", "gemini"} {
+		rec := postConfig(ai.ProviderConfig{Provider: prov})
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 when %s API key is missing (even with GHToken set), got %d body=%s", prov, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 2. Setting anthropic key allows subsequent blank-token anthropic model update,
+	//    but switching to gemini with blank token must NOT reuse anthropic's key.
+	if rec := postConfig(ai.ProviderConfig{Provider: "anthropic", Model: "claude-sonnet-4-5", Token: "sk-ant-team-secret"}); rec.Code != http.StatusOK {
+		t.Fatalf("set anthropic failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := postConfig(ai.ProviderConfig{Provider: "anthropic", Model: "claude-opus-4-5"}); rec.Code != http.StatusOK {
+		t.Fatalf("update anthropic model with cached provider token failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := postConfig(ai.ProviderConfig{Provider: "gemini"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 switching to gemini without gemini key, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Generic http provider still falls back to Server.GHToken when token is omitted.
+	if rec := postConfig(ai.ProviderConfig{Provider: "http", APIUrl: "https://models.example.internal/v1/chat/completions"}); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on http provider using GHToken fallback, got %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestTeamAIConfig_MultiProviderPersistenceAndRunnerAgentOverride(t *testing.T) {

@@ -72,12 +72,52 @@
   let savingAI = $state(false);
   let testingAI = $state(false);
   let testResult = $state<AITestResponse | null>(null);
+  let lastSyncedSessionModel = '';
 
   $effect(() => {
     if (!adminStatus.can_manage) {
       showAdminAI = false;
     }
   });
+
+  $effect(() => {
+    const serverModel = aiSession.connected ? aiSession.model || '' : '';
+    if (serverModel !== lastSyncedSessionModel) {
+      lastSyncedSessionModel = serverModel;
+      customModelInput = serverModel;
+    }
+  });
+
+  $effect(() => {
+    if (personalFamily === 'copilot') {
+      if (personalMethod === 'api-key') {
+        selectFamily('copilot');
+      } else if (personalMethod === 'oauth' && !aiSession.oauth_available) {
+        personalMethod = isCLIDetected('copilot') ? 'local-cli' : 'pat';
+      } else if (personalMethod === 'local-cli' && !isCLIDetected('copilot')) {
+        personalMethod = aiSession.oauth_available ? 'oauth' : 'pat';
+      }
+    } else if (personalMethod !== 'local-cli' && personalMethod !== 'api-key') {
+      selectFamily(personalFamily);
+    }
+  });
+
+  function familyFromProvider(provider?: string): PersonalFamily {
+    switch (provider) {
+      case 'anthropic':
+      case 'claude-cli':
+        return 'claude';
+      case 'openai':
+      case 'codex-cli':
+        return 'openai';
+      case 'gemini':
+      case 'antigravity-cli':
+      case 'gemini-cli':
+        return 'gemini';
+      default:
+        return 'copilot';
+    }
+  }
 
   function isCLIDetected(key: 'copilot' | 'claude' | 'codex' | 'antigravity' | 'gemini'): boolean {
     if (key === 'copilot') {
@@ -241,12 +281,20 @@
   }
 
   async function disconnectPersonalSession() {
+    const prevProvider = aiSession.provider;
     disconnectingPersonal = true;
     testResult = null;
     try {
       const updated = await apiFetch<AISessionStatus>('/api/ai/session/disconnect', { method: 'POST' });
       onSessionUpdated(updated);
       customModelInput = '';
+      lastSyncedSessionModel = '';
+      selectFamily(familyFromProvider(prevProvider));
+      if (prevProvider === 'gemini-cli') {
+        selectedGeminiCLI = 'gemini-cli';
+      } else if (prevProvider === 'antigravity-cli') {
+        selectedGeminiCLI = 'antigravity-cli';
+      }
       onModelsCleared();
       await onRefreshHealth();
       onNotify('個人 AI セッションを解除しました', 'success');

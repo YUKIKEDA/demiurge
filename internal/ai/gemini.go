@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -138,7 +139,7 @@ func extractGeminiText(resp geminiGenerateResponse) (string, error) {
 
 // Complete executes a single non-streaming generateContent request against the Gemini REST API.
 func (c *GeminiClient) Complete(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
-	endpoint := fmt.Sprintf("%s/models/%s:generateContent", c.baseURL(), c.getModel())
+	endpoint := fmt.Sprintf("%s/models/%s:generateContent", c.baseURL(), url.PathEscape(c.getModel()))
 	buf, err := json.Marshal(c.buildPayload(systemPrompt, userPrompt))
 	if err != nil {
 		return "", err
@@ -172,7 +173,7 @@ func (c *GeminiClient) CompleteStream(
 	systemPrompt, userPrompt string,
 	onDelta func(delta string) error,
 ) (string, error) {
-	endpoint := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse", c.baseURL(), c.getModel())
+	endpoint := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse", c.baseURL(), url.PathEscape(c.getModel()))
 	buf, err := json.Marshal(c.buildPayload(systemPrompt, userPrompt))
 	if err != nil {
 		return "", err
@@ -251,7 +252,7 @@ func (c *GeminiClient) CompleteStream(
 
 // ListModels queries the Gemini /models endpoint and returns models supporting generateContent.
 func (c *GeminiClient) ListModels(ctx context.Context) ([]AvailableModel, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/models?pageSize=200", nil)
 	if err != nil {
 		return nil, err
 	}

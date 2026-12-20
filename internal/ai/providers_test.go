@@ -171,6 +171,18 @@ func TestGeminiClient_CompleteStreamListModelsAndHeaderAuth(t *testing.T) {
 	if len(models) != 1 || models[0].ID != "gemini-2.5-pro" {
 		t.Fatalf("expected only generateContent model, got %+v", models)
 	}
+	if seenQuery != "pageSize=200" {
+		t.Fatalf("expected pageSize=200 on ListModels, got %q", seenQuery)
+	}
+
+	// Ensure model IDs with reserved URL characters are path-escaped and cannot inject query parameters.
+	cl.SetModel("gemini-2.5-pro?key=injected")
+	if _, err := cl.Complete(context.Background(), "PHASE:CHAT", "escape-check"); err != nil {
+		t.Fatalf("Complete with escaped model failed: %v", err)
+	}
+	if seenQuery != "" {
+		t.Fatalf("expected empty query on escaped model path, got %q", seenQuery)
+	}
 }
 
 func TestOpenAIHTTPClient_OmitsTemperatureForReasoningModels(t *testing.T) {
@@ -188,7 +200,6 @@ func TestOpenAIHTTPClient_OmitsTemperatureForReasoningModels(t *testing.T) {
 		ProviderID: "openai",
 		Endpoint:   srv.URL + "/v1/chat/completions",
 		Token:      "sk-test",
-		Model:      "gpt-5",
 	}
 	if cl.Name() != "openai:gpt-5" {
 		t.Fatalf("unexpected Name: %s", cl.Name())
@@ -363,6 +374,9 @@ func TestConfigBuildDescribeSanitizeAndConcurrentSetModel(t *testing.T) {
 	gem := &GeminiClient{Token: "g-x", Model: "m1"}
 	oai := &CopilotHTTPClient{ProviderID: "openai", Token: "o-x", Model: "m1"}
 	cli := &AgentCLIClient{Kind: "claude-cli", Model: "m1"}
+	if emptySDK := (&CopilotSDKClient{}); emptySDK.Name() != "github-copilot-sdk" {
+		t.Fatalf("expected github-copilot-sdk without trailing colon, got %q", emptySDK.Name())
+	}
 	sdk := &CopilotSDKClient{Model: "m1"}
 
 	var wg sync.WaitGroup

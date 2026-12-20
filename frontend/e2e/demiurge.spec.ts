@@ -1793,4 +1793,60 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     expect(errs).toEqual([]);
   });
+
+  test('23. SPEC-023: マルチAIプロバイダ切替・再確認時の接続方式ラジオ維持・管理者プロバイダ間トークン分離', async ({
+    page,
+  }) => {
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errs.push(m.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    await page.getByTestId('sidebar-copilot-btn').click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+
+    const familyTabs = dlg.getByTestId('personal-provider-tabs');
+    await expect(familyTabs).toBeVisible();
+
+    // Claude タブを選択し API キー方式を選んだ後、「設定状態を再確認」を押してもラジオ選択が外れないこと
+    await familyTabs.getByRole('radio', { name: 'Claude' }).click();
+    const claudeKeyRadio = dlg.getByRole('radio', { name: 'Anthropic API キー' });
+    await claudeKeyRadio.click();
+    await expect(claudeKeyRadio).toHaveAttribute('aria-checked', 'true');
+
+    await dlg.getByRole('button', { name: '設定状態を再確認' }).click();
+    await expect(familyTabs.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true');
+    await expect(claudeKeyRadio).toHaveAttribute('aria-checked', 'true');
+
+    // Gemini / Antigravity タブで Antigravity CLI・Gemini CLI・Gemini API キーの3方式が表示されること
+    await familyTabs.getByRole('radio', { name: 'Gemini / Antigravity' }).click();
+    await expect(dlg.getByRole('radio', { name: /Antigravity CLI/ })).toBeVisible();
+    await expect(dlg.getByRole('radio', { name: /Gemini CLI/ })).toBeVisible();
+    const geminiKeyRadio = dlg.getByRole('radio', { name: 'Gemini API キー' });
+    await geminiKeyRadio.click();
+    await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
+
+    // 管理者ログイン時、チーム共通 AI アコーディオンから全11プロバイダを選択でき、ラジオ選択も維持されること
+    await dlg.getByTestId('toggle-admin-login-btn').click();
+    await dlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
+    await dlg.getByRole('button', { name: '管理者として認証' }).click();
+    await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
+
+    await dlg.getByTestId('admin-ai-toggle').click();
+    const providerCombo = dlg.getByRole('combobox', { name: 'AI プロバイダ' });
+    await providerCombo.click();
+    const options = dlg.locator('.ds-menu[role="listbox"] [role="option"]');
+    await expect(options).toHaveCount(11);
+    await page.keyboard.press('Escape');
+
+    await dlg.getByRole('button', { name: '管理者ログアウト' }).click();
+    await dlg.getByTestId('modal-close-btn').click();
+
+    expect(errs).toEqual([]);
+  });
 });

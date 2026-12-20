@@ -123,6 +123,9 @@ func (c *CopilotHTTPClient) getModel() string {
 	m := strings.TrimSpace(c.Model)
 	c.mu.RUnlock()
 	if m == "" {
+		if NormalizeProvider(c.ProviderID) == "openai" {
+			return "gpt-5"
+		}
 		return "gpt-4o"
 	}
 	return m

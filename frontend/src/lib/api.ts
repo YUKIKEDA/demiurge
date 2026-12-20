@@ -531,6 +531,7 @@ export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise
   return data as T;
 }
 
+// @relation(SPEC-023)
 export interface AIProviderConfig {
   provider:
     | 'copilot-sdk'
