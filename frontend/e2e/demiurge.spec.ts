@@ -246,22 +246,26 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const afterMinus = await readViewportState(stage);
     expect(afterMinus.zoom).toBeLessThan(afterPlus.zoom);
 
-    // 4. 通常表示での単独ホイールはズームせずページスクロールを妨げないこと
+    // 4. 通常表示でも修飾キーなしの単独ホイールで直接拡大・縮小できること
     const vp = (await page.locator('.graph-viewport').boundingBox())!;
     await page.mouse.move(vp.x + vp.width / 2, vp.y + vp.height / 2);
+    await page.mouse.wheel(0, -180);
+    await page.waitForTimeout(150);
+    const afterPlainWheelIn = await readViewportState(stage);
+    expect(afterPlainWheelIn.zoom).toBeGreaterThan(afterMinus.zoom);
+
     await page.mouse.wheel(0, 180);
     await page.waitForTimeout(150);
-    const afterPlainWheel = await readViewportState(stage);
-    expect(afterPlainWheel.zoom).toBe(afterMinus.zoom);
-    await expect(page.locator('.wheel-hint')).toBeVisible();
+    const afterPlainWheelOut = await readViewportState(stage);
+    expect(afterPlainWheelOut.zoom).toBeLessThan(afterPlainWheelIn.zoom);
 
-    // 5. 通常表示での Ctrl+ホイールで拡大できること
+    // 5. 通常表示での Ctrl+ホイールでも拡大できること
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, -180);
     await page.keyboard.up('Control');
     await page.waitForTimeout(150);
     const afterCtrlWheel = await readViewportState(stage);
-    expect(afterCtrlWheel.zoom).toBeGreaterThan(afterPlainWheel.zoom);
+    expect(afterCtrlWheel.zoom).toBeGreaterThan(afterPlainWheelOut.zoom);
 
     // 6. 最大化モードでは単独ホイールで拡大縮小でき、元に戻せること
     await page.locator('button[title="グラフを最大化"]').click();

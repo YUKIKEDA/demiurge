@@ -50,11 +50,13 @@ describe('graphViewport screen-space projection and interaction rules', () => {
     expect(zoomed.iconPx).toBeGreaterThan(normal.iconPx);
   });
 
-  it('gates wheel zoom to Ctrl/Cmd/pinch in normal mode and allows plain wheel when maximized', () => {
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, false)).toBe(false);
-    expect(shouldWheelZoom({ ctrlKey: true, metaKey: false }, false)).toBe(true);
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: true }, false)).toBe(true);
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, true)).toBe(true);
+  it('allows direct wheel zoom in both normal and maximized modes and ignores zero deltaY', () => {
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: -120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: true, metaKey: false, deltaY: -120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: true, deltaY: 120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: -120 }, true)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: 0 }, false)).toBe(false);
   });
 
   it('clamps sidebar and inspector widths safely', () => {

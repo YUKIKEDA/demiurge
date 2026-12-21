@@ -113,18 +113,18 @@ export function computeNodeTypography(zoom: number): NodeTypographyMetrics {
 }
 
 /**
- * Determines whether a wheel event over the graph viewport should zoom the graph
- * rather than scroll the page.
+ * Determines whether a wheel event over the graph viewport should zoom the graph.
  *
- * - In normal embedded mode: only `Ctrl+Wheel`, `Cmd+Wheel`, or trackpad pinch
- *   (which browsers report as `WheelEvent` with `ctrlKey: true`) triggers zoom.
- * - In maximized mode: any wheel event zooms the graph directly.
+ * Since the app shell uses a fixed 100dvh viewport with no outer page scroll,
+ * any vertical wheel event (with or without Ctrl/Cmd/pinch) zooms the graph directly
+ * in both normal and maximized modes.
  */
 export function shouldWheelZoom(
-  event: { ctrlKey: boolean; metaKey: boolean },
-  isMaximized: boolean,
+  event: { ctrlKey: boolean; metaKey: boolean; deltaY?: number },
+  _isMaximized = false,
 ): boolean {
-  return isMaximized || event.ctrlKey || event.metaKey;
+  if (event.deltaY === 0) return false;
+  return true;
 }
 
 /** Clamps the left sidebar width to valid integer pixel bounds. */

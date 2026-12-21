@@ -105,10 +105,8 @@
   let inspResizeStartWidth = INSPECTOR_DEFAULT_WIDTH;
   let inspResizePointerId: number | null = null;
 
-  // Maximize mode & wheel hint state
+  // Maximize mode state
   let isMaximized = $state(false);
-  let wheelHintVisible = $state(false);
-  let wheelHintTimer: number | undefined;
 
   // Viewport transform (pan + zoom) — projected to integer CSS pixels without CSS scale()
   const MIN_ZOOM = 0.25;
@@ -140,14 +138,6 @@
       // Ignore storage errors
     }
   });
-
-  function showWheelHint() {
-    wheelHintVisible = true;
-    clearTimeout(wheelHintTimer);
-    wheelHintTimer = window.setTimeout(() => {
-      wheelHintVisible = false;
-    }, 1800);
-  }
 
   function clampZoom(z: number): number {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 1000) / 1000));
@@ -206,7 +196,6 @@
 
   function toggleMaximize() {
     isMaximized = !isMaximized;
-    wheelHintVisible = false;
     window.requestAnimationFrame(() => {
       fitToView();
     });
@@ -245,11 +234,8 @@
   });
 
   function handleWheel(e: WheelEvent) {
-    if (!shouldWheelZoom(e, isMaximized)) {
-      // Normal embedded view: allow page scrolling without hijacking wheel
-      showWheelHint();
-      return;
-    }
+    if ((e.target as HTMLElement | null)?.closest('.graph-controls')) return;
+    if (!shouldWheelZoom(e, isMaximized)) return;
     e.preventDefault();
     // @relation(SPEC-020) Normalize wheel delta so 1 notch adjusts zoom by ~6-8% for fine control
     const clampedDelta = Math.max(-100, Math.min(100, e.deltaY));
@@ -584,7 +570,7 @@
       <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
       <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
       <HelpTooltip
-        text="ドラッグで移動・Ctrl/Cmd+ホイールで拡縮（最大化時はホイール単体で拡縮）・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
+        text="ドラッグで移動・ホイールで拡縮・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
         label="グラフ操作ヘルプ"
         align="left"
       />
@@ -770,12 +756,6 @@
           </button>
         {/each}
       </div>
-
-      {#if wheelHintVisible && !isMaximized}
-        <div class="wheel-hint" role="status" aria-live="polite">
-          Ctrl / Cmd + ホイールでズーム（最大化時はホイール単独でズーム）
-        </div>
-      {/if}
     </div>
 
     <!-- Docked Right-Side Node Inspector (collapsible + drag-resizable) -->
@@ -1162,22 +1142,6 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-  }
-  .wheel-hint {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    transform: translateX(-50%);
-    background: rgba(19, 25, 36, 0.94);
-    border: 1px solid var(--border-strong);
-    color: var(--text);
-    font-size: var(--text-xs);
-    padding: 6px 12px;
-    border-radius: 999px;
-    pointer-events: none;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-    white-space: nowrap;
-    z-index: 5;
   }
   .col-header {
     position: absolute;
