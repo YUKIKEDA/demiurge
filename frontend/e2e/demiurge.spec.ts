@@ -1429,7 +1429,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/?tab=discovery&view=strategy', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?tab=strategy', { waitUntil: 'domcontentloaded' });
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
@@ -1541,7 +1541,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.keyboard.press('Control+k');
     const palette = page.getByTestId('command-palette');
     await expect(palette).toBeVisible();
-    expect(await palette.locator('[data-testid^="cp-option-tab-"]').count()).toBe(7);
+    expect(await palette.locator('[data-testid^="cp-option-tab-"]').count()).toBe(8);
     await page.getByTestId('command-palette-input').fill('市場・顧客分析');
     await expect(palette.getByTestId('cp-option-tab-discovery')).toBeVisible();
     await page.keyboard.press('Enter');
@@ -1633,7 +1633,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page.locator('.inspector')).toBeVisible();
 
     await page.goto('/?tab=discovery&view=strategy', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(/tab=discovery&view=strategy/);
+    await expect(page).toHaveURL(/tab=strategy$/);
+    await expect(page.locator('[data-testid^="theme-card-"]').first()).toBeVisible();
     const strategyUiParts = await page
       .locator('[data-testid="strategy-view"] > :not(.charter-card)')
       .allTextContents();
@@ -1719,6 +1720,13 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     expect(specAlign.justify).not.toBe('center');
     expect(specAlign.leftOffset).toBeLessThan(16);
+
+    // 6. AI チャットパネルのステータスバッジと設定リンクが重複ボタンになっていないこと
+    await page.getByTestId('ai-chat-toggle-btn').click();
+    const pillTag = await page.getByTestId('ai-chat-provider-pill').evaluate((el) => el.tagName);
+    expect(pillTag).toBe('SPAN');
+    await expect(page.getByTestId('ai-chat-settings-link')).toBeVisible();
+    await page.getByTestId('ai-chat-toggle-btn').click();
 
     expect(errs).toEqual([]);
   });

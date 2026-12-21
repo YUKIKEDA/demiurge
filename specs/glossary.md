@@ -4,6 +4,12 @@ locale: ja-JP
 spec_key: SPEC-011
 identifier_rule: "本文および画面ラベルでは「仕様」に統一し、SPEC-xxx 形式は識別子のみで使用する。"
 terms:
+  - id: nav_strategy
+    preferred: 方針・戦略 KPI
+    deprecated:
+      - 戦略・KPI
+    category: navigation
+    help: "プロダクト方針、戦略テーマ別の成功指標 KPI 進捗、および戦略カバレッジのギャップ診断を俯瞰する画面です。"
   - id: nav_discovery
     preferred: 市場・顧客分析
     deprecated:

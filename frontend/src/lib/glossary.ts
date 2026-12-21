@@ -7,6 +7,7 @@
  */
 
 export type NavTabId =
+  | 'strategy'
   | 'discovery'
   | 'assurance'
   | 'specs'
@@ -23,6 +24,10 @@ export interface GlossaryEntry {
 }
 
 export const GLOSSARY = {
+  navStrategy: {
+    label: '方針・戦略 KPI',
+    help: 'プロダクト方針（specs/product.md）、戦略テーマ別の成功指標 KPI 進捗、および戦略カバレッジのギャップ診断を俯瞰する画面です。',
+  },
   navDiscovery: {
     label: '市場・顧客分析',
     help: '生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリーの一次根拠をトレースする画面です。',
@@ -146,6 +151,7 @@ export const GLOSSARY = {
 } as const satisfies Record<string, GlossaryEntry>;
 
 export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
+  strategy: GLOSSARY.navStrategy.label,
   discovery: GLOSSARY.navDiscovery.label,
   assurance: GLOSSARY.navAssurance.label,
   specs: GLOSSARY.navSpecs.label,
@@ -156,6 +162,7 @@ export const TAB_LABEL_BY_ID: Record<NavTabId, string> = {
 };
 
 export const TAB_HELP_BY_ID: Record<NavTabId, string> = {
+  strategy: GLOSSARY.navStrategy.help,
   discovery: GLOSSARY.navDiscovery.help,
   assurance: GLOSSARY.navAssurance.help,
   specs: GLOSSARY.navSpecs.help,

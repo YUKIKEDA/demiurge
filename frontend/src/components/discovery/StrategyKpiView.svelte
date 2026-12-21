@@ -100,7 +100,7 @@
       allStories = data.all_stories || [];
       diagnostics = diag;
     } catch (e) {
-      if (!silent) onNotify('戦略・KPI データの取得に失敗しました: ' + (e as Error).message, 'error');
+      if (!silent) onNotify('方針・戦略 KPI データの取得に失敗しました: ' + (e as Error).message, 'error');
     } finally {
       if (!silent) loadingStrategy = false;
     }
@@ -365,7 +365,20 @@
   }
 </script>
 
-<div class="strategy-view" data-testid="strategy-view">
+<div class="strategy-shell">
+  <div class="header strategy-header">
+    <h2>
+      <Icon name="target" size={18} class="ico-muted" />
+      {GLOSSARY.navStrategy.label}
+      <HelpTooltip text={GLOSSARY.navStrategy.help} label="方針・戦略 KPI の説明" align="left" />
+    </h2>
+    <button type="button" class="btn secondary small" onclick={() => loadAll(false)} disabled={loadingStrategy}>
+      <Icon name="refresh" size={14} class={loadingStrategy ? 'spin' : ''} />
+      更新
+    </button>
+  </div>
+
+  <div class="strategy-view" data-testid="strategy-view">
   {#if product}
     <section class="charter-card">
       <div class="charter-top">
@@ -736,6 +749,7 @@
       </div>
     {/if}
   </section>
+  </div>
 </div>
 
 {#if charterModalOpen && charterDraft && canManage}
@@ -985,6 +999,21 @@
 </GitOpsSyncModal>
 
 <style>
+  .strategy-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .strategy-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    flex-shrink: 0;
+  }
+  .strategy-header h2 {
+    font-size: var(--text-md);
+  }
   .strategy-view {
     display: flex;
     flex-direction: column;

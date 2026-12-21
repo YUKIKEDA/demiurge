@@ -31,6 +31,7 @@
   } from './lib/navigation';
   import Icon, { type IconName } from './components/Icon.svelte';
   import DiscoveryTab from './components/DiscoveryTab.svelte';
+  import StrategyKpiView from './components/discovery/StrategyKpiView.svelte';
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
@@ -75,6 +76,7 @@
     {
       label: '発見・仕様定義',
       items: [
+        { id: 'strategy', label: GLOSSARY.navStrategy.label, help: GLOSSARY.navStrategy.help, icon: 'target' },
         { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
         { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
         { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
@@ -796,7 +798,14 @@
   </div>
 
   <div class="tab-stage">
-    {#if activeTab === 'discovery'}
+    {#if activeTab === 'strategy'}
+      <StrategyKpiView
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+      />
+    {:else if activeTab === 'discovery'}
       <DiscoveryTab
         initialView={activeView}
         initialItem={selectedItemKey}
@@ -836,7 +845,7 @@
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
         onOpenStrategy={() =>
-          navigate({ tab: 'discovery', item: '', component: '', view: 'strategy', mode: '' })}
+          navigate({ tab: 'strategy', item: '', component: '', view: '', mode: '' })}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
         onDetailOpenChange={(open) => (rightDetailOpen = open)}

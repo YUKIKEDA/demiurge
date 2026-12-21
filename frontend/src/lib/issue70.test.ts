@@ -42,6 +42,7 @@ describe('Issue #70: IA consolidation, spec detail sub-tabs, GitOps orphan filte
   it('registers all 7 navigation tabs including discovery in CommandPalette and shares GitOpsSyncModal', () => {
     const cp = svelteFiles['../components/CommandPalette.svelte'] || '';
     for (const id of [
+      'tab-strategy',
       'tab-discovery',
       'tab-assurance',
       'tab-specs',

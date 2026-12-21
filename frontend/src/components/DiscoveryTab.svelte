@@ -18,7 +18,6 @@
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
   import MarketDiagnosisView, { type UpstreamPrefill } from './discovery/MarketDiagnosisView.svelte';
-  import StrategyKpiView from './discovery/StrategyKpiView.svelte';
   import GitOpsSyncModal from './ui/GitOpsSyncModal.svelte';
   import Modal from './ui/Modal.svelte';
 
@@ -46,9 +45,9 @@
     onRequestAdminLogin,
   }: Props = $props();
 
-  type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals' | 'strategy';
+  type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals';
   function toSubView(v?: string): DiscoverySubView {
-    return v === 'watch_diagnosis' || v === 'proposals' || v === 'strategy' ? v : 'insights';
+    return v === 'watch_diagnosis' || v === 'proposals' ? v : 'insights';
   }
   let subView = $state<DiscoverySubView>('insights');
   let upstreamPrefill = $state<UpstreamPrefill | null>(null);
@@ -404,32 +403,20 @@
         >
           提案・承認キュー
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subView === 'strategy'}
-          class="ui-seg-btn {subView === 'strategy' ? 'active' : ''}"
-          data-testid="discovery-subtab-strategy"
-          onclick={() => switchSubView('strategy')}
-        >
-          方針・戦略 KPI
-        </button>
       </div>
-      {#if subView !== 'strategy'}
-        <div class="row-actions" style="margin-top:0;">
-          <button type="button" class="btn ghost small" onclick={openSyncModal}>
-            <Icon name="git-branch" size={14} />
-            GitOps 同期
+      <div class="row-actions" style="margin-top:0;">
+        <button type="button" class="btn ghost small" onclick={openSyncModal}>
+          <Icon name="git-branch" size={14} />
+          GitOps 同期
+        </button>
+        <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
+        {#if subView === 'insights'}
+          <button type="button" class="btn secondary small" onclick={openCreateModal}>
+            <Icon name="plus" size={14} />
+            新規インサイト
           </button>
-          <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
-          {#if subView === 'insights'}
-            <button type="button" class="btn secondary small" onclick={openCreateModal}>
-              <Icon name="plus" size={14} />
-              新規インサイト
-            </button>
-          {/if}
-        </div>
-      {/if}
+        {/if}
+      </div>
     </div>
   </div>
 
@@ -696,13 +683,6 @@
       {/if}
     </section>
   </div>
-  {:else if subView === 'strategy'}
-    <StrategyKpiView
-      {canManage}
-      {onRequestAdminLogin}
-      {onNotify}
-      {onOpenSpec}
-    />
   {:else}
     <MarketDiagnosisView
       mode={subView}

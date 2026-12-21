@@ -198,15 +198,13 @@
       <span>{GLOSSARY.aiChat.label}</span>
     </div>
     <div class="ai-dock-actions">
-      <button
-        type="button"
+      <span
         class="provider-pill {health?.ai_configured ? 'live' : 'mock'}"
-        onclick={onOpenCopilotSettings}
         title={health?.ai_scope === 'personal'
-          ? `個人 AI (${aiProviderJa(health.ai_provider)} · ${health.ai_login || '接続済'}) — クリックして設定を開く`
+          ? `個人 AI (${aiProviderJa(health.ai_provider)} · ${health.ai_login || '接続済'})`
           : health?.ai_scope === 'team'
-            ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）— クリックして設定を開く`
-            : `${aiProviderJa(health?.ai_provider)} — クリックして設定を開く`}
+            ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）`
+            : aiProviderJa(health?.ai_provider)}
         data-testid="ai-chat-provider-pill"
       >
         <Icon name="cpu" size={12} class="pill-ico" />
@@ -217,7 +215,7 @@
               ? 'チーム共通 AI'
               : 'オフライン検証'}
         </span>
-      </button>
+      </span>
       {#if messages.length > 0}
         <button
           type="button"
@@ -246,11 +244,14 @@
       <Icon name="compass" size={12} />
       文脈: {contextSummary}
     </span>
-    {#if !health?.ai_configured}
-      <button type="button" class="ctx-link" onclick={onOpenCopilotSettings}>
-        AI プロバイダを有効化 →
-      </button>
-    {/if}
+    <button
+      type="button"
+      class="ctx-link"
+      data-testid="ai-chat-settings-link"
+      onclick={onOpenCopilotSettings}
+    >
+      {health?.ai_configured ? 'AI 設定 →' : 'AI プロバイダを設定 →'}
+    </button>
   </div>
 
   <div class="ai-messages" bind:this={scrollEl}>
@@ -396,20 +397,16 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border-radius: var(--r-sm);
     font-family: var(--sans);
     font-size: var(--text-xs);
-    cursor: pointer;
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
     min-width: 0;
     max-width: 128px;
     overflow: hidden;
-    transition:
-      border-color 140ms var(--ease-out),
-      color 140ms var(--ease-out);
     font-variant-numeric: tabular-nums;
   }
   .provider-pill :global(.pill-ico) {
@@ -425,11 +422,6 @@
     border-color: rgba(63, 185, 80, 0.45);
     color: #56d364;
     background: rgba(63, 185, 80, 0.1);
-  }
-  .provider-pill.mock:hover,
-  .provider-pill.live:hover {
-    border-color: var(--amber);
-    color: var(--text);
   }
   .icon-only {
     padding: 4px 6px;

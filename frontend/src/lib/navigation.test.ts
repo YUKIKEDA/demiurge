@@ -108,9 +108,23 @@ describe('Browser-history navigation helpers (SPEC-012 / Issue #71)', () => {
       item: '',
       component: '',
     });
+    expect(parseRouteFromSearch('?tab=strategy')).toEqual({
+      tab: 'strategy',
+      mode: '',
+      view: '',
+      item: '',
+      component: '',
+    });
     expect(parseRouteFromSearch('?tab=assurance&view=strategy')).toEqual({
-      tab: 'discovery',
-      view: 'strategy',
+      tab: 'strategy',
+      view: '',
+      mode: '',
+      item: '',
+      component: '',
+    });
+    expect(parseRouteFromSearch('?tab=discovery&view=strategy')).toEqual({
+      tab: 'strategy',
+      view: '',
       mode: '',
       item: '',
       component: '',
@@ -139,6 +153,6 @@ describe('Browser-history navigation helpers (SPEC-012 / Issue #71)', () => {
     );
     expect(subViewBreadcrumbLabel({ tab: 'tasks', view: 'releases' })).toBe('リリース計画');
     expect(subViewBreadcrumbLabel({ tab: 'tasks', view: 'flow' })).toBe('開発フロー分析');
-    expect(subViewBreadcrumbLabel({ tab: 'discovery', view: 'strategy' })).toBe('方針・戦略 KPI');
+    expect(subViewBreadcrumbLabel({ tab: 'strategy' })).toBe('');
   });
 });

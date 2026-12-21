@@ -21,6 +21,7 @@ export interface HistoryEntryState extends RouteState {
 }
 
 const VALID_TABS = new Set<NavTabId>([
+  'strategy',
   'discovery',
   'assurance',
   'specs',
@@ -45,17 +46,21 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
   const rawMode = (route.mode ?? '').trim();
 
   switch (tab) {
+    case 'strategy': {
+      return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
+    }
     case 'discovery': {
+      if (rawView === 'strategy') {
+        return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
+      }
       const view =
-        rawView === 'watch_diagnosis' || rawView === 'proposals' || rawView === 'strategy'
-          ? rawView
-          : '';
+        rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
       const item = view === '' ? rawItem : '';
       return { tab, item, component: '', view, mode: '' };
     }
     case 'assurance': {
       if (rawView === 'strategy') {
-        return { tab: 'discovery', item: '', component: '', view: 'strategy', mode: '' };
+        return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
       }
       const view = rawView === 'list' ? rawView : '';
       return { tab, item: rawItem, component: '', view, mode: '' };
@@ -140,7 +145,6 @@ export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
     case 'discovery':
       if (r.view === 'watch_diagnosis') return '市場ウォッチ & 価値診断';
       if (r.view === 'proposals') return '提案・承認キュー';
-      if (r.view === 'strategy') return '方針・戦略 KPI';
       return '';
     case 'assurance':
       if (r.view === 'list') return 'リスト';

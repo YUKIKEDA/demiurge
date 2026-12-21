@@ -34,13 +34,23 @@
 
   const staticCommands: PaletteCommand[] = [
     {
+      id: 'tab-strategy',
+      group: 'tabs',
+      title: GLOSSARY.navStrategy.label,
+      subtitle: 'プロダクト方針・戦略テーマ KPI 進捗・戦略ギャップ診断',
+      badge: 'タブ',
+      icon: 'target',
+      keywords: 'strategy 方針 戦略 KPI charter product.md',
+      tabId: 'strategy',
+    },
+    {
       id: 'tab-discovery',
       group: 'tabs',
       title: GLOSSARY.navDiscovery.label,
-      subtitle: '方針・戦略KPI・現場の声・価値診断・提案キュー',
+      subtitle: '顧客の声・市場シグナル・価値診断・提案キュー',
       badge: 'タブ',
       icon: 'compass',
-      keywords: 'discovery 市場 顧客分析 インサイト ウォッチ 価値診断 提案キュー 戦略 KPI',
+      keywords: 'discovery 市場 顧客分析 インサイト ウォッチ 価値診断 提案キュー',
       tabId: 'discovery',
     },
     {

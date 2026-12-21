@@ -8,16 +8,16 @@ const svelteFiles = import.meta.glob(['../**/*.svelte'], {
 }) as Record<string, string>;
 
 describe('Initial load & polling performance guardrails', () => {
-  it('defers strategy theme fetching until strategy view is active while keeping ProductAssuranceTab free of strategy polling', () => {
+  it('defers strategy theme fetching until strategy tab is active while keeping ProductAssuranceTab free of strategy polling', () => {
     const assurance = svelteFiles['../components/ProductAssuranceTab.svelte'] || '';
-    const discovery = svelteFiles['../components/DiscoveryTab.svelte'] || '';
+    const app = svelteFiles['../App.svelte'] || '';
     const mountBlock = assurance.match(/onMount\(\(\)\s*=>\s*\{([\s\S]*?)\}\);/);
     expect(mountBlock).not.toBeNull();
     expect(mountBlock?.[1] || '').not.toContain('loadStrategy');
     expect(mountBlock?.[1] || '').toContain('loadAssurance(false)');
     expect(assurance).not.toContain('window.setInterval');
     expect(assurance).toContain('pollRunningAssurance');
-    expect(discovery).toMatch(/subView === 'strategy'[\s\S]*?<StrategyKpiView/);
+    expect(app).toMatch(/activeTab === 'strategy'[\s\S]*?<StrategyKpiView/);
   });
 
   it('isolates SpecsRunnerTab route $effect with untrack and preserves in-tab filterComponent on item selection', () => {
