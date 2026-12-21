@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TraceMatrixRow } from './api';
 import {
   INITIAL_MATRIX_FILTER,
+  extractFeatureOptions,
   extractReqOptions,
   filterMatrixRows,
   hasActiveMatrixFilter,
@@ -153,5 +154,56 @@ describe('matrixFilter (SPEC-015)', () => {
       { key: 'REQ-001', title: '全文検索' },
       { key: 'REQ-003', title: 'GitHub同期' },
     ]);
+  });
+
+  it('normalizes and deduplicates feature-area options and alias filtering', () => {
+    const aliasRows: TraceMatrixRow[] = [
+      ...sampleRows,
+      {
+        req_key: 'REQ-004',
+        req_title: '運用基盤',
+        spec_id: '4',
+        spec_key: 'SPEC-007',
+        spec_title: '設定読み込み',
+        component: 'config',
+        status: 'approved',
+      },
+      {
+        req_key: 'REQ-004',
+        req_title: '運用基盤',
+        spec_id: '5',
+        spec_key: 'SPEC-021',
+        spec_title: 'Issue連携',
+        component: 'ops',
+        status: 'approved',
+      },
+      {
+        req_key: 'REQ-003',
+        req_title: 'GitHub同期',
+        spec_id: '6',
+        spec_key: 'SPEC-008',
+        spec_title: '品質検証',
+        component: 'verify',
+        status: 'approved',
+      },
+    ];
+
+    expect(extractFeatureOptions(aliasRows)).toEqual([
+      { id: 'ui', label: 'UI・操作性' },
+      { id: 'ops', label: '運用・設定基盤' },
+      { id: 'db', label: '仕様管理・検索' },
+      { id: 'verify', label: '品質検証・保証' },
+    ]);
+
+    expect(
+      filterMatrixRows(aliasRows, { ...INITIAL_MATRIX_FILTER, component: 'verify' }).map(
+        (r) => r.spec_key,
+      ),
+    ).toEqual(['SPEC-005', 'SPEC-008']);
+    expect(
+      filterMatrixRows(aliasRows, { ...INITIAL_MATRIX_FILTER, component: 'ops' }).map(
+        (r) => r.spec_key,
+      ),
+    ).toEqual(['SPEC-007', 'SPEC-021']);
   });
 });

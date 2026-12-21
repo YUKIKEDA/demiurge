@@ -566,15 +566,20 @@ func extractRawInputLine(s string) string {
 func inferComponent(s string) string {
 	lower := strings.ToLower(s)
 	switch {
-	case strings.Contains(lower, "設定") || strings.Contains(lower, "config"):
-		return "config"
-	case strings.Contains(lower, "認証") || strings.Contains(lower, "権限") || strings.Contains(lower, "auth"):
-		return "auth"
-	case strings.Contains(lower, "github") || strings.Contains(lower, "pr") || strings.Contains(lower, "ci"):
-		return "github-sync"
+	case strings.Contains(lower, "設定") || strings.Contains(lower, "config") ||
+		strings.Contains(lower, "認証") || strings.Contains(lower, "権限") || strings.Contains(lower, "auth") ||
+		strings.Contains(lower, "運用"):
+		return "ops"
+	case strings.Contains(lower, "github") || strings.Contains(lower, "pr") || strings.Contains(lower, "ci") ||
+		strings.Contains(lower, "検証") || strings.Contains(lower, "テスト"):
+		return "verify"
 	case strings.Contains(lower, "ui") || strings.Contains(lower, "画面"):
-		return "web-ui"
+		return "ui"
+	case strings.Contains(lower, "検索") || strings.Contains(lower, "仕様管理") || strings.Contains(lower, "db"):
+		return "db"
+	case strings.Contains(lower, "ai") || strings.Contains(lower, "対話"):
+		return "ai"
 	default:
-		return "core"
+		return "ops"
 	}
 }

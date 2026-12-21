@@ -1,6 +1,6 @@
 // @relation(SPEC-015)
 import type { TraceMatrixRow, VerificationDetails } from './api';
-import { featureLabel } from './features';
+import { canonicalFeatureId, featureLabel } from './features';
 
 export type MatrixVerdictFilter = '' | 'consistent' | 'warning' | 'inconsistent' | 'unverified';
 export type MatrixCIFilter = '' | 'success' | 'failure' | 'pending' | 'unknown';
@@ -92,8 +92,8 @@ export function extractReqOptions(rows: TraceMatrixRow[]): ReqFilterOption[] {
 export function extractFeatureOptions(rows: TraceMatrixRow[]): { id: string; label: string }[] {
   const map = new Map<string, string>();
   for (const r of rows) {
-    const c = (r.component || '').trim();
-    if (c && !map.has(c)) map.set(c, featureLabel(c));
+    const id = canonicalFeatureId(r.component);
+    if (id && !map.has(id)) map.set(id, featureLabel(id));
   }
   const opts = Array.from(map.entries(), ([id, label]) => ({ id, label }));
   // oxlint-disable-next-line unicorn/no-array-sort
@@ -129,7 +129,7 @@ export function filterMatrixRows(
     }
 
     if (filter.component) {
-      if ((row.component || '') !== filter.component) return false;
+      if (canonicalFeatureId(row.component) !== canonicalFeatureId(filter.component)) return false;
     }
 
     if (filter.verdict) {

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -603,6 +604,60 @@ func (s *Store) GetItemByID(ctx context.Context, id string) (Item, error) {
 	return it, err
 }
 
+// CanonicalComponent maps legacy or alias component slugs to Demiurge's canonical Feature Area IDs.
+// Unknown custom slugs (e.g. from onboarded external repos) are lowercased and preserved.
+func CanonicalComponent(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	switch key {
+	case "", "(未分類)":
+		return ""
+	case "verify", "assurance", "github", "github-sync":
+		return "verify"
+	case "ui", "web-ui":
+		return "ui"
+	case "ai":
+		return "ai"
+	case "db", "specs":
+		return "db"
+	case "ops", "config", "auth", "core", "runner":
+		return "ops"
+	default:
+		return key
+	}
+}
+
+// CanonicalComponentBucket returns the canonical Feature Area ID or "(未分類)" for empty components.
+func CanonicalComponentBucket(raw string) string {
+	if c := CanonicalComponent(raw); c != "" {
+		return c
+	}
+	return "(未分類)"
+}
+
+// ComponentFilterValues returns the lowercase SQL component values to match when filtering by component.
+// Canonical Feature Area IDs expand to all their alias slugs; explicit custom/raw slugs match themselves.
+func ComponentFilterValues(component string) []string {
+	key := strings.ToLower(strings.TrimSpace(component))
+	if key == "" {
+		return nil
+	}
+	if CanonicalComponent(key) == key {
+		switch key {
+		case "verify":
+			return []string{"verify", "assurance", "github", "github-sync"}
+		case "ui":
+			return []string{"ui", "web-ui"}
+		case "ai":
+			return []string{"ai"}
+		case "db":
+			return []string{"db", "specs"}
+		case "ops":
+			return []string{"ops", "config", "auth", "core", "runner"}
+		}
+	}
+	return []string{key}
+}
+
 func (s *Store) ListItems(ctx context.Context, itemType, status, component string) ([]Item, error) {
 	var conds []string
 	var args []any
@@ -614,9 +669,18 @@ func (s *Store) ListItems(ctx context.Context, itemType, status, component strin
 		conds = append(conds, "status = ?")
 		args = append(args, status)
 	}
-	if component != "" {
-		conds = append(conds, "component = ?")
-		args = append(args, component)
+	if compTrim := strings.TrimSpace(component); compTrim != "" {
+		if compTrim == "(未分類)" {
+			conds = append(conds, "(TRIM(component) = '' OR component = '(未分類)')")
+		} else {
+			vals := ComponentFilterValues(compTrim)
+			placeholders := make([]string, len(vals))
+			for i, v := range vals {
+				placeholders[i] = "?"
+				args = append(args, v)
+			}
+			conds = append(conds, "LOWER(TRIM(component)) IN ("+strings.Join(placeholders, ", ")+")")
+		}
 	}
 
 	q := `SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at FROM items`
@@ -1400,10 +1464,7 @@ func (s *Store) GetComponentStats(ctx context.Context) ([]ComponentStat, error) 
 
 	byComp := make(map[string]*ComponentStat)
 	for _, it := range items {
-		comp := it.Component
-		if comp == "" {
-			comp = "(未分類)"
-		}
+		comp := CanonicalComponentBucket(it.Component)
 		st, ok := byComp[comp]
 		if !ok {
 			st = &ComponentStat{Component: comp}
@@ -1432,6 +1493,20 @@ func (s *Store) GetComponentStats(ctx context.Context) ([]ComponentStat, error) 
 	for _, st := range byComp {
 		out = append(out, *st)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		iUn := out[i].Component == "(未分類)"
+		jUn := out[j].Component == "(未分類)"
+		if iUn != jUn {
+			return !iUn
+		}
+		if out[i].TotalItems != out[j].TotalItems {
+			return out[i].TotalItems > out[j].TotalItems
+		}
+		if out[i].SpecCount != out[j].SpecCount {
+			return out[i].SpecCount > out[j].SpecCount
+		}
+		return out[i].Component < out[j].Component
+	})
 	return out, nil
 }
 

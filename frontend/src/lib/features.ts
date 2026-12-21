@@ -45,14 +45,46 @@ const FEATURE_LABEL_BY_SLUG: Record<string, string> = {
   verify: '品質検証・保証',
   assurance: '品質検証・保証',
   github: '品質検証・保証',
+  'github-sync': '品質検証・保証',
   ui: 'UI・操作性',
   'web-ui': 'UI・操作性',
   ai: 'AI支援・対話',
   db: '仕様管理・検索',
+  specs: '仕様管理・検索',
   ops: '運用・設定基盤',
   config: '運用・設定基盤',
-  runner: '自動実装',
+  auth: '運用・設定基盤',
+  core: '運用・設定基盤',
+  runner: '運用・設定基盤',
 };
+
+export function canonicalFeatureId(raw?: string | null): string {
+  const key = (raw || '').trim().toLowerCase();
+  if (!key || key === '(未分類)') return '';
+  switch (key) {
+    case 'verify':
+    case 'assurance':
+    case 'github':
+    case 'github-sync':
+      return 'verify';
+    case 'ui':
+    case 'web-ui':
+      return 'ui';
+    case 'ai':
+      return 'ai';
+    case 'db':
+    case 'specs':
+      return 'db';
+    case 'ops':
+    case 'config':
+    case 'auth':
+    case 'core':
+    case 'runner':
+      return 'ops';
+    default:
+      return key;
+  }
+}
 
 export function featureLabel(raw?: string | null): string {
   const key = (raw || '').trim();
