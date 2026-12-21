@@ -34,7 +34,7 @@
     <div class="admin-status-copy">
       <Icon name="shield-check" size={16} class={adminStatus.can_manage ? 'ico-ok' : 'ico-muted'} />
       <div>
-        <div class="admin-role-label">
+        <div class="admin-role-label" data-testid={adminStatus.can_manage ? 'admin-mode-badge' : undefined}>
           {adminStatus.can_manage ? '管理者モードで認証中' : '閲覧モード（一般ユーザー）'}
         </div>
         <div class="admin-role-sub">

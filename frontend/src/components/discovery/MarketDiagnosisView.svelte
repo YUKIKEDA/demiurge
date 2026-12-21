@@ -90,6 +90,7 @@
   let overrideReason = $state('');
   let deferReason = $state('');
   let showDeferBox = $state(false);
+  let showGenerator = $state(false);
   let lintingCascade = $state(false);
 
   const ITEM_TYPE_LABEL: Record<string, string> = ITEM_TYPE_JA;
@@ -113,6 +114,7 @@
       queueSourceType = prefill.sourceType;
       queueSourceRef = prefill.sourceRef;
       queueSourceText = prefill.sourceText.trim();
+      showGenerator = true;
       onConsumedPrefill?.();
     }
   });
@@ -421,50 +423,66 @@
   {#if mode === 'watch_diagnosis'}
     <div class="discovery-grid" data-testid="discovery-panel">
       <div class="discovery-col">
-        <div class="card">
-          <h3 class="mt-0 mb-8 section-h3">
-            <Icon name="globe" size={15} class="ico-blue" />
-            市場・競合ウォッチリスト（定期実行デフォルト OFF）
-          </h3>
+        <div class="card rail-card">
+          <div class="rail-head">
+            <h3 class="mt-0 mb-0 section-h3">市場・競合ウォッチリスト</h3>
+            <p class="rail-desc">自動定期収集は既定で停止中です。登録後に「即時収集」または個別有効化できます。</p>
+          </div>
           <form class="wl-form" onsubmit={addWatchlist}>
-            <input
-              type="text"
-              bind:value={wlName}
-              placeholder="対象名（例: 構造化仕様競合ツール）"
-              aria-label="対象名"
-            />
-            <div class="wl-row">
-              <DarkSelect
-                size="sm"
-                fullWidth={false}
-                bind:value={wlKind}
-                ariaLabel="監視種別"
-                options={[
-                  { value: 'competitor_repo', label: '競合リポジトリ' },
-                  { value: 'product', label: '製品' },
-                  { value: 'keyword', label: '技術キーワード' },
-                ]}
-              />
+            <label class="field-group">
+              <span class="field-label">対象名</span>
               <input
                 type="text"
-                bind:value={wlTarget}
-                placeholder="owner/repo やキーワード"
-                aria-label="ターゲット"
+                bind:value={wlName}
+                placeholder="例: 構造化仕様競合ツール"
+                aria-label="対象名"
               />
-              <input
-                type="number"
-                min="1"
-                bind:value={wlInterval}
-                style="width:80px;"
-                aria-label="実行間隔(時間)"
-              />
-              <button type="submit" class="btn small">追加</button>
+            </label>
+            <div class="wl-meta-grid">
+              <label class="field-group">
+                <span class="field-label">監視種別</span>
+                <DarkSelect
+                  size="sm"
+                  bind:value={wlKind}
+                  ariaLabel="監視種別"
+                  options={[
+                    { value: 'competitor_repo', label: '競合リポジトリ' },
+                    { value: 'product', label: '製品' },
+                    { value: 'keyword', label: '技術キーワード' },
+                  ]}
+                />
+              </label>
+              <label class="field-group">
+                <span class="field-label">収集間隔（時間）</span>
+                <div class="unit-input-wrap">
+                  <input
+                    type="number"
+                    min="1"
+                    bind:value={wlInterval}
+                    aria-label="実行間隔(時間)"
+                  />
+                  <span class="unit-suffix">h</span>
+                </div>
+              </label>
             </div>
+            <label class="field-group">
+              <span class="field-label">監視先（owner/repo またはキーワード）</span>
+              <div class="wl-row">
+                <input
+                  type="text"
+                  bind:value={wlTarget}
+                  placeholder="例: acme/spec-tool"
+                  aria-label="ターゲット"
+                  style="flex:1;"
+                />
+                <button type="submit" class="btn secondary small">追加</button>
+              </div>
+            </label>
           </form>
           {#if discoveryLoading && watchlists.length === 0}
             <p class="muted mt-8 mb-0">読み込み中...</p>
           {:else if watchlists.length === 0}
-            <p class="muted mt-8 mb-0">ウォッチ対象はまだありません。</p>
+            <p class="muted small-empty mt-8 mb-0">まだウォッチ対象はありません。週1回なら間隔に 168（時間）を指定します。</p>
           {:else}
             <div class="wl-list mt-8">
               {#each watchlists as wl (wl.id)}
@@ -507,28 +525,34 @@
           {/if}
         </div>
 
-        <div class="card">
-          <h3 class="mt-0 mb-8 section-h3">
-            <Icon name="users" size={15} class="ico-warn" />
-            生の現場の声（一次情報）＆収集シグナル
-          </h3>
+        <div class="card rail-card">
+          <div class="rail-head">
+            <h3 class="mt-0 mb-0 section-h3">一次情報クイックメモ（現場の声）</h3>
+            <p class="rail-desc">診断レポートで重視される顧客の声や課題を素早く記録します。</p>
+          </div>
           <form class="wl-form" onsubmit={addCustomerVoice}>
-            <input
-              type="text"
-              bind:value={voiceTitle}
-              placeholder="現場の声タイトル（例: 監査レポート出力要望）"
-              aria-label="現場の声タイトル"
-            />
-            <div class="wl-row">
+            <label class="field-group">
+              <span class="field-label">現場の声タイトル</span>
               <input
                 type="text"
-                bind:value={voiceSummary}
-                placeholder="詳細メモ・背景"
-                aria-label="詳細メモ"
-                style="flex:1;"
+                bind:value={voiceTitle}
+                placeholder="例: 監査レポート出力要望"
+                aria-label="現場の声タイトル"
               />
-              <button type="submit" class="btn small">記録</button>
-            </div>
+            </label>
+            <label class="field-group">
+              <span class="field-label">詳細メモ・背景</span>
+              <div class="wl-row">
+                <input
+                  type="text"
+                  bind:value={voiceSummary}
+                  placeholder="発生場面や困りごとを記入"
+                  aria-label="詳細メモ"
+                  style="flex:1;"
+                />
+                <button type="submit" class="btn secondary small">記録</button>
+              </div>
+            </label>
           </form>
           {#if signals.length > 0}
             <div class="signal-list mt-8">
@@ -561,12 +585,12 @@
       </div>
 
       <div class="discovery-col">
-        <div class="card">
+        <div class="card stage-card">
           <div class="diag-head">
-            <h3 class="mt-0 mb-0 section-h3">
-              <Icon name="compass" size={15} class="ico-ok" />
-              プロダクト価値診断レポート
-            </h3>
+            <div>
+              <h3 class="mt-0 mb-0 section-h3">プロダクト価値診断レポート</h3>
+              <p class="rail-desc">市場シグナル・現場の声・現行仕様を突き合わせて未充足ギャップを抽出します。</p>
+            </div>
             <div class="diag-actions">
               {#if reports.length > 0}
                 <DarkSelect
@@ -670,9 +694,14 @@
               </ul>
             {/if}
           {:else}
-            <p class="muted mt-8 mb-0">
-              「価値診断を実行」をクリックすると、市場シグナル・現場の声・現行仕様を突き合わせた診断レポートを生成します。
-            </p>
+            <div class="empty-guide">
+              <h4>価値診断の進め方</h4>
+              <ol class="guide-steps">
+                <li><strong>材料を集める</strong><span>左欄で競合ウォッチ対象や現場の声を記録する</span></li>
+                <li><strong>ギャップを診断する</strong><span>右上の「価値診断を実行」で現行仕様・非目標と突合する</span></li>
+                <li><strong>仕様化へ繋ぐ</strong><span>見つかった未充足ギャップをワンクリックで提案キューや仕様作成へ送る</span></li>
+              </ol>
+            </div>
           {/if}
         </div>
       </div>
@@ -680,81 +709,7 @@
   {:else}
     <div class="upstream-grid" data-testid="upstream-queue-panel">
       <div class="discovery-col">
-        <div class="card">
-          <div class="diag-head">
-            <h3 class="mt-0 mb-0 section-h3">
-              <Icon name="sparkles" size={15} class="ico-warn" />
-              現場の声・価値診断から段階生成
-            </h3>
-            <div class="diag-actions">
-              <button
-                type="button"
-                class="btn ghost small"
-                onclick={() => fillSampleUpstream('voice')}
-              >
-                現場の声サンプル
-              </button>
-              <button
-                type="button"
-                class="btn ghost small"
-                onclick={() => fillSampleUpstream('diagnosis')}
-              >
-                価値診断サンプル
-              </button>
-            </div>
-          </div>
-          <div class="grid-2 mt-8">
-            <div class="field-group">
-              <label class="field-label" for="up-source-type">起点種別</label>
-              <DarkSelect
-                id="up-source-type"
-                bind:value={queueSourceType}
-                ariaLabel="起点種別"
-                options={[
-                  { value: 'voice', label: '生の現場の声' },
-                  { value: 'diagnosis', label: 'プロダクト価値診断' },
-                  { value: 'manual', label: '直接入力' },
-                ]}
-              />
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="up-source-ref">根拠ID（任意）</label>
-              <input
-                id="up-source-ref"
-                type="text"
-                bind:value={queueSourceRef}
-                placeholder="例: INSIGHT-001 / DIAG-01"
-              />
-            </div>
-          </div>
-          <div class="field-group mt-8">
-            <label class="field-label" for="up-source-text">インサイト / 価値診断ギャップ</label>
-            <textarea
-              id="up-source-text"
-              bind:value={queueSourceText}
-              style="min-height:84px;"
-              placeholder="顧客要望や価値診断で見つかった課題を入力すると、戦略見直し案・STORY・REQ・記述ルール準拠仕様を一括提案します。"
-            ></textarea>
-          </div>
-          <div class="row-actions">
-            <button
-              type="button"
-              class="btn small"
-              disabled={queueGenerating}
-              onclick={generateUpstreamProposal}
-              data-testid="upstream-generate-btn"
-            >
-              <Icon
-                name={queueGenerating ? 'loader' : 'sparkles'}
-                size={14}
-                class={queueGenerating ? 'spin' : ''}
-              />
-              {queueGenerating ? '生成・検証中...' : '段階的ドラフト生成（承認キューへ）'}
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
+        <div class="card rail-card">
           <div class="diag-head">
             <h3 class="mt-0 mb-0 section-h3">承認キュー</h3>
             <DarkSelect
@@ -774,7 +729,7 @@
           {#if queueLoading}
             <p class="muted mt-8 mb-0">読み込み中...</p>
           {:else if queueList.length === 0}
-            <p class="muted mt-8 mb-0">該当する提案はありません。</p>
+            <p class="muted small-empty mt-8 mb-0">承認待ちの提案はありません。下のボタンから新しいドラフト案を生成できます。</p>
           {:else}
             <div class="queue-list mt-8">
               {#each queueList as prop (prop.queue_item.id)}
@@ -804,31 +759,136 @@
             </div>
           {/if}
         </div>
+
+        <div class="card rail-card">
+          <button
+            type="button"
+            class="gen-toggle"
+            aria-expanded={showGenerator || queueList.length === 0}
+            onclick={() => (showGenerator = !(showGenerator || queueList.length === 0))}
+          >
+            <span class="section-h3">
+              <Icon name={showGenerator || queueList.length === 0 ? 'chevron-down' : 'chevron-right'} size={14} class="ico-muted" />
+              課題から一括ドラフト生成
+            </span>
+          </button>
+
+          {#if showGenerator || queueList.length === 0}
+            <div class="gen-body">
+              <div class="gen-samples">
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() => fillSampleUpstream('voice')}
+                >
+                  現場の声サンプル
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost small"
+                  onclick={() => fillSampleUpstream('diagnosis')}
+                >
+                  価値診断サンプル
+                </button>
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label class="field-label" for="up-source-type">起点種別</label>
+                  <DarkSelect
+                    id="up-source-type"
+                    bind:value={queueSourceType}
+                    ariaLabel="起点種別"
+                    options={[
+                      { value: 'voice', label: '生の現場の声' },
+                      { value: 'diagnosis', label: 'プロダクト価値診断' },
+                      { value: 'manual', label: '直接入力' },
+                    ]}
+                  />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="up-source-ref">根拠ID（任意）</label>
+                  <input
+                    id="up-source-ref"
+                    type="text"
+                    bind:value={queueSourceRef}
+                    placeholder="例: INSIGHT-001"
+                  />
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="up-source-text">インサイト / 価値診断ギャップ</label>
+                <textarea
+                  id="up-source-text"
+                  bind:value={queueSourceText}
+                  style="min-height:84px;"
+                  placeholder="顧客要望や課題を入力すると、戦略見直し案・STORY・REQ・記述ルール準拠仕様を一括提案します。"
+                ></textarea>
+              </div>
+              <button
+                type="button"
+                class="btn secondary small full"
+                disabled={queueGenerating}
+                onclick={generateUpstreamProposal}
+                data-testid="upstream-generate-btn"
+              >
+                <Icon
+                  name={queueGenerating ? 'loader' : 'sparkles'}
+                  size={13}
+                  class={queueGenerating ? 'spin' : ''}
+                />
+                {queueGenerating ? '生成・検証中...' : '段階的ドラフト生成（承認キューへ）'}
+              </button>
+            </div>
+          {/if}
+        </div>
       </div>
 
       <div class="discovery-col">
         {#if selectedProposal && editCascade}
-          <div class="card" data-testid="upstream-proposal-detail">
-            <div class="diag-head">
-              <div>
+          <div class="card stage-card" data-testid="upstream-proposal-detail">
+            <!-- Top Decision Bar (never buried below raw Markdown textareas) -->
+            <div class="decision-bar">
+              <div class="decision-copy">
                 <h3 class="mt-0 mb-0 section-h3">
                   提案レビュー・採択判断
                   <HelpTooltip
-                    text="AI が生成した段階的ドラフトを人間が最終確認し、非目標との衝突有無と受け入れ条件の記述ルール準拠を検査したうえで正式採番します。"
+                    text="AI が生成した段階的ドラフトを人間が最終確認し、非目標との衝突有無と記述ルール準拠を検査したうえで正式採番します。"
                     label="提案レビューの説明"
                     align="left"
                   />
                 </h3>
-                <p class="muted mt-4 mb-0">{editCascade.summary}</p>
+                <p class="rail-desc">{editCascade.summary}</p>
               </div>
-              <div class="diag-actions">
+              <div class="decision-actions">
+                {#if selectedProposal.queue_item.status === 'proposed'}
+                  <button
+                    type="button"
+                    class="btn small"
+                    disabled={queueSubmitting ||
+                      hasInvalidSpecs ||
+                      (activeConflicts.length > 0 && !overrideReason.trim())}
+                    onclick={approveQueuedProposal}
+                    data-testid="upstream-approve-btn"
+                  >
+                    <Icon name="check-circle" size={14} />
+                    {queueSubmitting ? '登録中...' : '採択して正式採番・保存'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn secondary small"
+                    disabled={queueSubmitting}
+                    onclick={() => (showDeferBox = !showDeferBox)}
+                    data-testid="upstream-defer-toggle-btn"
+                  >
+                    見送り
+                  </button>
+                {/if}
                 <button
                   type="button"
-                  class="btn secondary small"
+                  class="btn ghost small"
                   data-testid="proposal-to-intake-btn"
                   onclick={() => onSendToIntake(selectedProposal.queue_item.source_text)}
                 >
-                  <Icon name="sparkles" size={13} />
                   AI ウィザードで深掘り
                 </button>
                 <button
@@ -837,11 +897,43 @@
                   disabled={lintingCascade}
                   onclick={lintEditedCascade}
                 >
-                  <Icon name="check-circle" size={13} />
-                  {lintingCascade ? '検証中...' : '記述ルール再検証'}
+                  {lintingCascade ? '検証中...' : 'ルール再検証'}
                 </button>
               </div>
             </div>
+
+            {#if selectedProposal.queue_item.status === 'proposed' && showDeferBox}
+              <div class="defer-drawer">
+                <label class="field-label" for="up-defer-reason">見送り理由</label>
+                <div class="wl-row">
+                  <input
+                    id="up-defer-reason"
+                    type="text"
+                    bind:value={deferReason}
+                    style="flex:1;"
+                    placeholder="例: 今期マイルストーンのスコープ外として保留"
+                  />
+                  <button
+                    type="button"
+                    class="btn secondary small"
+                    disabled={queueSubmitting}
+                    onclick={deferQueuedProposal}
+                  >
+                    見送りを確定
+                  </button>
+                </div>
+              </div>
+            {:else if selectedProposal.queue_item.status !== 'proposed'}
+              <div class="status-note">
+                状態: <strong>{proposalStatusJa(selectedProposal.queue_item.status)}</strong>
+                {#if parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}
+                  · 採番キー: <code>{parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}</code>
+                {/if}
+                {#if selectedProposal.queue_item.defer_reason}
+                  · 見送り理由: {selectedProposal.queue_item.defer_reason}
+                {/if}
+              </div>
+            {/if}
 
             {#if activeConflicts.length > 0}
               <div class="conflict-alert-list mt-8" data-testid="nongoal-conflict-banner">
@@ -870,7 +962,7 @@
             {/if}
 
             {#if editCascade.strategy_proposal}
-              <div class="strategy-box mt-8">
+              <div class="strategy-box">
                 <div class="wl-item-info">
                   <span class="badge info">
                     戦略見直し案: {strategyActionJa(editCascade.strategy_proposal.action)}
@@ -878,64 +970,79 @@
                   {#if editCascade.strategy_proposal.theme_key}
                     <code>{editCascade.strategy_proposal.theme_key}</code>
                   {/if}
-                  <span class="badge neutral">
+                  <span class="muted" style="font-size:var(--text-xs);">
                     優先度 P{editCascade.strategy_proposal.suggested_priority}
                   </span>
                 </div>
                 <div class="mt-4"><strong>{editCascade.strategy_proposal.title}</strong></div>
-                <div class="muted mt-4">{editCascade.strategy_proposal.rationale}</div>
+                <div class="muted mt-4" style="font-size:var(--text-xs);">{editCascade.strategy_proposal.rationale}</div>
               </div>
             {/if}
 
-            <div class="wl-list mt-8">
+            <div class="wl-list">
               {#each editCascade.items as item, idx (item.temp_id || idx)}
                 <div class="gap-card">
-                  <div class="wl-item-info">
-                    <span class="badge neutral">{item.temp_id}</span>
-                    <span class="badge info">{ITEM_TYPE_LABEL[item.item_type] ?? item.item_type}</span>
-                    {#if item.source_insight_ref}
-                      <span class="badge neutral">根拠: {item.source_insight_ref}</span>
-                    {/if}
+                  <div class="draft-step-head">
+                    <div class="wl-item-info">
+                      <span class="draft-step-title">
+                        ドラフト {idx + 1}: {ITEM_TYPE_LABEL[item.item_type] ?? item.item_type}
+                      </span>
+                      <code class="muted temp-id-mono">{item.temp_id}</code>
+                      {#if item.source_insight_ref}
+                        <span class="muted" style="font-size:var(--text-xs);">根拠: {item.source_insight_ref}</span>
+                      {/if}
+                    </div>
                     {#if item.item_type === 'spec' && item.ears_lint}
                       <span class="badge {item.ears_lint.valid ? 'ok' : 'ng'}">
                         {item.ears_lint.valid
-                          ? '記述ルール準拠 PASS'
-                          : `記述ルール違反 ${item.ears_lint.error_count}件`}
+                          ? '記述ルール準拠'
+                          : `違反 ${item.ears_lint.error_count}件`}
                       </span>
                     {/if}
                   </div>
-                  <div class="grid-3 mt-8">
-                    <input
-                      type="text"
-                      aria-label="タイトル"
-                      bind:value={item.title}
-                      disabled={selectedProposal.queue_item.status !== 'proposed'}
-                    />
-                    <DarkSelect
-                      size="sm"
-                      bind:value={item.component}
-                      ariaLabel="機能領域"
-                      disabled={selectedProposal.queue_item.status !== 'proposed'}
-                      options={[
-                        { value: '', label: '機能領域を選択' },
-                        ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
-                      ]}
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      max="5"
-                      aria-label="優先度"
-                      bind:value={item.priority}
-                      disabled={selectedProposal.queue_item.status !== 'proposed'}
-                    />
+                  <div class="draft-fields-grid">
+                    <label class="field-group">
+                      <span class="field-label">タイトル</span>
+                      <input
+                        type="text"
+                        aria-label="タイトル"
+                        bind:value={item.title}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      />
+                    </label>
+                    <label class="field-group">
+                      <span class="field-label">機能領域</span>
+                      <DarkSelect
+                        size="sm"
+                        bind:value={item.component}
+                        ariaLabel="機能領域"
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                        options={[
+                          { value: '', label: '機能領域を選択' },
+                          ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+                        ]}
+                      />
+                    </label>
+                    <label class="field-group">
+                      <span class="field-label">優先度（1:最高〜5:低）</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="5"
+                        aria-label="優先度"
+                        bind:value={item.priority}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      />
+                    </label>
                   </div>
-                  <textarea
-                    class="mt-8"
-                    style="min-height:96px;"
-                    bind:value={item.body_md}
-                    disabled={selectedProposal.queue_item.status !== 'proposed'}
-                  ></textarea>
+                  <label class="field-group mt-8">
+                    <span class="field-label">本文・受け入れ条件（Markdown）</span>
+                    <textarea
+                      rows="4"
+                      bind:value={item.body_md}
+                      disabled={selectedProposal.queue_item.status !== 'proposed'}
+                    ></textarea>
+                  </label>
                   {#if item.item_type === 'spec' && item.ears_lint && !item.ears_lint.valid}
                     <div class="lint-errors mt-4">
                       {#each item.ears_lint.issues as iss, iidx (iidx)}
@@ -946,69 +1053,17 @@
                 </div>
               {/each}
             </div>
-
-            {#if selectedProposal.queue_item.status === 'proposed'}
-              <div class="row-actions mt-8">
-                <button
-                  type="button"
-                  class="btn"
-                  disabled={queueSubmitting ||
-                    hasInvalidSpecs ||
-                    (activeConflicts.length > 0 && !overrideReason.trim())}
-                  onclick={approveQueuedProposal}
-                  data-testid="upstream-approve-btn"
-                >
-                  <Icon name="check-circle" size={14} />
-                  {queueSubmitting ? '登録中...' : '採択して正式採番・保存'}
-                </button>
-                <button
-                  type="button"
-                  class="btn ghost"
-                  disabled={queueSubmitting}
-                  onclick={() => (showDeferBox = !showDeferBox)}
-                  data-testid="upstream-defer-toggle-btn"
-                >
-                  見送り（理由記録）
-                </button>
-              </div>
-              {#if showDeferBox}
-                <div class="field-group mt-8">
-                  <label class="field-label" for="up-defer-reason">見送り理由</label>
-                  <div class="row-actions" style="margin-top:4px;">
-                    <input
-                      id="up-defer-reason"
-                      type="text"
-                      bind:value={deferReason}
-                      placeholder="例: 今期マイルストーンのスコープ外として保留"
-                    />
-                    <button
-                      type="button"
-                      class="btn secondary"
-                      disabled={queueSubmitting}
-                      onclick={deferQueuedProposal}
-                    >
-                      見送りを確定
-                    </button>
-                  </div>
-                </div>
-              {/if}
-            {:else}
-              <div class="muted mt-8">
-                状態: <strong>{proposalStatusJa(selectedProposal.queue_item.status)}</strong>
-                {#if parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}
-                  — 採番キー: <code>{parseApprovedKeys(selectedProposal.queue_item.approved_keys_json)}</code>
-                {/if}
-                {#if selectedProposal.queue_item.defer_reason}
-                  — 見送り理由: {selectedProposal.queue_item.defer_reason}
-                {/if}
-              </div>
-            {/if}
           </div>
         {:else}
-          <div class="card">
-            <p class="muted mb-0">
-              左側のフォームから現場の声や価値診断ギャップを入力してドラフトを生成するか、承認キューから提案を選択してください。
-            </p>
+          <div class="card stage-card">
+            <div class="empty-guide">
+              <h4>提案キューの進め方</h4>
+              <ol class="guide-steps">
+                <li><strong>ドラフト生成</strong><span>左欄のフォームから現場の声や課題を入力し、戦略・STORY・仕様を一括生成する</span></li>
+                <li><strong>内容確認・修正</strong><span>非目標衝突や優先度・受け入れ条件を確認する</span></li>
+                <li><strong>採択または見送り</strong><span>上部の判断バーから正式採番するか、理由付きで見送る</span></li>
+              </ol>
+            </div>
           </div>
         {/if}
       </div>
@@ -1031,15 +1086,171 @@
   }
   .discovery-grid {
     display: grid;
-    grid-template-columns: 1fr 1.15fr;
-    gap: 12px;
+    grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+    gap: 16px;
     align-items: start;
   }
   .upstream-grid {
     display: grid;
-    grid-template-columns: minmax(290px, 380px) 1fr;
-    gap: 12px;
+    grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
+    gap: 16px;
     align-items: start;
+  }
+  .rail-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 0;
+  }
+  .stage-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 0;
+  }
+  .rail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rail-desc {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .small-empty {
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+  .wl-meta-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 128px;
+    gap: 8px;
+  }
+  .unit-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .unit-input-wrap input {
+    padding-right: 26px;
+  }
+  .unit-suffix {
+    position: absolute;
+    right: 10px;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .gen-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .gen-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .gen-samples {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .decision-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .decision-copy {
+    flex: 1;
+    min-width: 220px;
+  }
+  .decision-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .defer-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .status-note {
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .draft-step-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .draft-step-title {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .temp-id-mono {
+    font-size: var(--text-xs);
+  }
+  .draft-fields-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) 160px;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .empty-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 8px;
+    max-width: 540px;
+  }
+  .empty-guide h4 {
+    margin: 0;
+    font-size: var(--text-md);
+    color: var(--text);
+  }
+  .guide-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: var(--text-sm);
+  }
+  .guide-steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .guide-steps li span {
+    color: var(--muted);
+    font-size: var(--text-xs);
   }
   .discovery-col {
     display: flex;
@@ -1124,11 +1335,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .grid-3 {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
   .queue-row {
     width: 100%;
     text-align: left;
@@ -1171,14 +1377,12 @@
   .mt-4 {
     margin-top: 4px;
   }
-  .mb-8 {
-    margin-bottom: 8px;
-  }
   @media (max-width: 960px) {
     .discovery-grid,
     .upstream-grid,
-    .grid-2,
-    .grid-3 {
+    .draft-fields-grid,
+    .wl-meta-grid,
+    .grid-2 {
       grid-template-columns: 1fr;
     }
   }

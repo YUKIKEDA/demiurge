@@ -767,7 +767,7 @@
     </div>
   </div>
   <div class="row-actions" style="margin-top:0;">
-    <button class="btn secondary" onclick={() => loadAssurance(false)} disabled={loading || runningLive}>
+    <button class="btn ghost small" onclick={() => loadAssurance(false)} disabled={loading || runningLive}>
       <Icon name="refresh" size={14} class={loading ? 'spin' : ''} />
       再読込
     </button>
@@ -2782,7 +2782,7 @@
   .strategy-view { overflow-y: auto; gap: 10px; padding: 0 4px 20px 0; }
   .c-emp .insight-card { padding: 6px 12px; flex-direction: row; align-items: center; justify-content: space-between; }
   .c-emp .trend-empty, .c-emp .healthy-banner { padding: 0; margin: 0; border: none; background: none; }
-  .tele-bar { justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 5px 12px; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); flex-shrink: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+  .tele-bar { justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 2px 0 8px; margin-bottom: 8px; background: transparent; border: none; border-bottom: 1px solid var(--border); border-radius: 0; flex-shrink: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
   .tele-m { gap: 6px 14px; flex-wrap: wrap; }
   .tele-i { gap: 5px; white-space: nowrap; }
   .chain-toolbar { margin-bottom: 6px; flex-shrink: 0; gap: 6px; }

@@ -1613,9 +1613,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. サイドバー・AIパネルにサーバ絶対パスや生プロバイダID (mock-copilot-sdk) が露出しないこと
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('API: ok')).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
     const sidebarText = (await page.locator('aside.sidebar').textContent()) || '';
-    expect(sidebarText).toContain('仕様定義 読込済');
+    expect(sidebarText).toContain('稼働中');
     expect(sidebarText).toContain('オフライン検証 AI');
     expect(sidebarText).not.toContain('mock-copilot-sdk');
     expect(sidebarText).not.toMatch(/[A-Za-z]:\\|\/tmp\/|\/var\/|\/home\//);

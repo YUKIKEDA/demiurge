@@ -564,16 +564,42 @@
 
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
-    <div class="graph-legend" aria-label="ノード状態凡例">
-      <span class="legend-item"><span class="legend-dot ok"></span>整合済</span>
-      <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
-      <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
-      <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
-      <HelpTooltip
-        text="ドラッグで移動・ホイールで拡縮・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
-        label="グラフ操作ヘルプ"
-        align="left"
-      />
+    <div class="topbar-left">
+      <div class="graph-legend" aria-label="ノード状態凡例">
+        <span class="legend-item"><span class="legend-dot ok"></span>整合済</span>
+        <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
+        <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
+        <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
+        <HelpTooltip
+          text="ドラッグで移動・ホイールで拡縮・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
+          label="グラフ操作ヘルプ"
+          align="left"
+        />
+      </div>
+      {#if graph.features.length > 0}
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <div class="feature-axis-inline" role="toolbar" aria-label="機能領域フィルタ" data-testid="graph-feature-filter">
+          <button
+            type="button"
+            class="feature-chip {selectedFeature === '' ? 'active' : ''}"
+            onclick={() => (selectedFeature = '')}
+          >
+            すべて
+          </button>
+          {#each graph.features as feat (feat.id)}
+            <button
+              type="button"
+              class="feature-chip {selectedFeature === feat.id ? 'active' : ''}"
+              onclick={() => (selectedFeature = selectedFeature === feat.id ? '' : feat.id)}
+              title={`「${feat.label}」に関わるストーリー・要件・仕様・実装・テストをハイライト`}
+              data-testid={`feature-chip-${feat.id}`}
+            >
+              <span>{feat.label}</span>
+              <span class="feature-chip-cnt">{feat.specCount}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.05)} title="縮小">
@@ -599,34 +625,6 @@
       </button>
     </div>
   </div>
-
-  {#if graph.features.length > 0}
-    <div class="feature-axis-bar" role="toolbar" aria-label="機能領域フィルタ" data-testid="graph-feature-filter">
-      <span class="feature-axis-label">
-        <Icon name="layers" size={12} class="ico-blue" />
-        機能領域:
-      </span>
-      <button
-        type="button"
-        class="feature-chip {selectedFeature === '' ? 'active' : ''}"
-        onclick={() => (selectedFeature = '')}
-      >
-        すべて
-      </button>
-      {#each graph.features as feat (feat.id)}
-        <button
-          type="button"
-          class="feature-chip {selectedFeature === feat.id ? 'active' : ''}"
-          onclick={() => (selectedFeature = selectedFeature === feat.id ? '' : feat.id)}
-          title={`「${feat.label}」に関わるストーリー・要件・仕様・実装・テストをハイライト`}
-          data-testid={`feature-chip-${feat.id}`}
-        >
-          <span>{feat.label}</span>
-          <span class="feature-chip-cnt">{feat.specCount}</span>
-        </button>
-      {/each}
-    </div>
-  {/if}
 
   <div
     class="graph-body"
@@ -1010,20 +1008,37 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 8px 14px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     gap: 10px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-strong);
     flex-shrink: 0;
   }
   .graph-legend {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     font-size: var(--text-xs);
     color: var(--muted);
-    flex-wrap: wrap;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .legend-item {
     display: inline-flex;
@@ -1051,8 +1066,9 @@
   .graph-controls {
     display: flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .zoom-label {
     font-family: var(--sans);
@@ -1383,25 +1399,11 @@
     flex-wrap: wrap;
     font-size: var(--text-xs);
   }
-  .feature-axis-bar {
+  .feature-axis-inline {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-elev);
-    overflow-x: auto;
+    gap: 5px;
     flex-shrink: 0;
-  }
-  .feature-axis-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: var(--text-xs);
-    font-weight: 700;
-    color: var(--muted);
-    white-space: nowrap;
-    margin-right: 2px;
   }
   .feature-chip {
     display: inline-flex;

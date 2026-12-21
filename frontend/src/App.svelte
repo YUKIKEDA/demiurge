@@ -63,14 +63,29 @@
     }
   }
 
-  const navItems: { id: NavTabId; label: string; help: string; icon: IconName }[] = [
-    { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
-    { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
-    { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
-    { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
-    { id: 'tasks', label: GLOSSARY.navTasks.label, help: GLOSSARY.navTasks.help, icon: 'check-square' },
-    { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
-    { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
+  const navGroups: { label: string; items: { id: NavTabId; label: string; help: string; icon: IconName }[] }[] = [
+    {
+      label: '監視・監査',
+      items: [
+        { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
+        { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
+        { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
+      ],
+    },
+    {
+      label: '発見・仕様定義',
+      items: [
+        { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
+        { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
+        { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
+      ],
+    },
+    {
+      label: '開発・出荷',
+      items: [
+        { id: 'tasks', label: GLOSSARY.navTasks.label, help: GLOSSARY.navTasks.help, icon: 'check-square' },
+      ],
+    },
   ];
 
   const initialRoute = parseRouteFromSearch(window.location.search);
@@ -538,22 +553,29 @@
   </div>
 
   <nav class="nav">
-    {#each navItems as item (item.id)}
-      <button
-        type="button"
-        class="nav-btn {activeTab === item.id ? 'active' : ''}"
-        title={effectiveSidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
-        aria-label={item.label}
-        onclick={() => {
-          mobileSidebarOpen = false;
-          navigate({ tab: item.id, item: '', component: '', view: '', mode: '' });
-        }}
-      >
-        <Icon name={item.icon} size={16} />
+    {#each navGroups as group (group.label)}
+      <div class="nav-group">
         {#if !effectiveSidebarCollapsed}
-          <span class="nav-label">{item.label}</span>
+          <div class="nav-group-label">{group.label}</div>
         {/if}
-      </button>
+        {#each group.items as item (item.id)}
+          <button
+            type="button"
+            class="nav-btn {activeTab === item.id ? 'active' : ''}"
+            title={effectiveSidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
+            aria-label={item.label}
+            onclick={() => {
+              mobileSidebarOpen = false;
+              navigate({ tab: item.id, item: '', component: '', view: '', mode: '' });
+            }}
+          >
+            <Icon name={item.icon} size={16} />
+            {#if !effectiveSidebarCollapsed}
+              <span class="nav-label">{item.label}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
     {/each}
   </nav>
 
@@ -1046,8 +1068,23 @@
   .nav {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 12px;
     width: 100%;
+  }
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+  }
+  .nav-group-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-dim);
+    padding: 0 10px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nav-btn {
     position: relative;

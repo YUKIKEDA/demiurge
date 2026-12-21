@@ -148,32 +148,20 @@
     {#if subView === 'coverage'}
       <div class="kpi-row">
         <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="muted">仕様数</span>
-            <Icon name="file-code" size={15} class="ico-muted" />
-          </div>
-          <div class="kpi-val">{totals.specs}</div>
+          <span class="kpi-lbl muted">仕様数</span>
+          <span class="kpi-val">{totals.specs}</span>
         </div>
         <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="muted">整合済</span>
-            <Icon name="check-circle" size={15} class="ico-ok" />
-          </div>
-          <div class="kpi-val" style="color:var(--green)">{totals.ok}</div>
+          <span class="kpi-lbl muted">整合済</span>
+          <span class="kpi-val" style="color:var(--green)">{totals.ok}</span>
         </div>
         <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="muted">要確認</span>
-            <Icon name="alert-triangle" size={15} class="ico-warn" />
-          </div>
-          <div class="kpi-val" style="color:var(--amber)">{totals.warn}</div>
+          <span class="kpi-lbl muted">要確認</span>
+          <span class="kpi-val" style="color:var(--amber)">{totals.warn}</span>
         </div>
         <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="muted">不整合</span>
-            <Icon name="x-circle" size={15} class="ico-ng" />
-          </div>
-          <div class="kpi-val" style="color:var(--red)">{totals.ng}</div>
+          <span class="kpi-lbl muted">不整合</span>
+          <span class="kpi-val" style="color:var(--red)">{totals.ng}</span>
         </div>
       </div>
 
@@ -233,7 +221,7 @@
         <div class="card compact-diag-card" data-testid="strategy-coverage-diagnostics">
           <div class="diag-head">
             <h3 class="mt-0 mb-0 section-h3">
-              <Icon name="target" size={15} class="ico-ok" />
+              <Icon name="target" size={15} class="ico-muted" />
               戦略カバレッジ・ギャップ診断
               <HelpTooltip
                 text="戦略テーマ／ユーザーストーリーから仕様・マイルストーンまでの接続漏れと、戦略未紐づけの野良マイルストーンを自動検出します。"
@@ -306,7 +294,7 @@
         <div class="flow-head">
           <div>
             <h3 class="mt-0 mb-0 section-h3">
-              <Icon name="clock" size={15} class="ico-blue" />
+              <Icon name="clock" size={15} class="ico-muted" />
               開発フロー・ボトルネック分析
             </h3>
             <p class="muted mt-4 mb-0" style="font-size: var(--text-xs);">
@@ -442,34 +430,30 @@
     padding-right: 2px;
   }
   .kpi-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    padding: 4px 0 10px;
     margin-bottom: 12px;
-  }
-  @media (max-width: 960px) {
-    .kpi-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    border-bottom: 1px solid var(--border);
   }
   .kpi-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: 10px 14px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0;
+    background: transparent;
+    border: none;
     min-width: 0;
   }
-  .kpi-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+  .kpi-lbl {
     font-size: var(--text-xs);
     font-weight: 500;
   }
   .kpi-val {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
     font-weight: 600;
-    margin-top: 4px;
     font-variant-numeric: tabular-nums;
   }
   .section-h3 {

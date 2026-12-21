@@ -639,7 +639,7 @@
     <div class="specs-header-actions">
       <button
         type="button"
-        class="btn secondary"
+        class="btn ghost small"
         onclick={() => (exportModalOpen = true)}
         data-testid="specs-export-btn"
         title={GLOSSARY.gitopsSync.help}
@@ -648,7 +648,11 @@
         GitOps 同期
       </button>
       <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
-      <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
+      <button
+        class="btn {selectedItem ? 'secondary' : 'primary'}"
+        onclick={() => onCreateNew?.()}
+        data-testid="specs-new-item-btn"
+      >
         <Icon name="plus" size={14} />
         新規作成
       </button>
@@ -916,9 +920,34 @@
 
     <div class="card detail-pane">
       {#if !selectedItem}
-        <div class="empty-detail muted">
-          <Icon name="file-code" size={28} class="ico-muted" />
-          <p class="mb-0">左の一覧から要件・仕様・ADR を選択してください。</p>
+        <div class="empty-detail">
+          <div class="empty-detail-inner">
+            <h4 class="mt-0 mb-0">仕様・証跡・実装のワークスペース</h4>
+            <p class="muted mt-0 mb-0">左のツリーからストーリー・要件・仕様を選ぶと、受け入れ条件・依存グラフ・影響範囲・実装ランナーを操作できます。</p>
+            {#if assuranceTree}
+              <div class="empty-stats">
+                <span><strong>{assuranceTree.summary.total_stories}</strong> STORY</span>
+                <span><strong>{assuranceTree.summary.total_reqs}</strong> REQ</span>
+                <span><strong>{assuranceTree.summary.total_specs}</strong> SPEC</span>
+              </div>
+            {/if}
+            <ol class="empty-steps">
+              <li><strong>確認・編集</strong><span>仕様本文・受け入れ条件・記述ルールを検証する</span></li>
+              <li><strong>影響範囲を確認</strong><span>依存グラフと変更影響範囲を事前に検査する</span></li>
+              <li><strong>実装を進める</strong><span>手元の AI エージェントまたは GitHub Issue で実装する</span></li>
+            </ol>
+            <div class="empty-actions">
+              {#if assuranceTree?.stories?.[0]}
+                <button type="button" class="btn secondary small" onclick={() => selectItem(assuranceTree!.stories![0].story.key)}>
+                  {assuranceTree.stories[0].story.key} を開く
+                </button>
+              {/if}
+              <button type="button" class="btn ghost small" onclick={() => onCreateNew?.()}>
+                <Icon name="plus" size={13} />
+                新規作成
+              </button>
+            </div>
+          </div>
         </div>
       {:else}
         <div class="item-row-top">
@@ -1052,26 +1081,35 @@
           />
         {:else}
           {#if editMode}
-          <div class="grid-3">
-            <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
-            <DarkSelect
-              size="sm"
-              bind:value={editComponent}
-              ariaLabel="機能領域"
-              options={[
-                { value: '', label: '機能領域を選択' },
-                ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
-                ...(editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)
-                  ? [{ value: editComponent, label: featureLabel(editComponent) }]
-                  : []),
-              ]}
-            />
-            <DarkSelect
-              size="sm"
-              bind:value={editStatus}
-              ariaLabel="状態"
-              options={Object.entries(STATUS_JA).map(([val, lbl]) => ({ value: val, label: lbl }))}
-            />
+          <div class="grid-3 edit-meta-grid">
+            <label class="edit-field-group">
+              <span class="edit-field-label">タイトル</span>
+              <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
+            </label>
+            <label class="edit-field-group">
+              <span class="edit-field-label">機能領域</span>
+              <DarkSelect
+                size="sm"
+                bind:value={editComponent}
+                ariaLabel="機能領域"
+                options={[
+                  { value: '', label: '機能領域を選択' },
+                  ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+                  ...(editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)
+                    ? [{ value: editComponent, label: featureLabel(editComponent) }]
+                    : []),
+                ]}
+              />
+            </label>
+            <label class="edit-field-group">
+              <span class="edit-field-label">ステータス</span>
+              <DarkSelect
+                size="sm"
+                bind:value={editStatus}
+                ariaLabel="状態"
+                options={Object.entries(STATUS_JA).map(([val, lbl]) => ({ value: val, label: lbl }))}
+              />
+            </label>
           </div>
           <div class="md-split mt-8">
             <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:220px;"></textarea>
@@ -1448,13 +1486,76 @@
   }
   .empty-detail {
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
     flex: 1;
-    padding: 36px 16px;
-    text-align: center;
+    padding: 36px 24px;
+  }
+  .empty-detail-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 480px;
+    width: 100%;
+  }
+  .empty-detail-inner h4 {
+    font-size: var(--text-md);
+    color: var(--text);
+  }
+  .empty-detail-inner p {
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+  .empty-stats {
+    display: flex;
+    gap: 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .empty-stats strong {
+    font-size: var(--text-base);
+    color: var(--text);
+    margin-right: 4px;
+  }
+  .empty-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: var(--text-sm);
+  }
+  .empty-steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .empty-steps li span {
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .edit-meta-grid {
+    margin-bottom: 8px;
+  }
+  .edit-field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .edit-field-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted);
   }
   .md-split {
     display: grid;

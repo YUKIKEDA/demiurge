@@ -333,7 +333,11 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px 12px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 0 0 10px 0;
     margin-bottom: 10px;
     flex-shrink: 0;
   }

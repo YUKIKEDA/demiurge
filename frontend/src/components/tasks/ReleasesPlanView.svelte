@@ -83,12 +83,45 @@
                 </StatusBadge>
                 <a class="ms-title" href={r.html_url} target="_blank" rel="noreferrer">{r.title}</a>
               </div>
-              <div class="ms-due">
-                {#if r.due_on}
-                  <Icon name="clock" size={12} />
-                  期日: <code>{r.due_on}</code>
-                {:else}
-                  <span class="muted">期日未設定</span>
+              <div class="ms-head-right">
+                <div class="ms-due">
+                  {#if r.due_on}
+                    <Icon name="clock" size={12} />
+                    期日: <code>{r.due_on}</code>
+                  {:else}
+                    <span class="muted">期日未設定</span>
+                  {/if}
+                </div>
+                {#if rawMs}
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
+                    onclick={() => onEditMilestone(rawMs)}
+                    aria-label="編集"
+                  >
+                    <Icon name="pencil" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    disabled={!canManage}
+                    title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
+                    onclick={() => onToggleMilestoneState(rawMs)}
+                  >
+                    {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn ghost small danger-text"
+                    disabled={!canManage}
+                    title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
+                    onclick={() => onDeleteMilestone(rawMs)}
+                    aria-label="削除"
+                  >
+                    <Icon name="trash" size={12} />
+                  </button>
                 {/if}
               </div>
             </div>
@@ -168,7 +201,7 @@
             <div class="ms-actions">
               <button
                 type="button"
-                class="btn primary small"
+                class="btn secondary small"
                 disabled={!canManage}
                 title={canManage
                   ? 'リリースノートを生成してリリース下書きを作成します'
@@ -195,43 +228,12 @@
               {#if onDownloadEvidencePack}
                 <button
                   type="button"
-                  class="btn secondary small"
+                  class="btn ghost small"
                   title="このマイルストーンに関連する仕様・受け入れ条件・実装証跡・テスト結果の品質証明書（HTML）を出力します"
                   onclick={() => onDownloadEvidencePack('html', r.milestone_number, r.title)}
                 >
                   <Icon name="shield-check" size={12} />
                   品質証明書 (HTML)
-                </button>
-              {/if}
-              {#if rawMs}
-                <button
-                  type="button"
-                  class="btn ghost small"
-                  disabled={!canManage}
-                  title={canManage ? 'マイルストーンを編集します' : '編集には管理者ログインが必要です'}
-                  onclick={() => onEditMilestone(rawMs)}
-                >
-                  <Icon name="pencil" size={12} />
-                  編集
-                </button>
-                <button
-                  type="button"
-                  class="btn ghost small"
-                  disabled={!canManage}
-                  title={canManage ? 'マイルストーンの状態を切り替えます' : '変更には管理者ログインが必要です'}
-                  onclick={() => onToggleMilestoneState(rawMs)}
-                >
-                  {rawMs.state === 'open' ? 'クローズ' : '再オープン'}
-                </button>
-                <button
-                  type="button"
-                  class="btn ghost small danger-text"
-                  disabled={!canManage}
-                  title={canManage ? 'マイルストーンを削除します' : '削除には管理者ログインが必要です'}
-                  onclick={() => onDeleteMilestone(rawMs)}
-                >
-                  <Icon name="trash" size={12} />
-                  削除
                 </button>
               {/if}
             </div>
@@ -257,7 +259,7 @@
           <p class="muted">外部 CDN に依存しない自己完結 HTML、GitHub Release 添付向け Markdown、機械解析向け JSON の 3 形式に対応しています。</p>
         </div>
         <div class="evidence-pack-actions">
-          <button type="button" class="btn primary small" onclick={() => onDownloadEvidencePack('html')}>
+          <button type="button" class="btn secondary small" onclick={() => onDownloadEvidencePack('html')}>
             <Icon name="shield-check" size={12} />
             HTML 証明書をダウンロード
           </button>
@@ -373,6 +375,13 @@
   }
   .ms-title:hover {
     color: var(--info);
+  }
+  .ms-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
   }
   .ms-due {
     display: inline-flex;

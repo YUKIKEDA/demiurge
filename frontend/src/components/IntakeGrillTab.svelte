@@ -359,17 +359,6 @@
       {/if}
     </h2>
     <div class="intake-header-right">
-      {#if onOpenDiscovery}
-        <button
-          type="button"
-          class="btn ghost small"
-          data-testid="intake-open-discovery-btn"
-          onclick={onOpenDiscovery}
-        >
-          <Icon name="compass" size={13} />
-          市場分析・提案キューから起票
-        </button>
-      {/if}
       <div class="mode-segmented" role="radiogroup" aria-label="作成方式" data-testid="create-mode-tabs">
         <button
           type="button"
@@ -477,6 +466,16 @@
               <button type="button" class="btn ghost" onclick={reset}>
                 <Icon name="rotate-ccw" size={14} />
                 クリア
+              </button>
+            {/if}
+            {#if onOpenDiscovery}
+              <button
+                type="button"
+                class="btn ghost small"
+                data-testid="intake-open-discovery-btn"
+                onclick={onOpenDiscovery}
+              >
+                市場分析の提案キューを開く
               </button>
             {/if}
           </div>
@@ -721,11 +720,11 @@
             各カードのタイトル・機能領域・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
           </p>
 
-          {#each draft.items as item (item.temp_id)}
+          {#each draft.items as item, idx (item.temp_id)}
             <div class="draft-item-card" data-testid="draft-item-card">
               <div class="draft-card-banner">
-                <span class="badge warn">{item.temp_id}</span>
-                <strong class="draft-type-heading">{itemTypeLabel(item.item_type)}</strong>
+                <strong class="draft-type-heading">ドラフト {idx + 1}: {itemTypeLabel(item.item_type)}</strong>
+                <code class="muted" style="font-size:var(--text-xs);">{item.temp_id}</code>
               </div>
 
               <div class="draft-meta-grid">

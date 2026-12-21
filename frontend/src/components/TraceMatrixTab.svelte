@@ -147,6 +147,10 @@
   let prFilter = $state<MatrixPRFilter>(INITIAL_MATRIX_FILTER.prFilter);
   let driftFilter = $state<MatrixDriftFilter>(INITIAL_MATRIX_FILTER.driftFilter ?? '');
   let mobileFiltersOpen = $state(false);
+  let showAdvancedFilters = $state(false);
+  let advancedFilterCount = $derived(
+    [reqKeyFilter, ciFilter, prFilter, driftFilter].filter(Boolean).length,
+  );
   let activeFilterCount = $derived(
     [keyword.trim(), reqKeyFilter, componentFilter, verdictFilter, ciFilter, prFilter, driftFilter].filter(Boolean).length,
   );
@@ -284,78 +288,94 @@
     </button>
   </div>
   <div class="matrix-filter-grid" class:mobile-open={mobileFiltersOpen}>
-    <div class="search-wrap">
-      <Icon name="search" size={14} class="search-ico" />
-      <input
-        type="text"
-        bind:value={keyword}
-        placeholder="キーワード検索 (SPEC / REQ / タイトル / 機能領域)"
-        aria-label="キーワード検索"
+    <div class="matrix-primary-filters">
+      <div class="search-wrap">
+        <Icon name="search" size={14} class="search-ico" />
+        <input
+          type="text"
+          bind:value={keyword}
+          placeholder="キーワード検索 (SPEC / REQ / タイトル / 機能領域)"
+          aria-label="キーワード検索"
+        />
+      </div>
+      <DarkSelect
+        bind:value={componentFilter}
+        onchange={(v) => onRouteChange?.({ item: selectedSpecKey, component: v })}
+        ariaLabel="機能領域絞り込み"
+        testId="matrix-feature-filter"
+        options={[
+          { value: '', label: 'すべての機能領域' },
+          ...featureOptions.map((opt) => ({ value: opt.id, label: opt.label })),
+        ]}
       />
+      <DarkSelect
+        bind:value={verdictFilter}
+        ariaLabel="総合判定フィルタ"
+        options={[
+          { value: '', label: 'すべての総合判定' },
+          { value: 'consistent', label: '整合済' },
+          { value: 'warning', label: '要確認' },
+          { value: 'inconsistent', label: '不整合' },
+          { value: 'unverified', label: '未検証' },
+        ]}
+      />
+      <button
+        type="button"
+        class="btn {showAdvancedFilters || advancedFilterCount > 0 ? 'secondary' : 'ghost'} small adv-filter-btn"
+        data-testid="matrix-advanced-filter-btn"
+        aria-expanded={showAdvancedFilters || advancedFilterCount > 0}
+        onclick={() => (showAdvancedFilters = !showAdvancedFilters)}
+      >
+        <Icon name="sliders" size={13} />
+        詳細フィルタ{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ''}
+      </button>
     </div>
-    <DarkSelect
-      bind:value={componentFilter}
-      onchange={(v) => onRouteChange?.({ item: selectedSpecKey, component: v })}
-      ariaLabel="機能領域絞り込み"
-      testId="matrix-feature-filter"
-      options={[
-        { value: '', label: 'すべての機能領域' },
-        ...featureOptions.map((opt) => ({ value: opt.id, label: opt.label })),
-      ]}
-    />
-    <DarkSelect
-      bind:value={reqKeyFilter}
-      ariaLabel="要件絞り込み"
-      options={[
-        { value: '', label: 'すべての要件 (REQ)' },
-        ...reqOptions.map((opt) => ({
-          value: opt.key,
-          label: `${opt.key}${opt.title ? ` — ${opt.title}` : ''}`,
-        })),
-        { value: '__unlinked__', label: 'REQ 未接続' },
-      ]}
-    />
-    <DarkSelect
-      bind:value={verdictFilter}
-      ariaLabel="総合判定フィルタ"
-      options={[
-        { value: '', label: 'すべての総合判定' },
-        { value: 'consistent', label: '整合済' },
-        { value: 'warning', label: '要確認' },
-        { value: 'inconsistent', label: '不整合' },
-        { value: 'unverified', label: '未検証' },
-      ]}
-    />
-    <DarkSelect
-      bind:value={ciFilter}
-      ariaLabel="テスト検証ステータスフィルタ"
-      options={[
-        { value: '', label: 'すべてのテスト検証' },
-        { value: 'success', label: 'PASS' },
-        { value: 'failure', label: 'FAIL' },
-        { value: 'pending', label: '実行中' },
-        { value: 'unknown', label: '未実行' },
-      ]}
-    />
-    <DarkSelect
-      bind:value={prFilter}
-      ariaLabel="PR有無フィルタ"
-      options={[
-        { value: '', label: 'PR: すべて' },
-        { value: 'has_pr', label: 'PR あり' },
-        { value: 'local_only', label: 'ローカルのみ' },
-      ]}
-    />
-    <DarkSelect
-      bind:value={driftFilter}
-      ariaLabel="仕様ドリフトフィルタ"
-      testId="matrix-drift-filter"
-      options={[
-        { value: '', label: 'ドリフト: すべて' },
-        { value: 'warning', label: 'ドリフト疑いのみ' },
-        { value: 'ok', label: 'ドリフトなし' },
-      ]}
-    />
+    {#if showAdvancedFilters || advancedFilterCount > 0 || mobileFiltersOpen}
+      <div class="matrix-secondary-filters">
+        <DarkSelect
+          bind:value={reqKeyFilter}
+          ariaLabel="要件絞り込み"
+          options={[
+            { value: '', label: 'すべての要件 (REQ)' },
+            ...reqOptions.map((opt) => ({
+              value: opt.key,
+              label: `${opt.key}${opt.title ? ` — ${opt.title}` : ''}`,
+            })),
+            { value: '__unlinked__', label: 'REQ 未接続' },
+          ]}
+        />
+        <DarkSelect
+          bind:value={ciFilter}
+          ariaLabel="テスト検証ステータスフィルタ"
+          options={[
+            { value: '', label: 'すべてのテスト検証' },
+            { value: 'success', label: 'PASS' },
+            { value: 'failure', label: 'FAIL' },
+            { value: 'pending', label: '実行中' },
+            { value: 'unknown', label: '未実行' },
+          ]}
+        />
+        <DarkSelect
+          bind:value={prFilter}
+          ariaLabel="PR有無フィルタ"
+          options={[
+            { value: '', label: 'PR: すべて' },
+            { value: 'has_pr', label: 'PR あり' },
+            { value: 'local_only', label: 'ローカルのみ' },
+          ]}
+        />
+        <DarkSelect
+          bind:value={driftFilter}
+          ariaLabel="仕様ドリフトフィルタ"
+          testId="matrix-drift-filter"
+          options={[
+            { value: '', label: 'ドリフト: すべて' },
+            { value: 'warning', label: 'ドリフト疑いのみ' },
+            { value: 'ok', label: 'ドリフトなし' },
+          ]}
+        />
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -950,26 +970,45 @@
     display: none;
   }
   .matrix-filter-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .matrix-primary-filters {
     display: grid;
-    grid-template-columns: minmax(180px, 1.5fr) repeat(6, minmax(0, 1fr));
+    grid-template-columns: minmax(220px, 1.8fr) repeat(2, minmax(150px, 1fr)) auto;
     gap: 8px;
     align-items: center;
     min-width: 0;
   }
-  .matrix-filter-grid > * {
+  .matrix-secondary-filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    padding-top: 4px;
+    min-width: 0;
+  }
+  .matrix-primary-filters > *,
+  .matrix-secondary-filters > * {
     min-width: 0;
     max-width: 100%;
   }
-  @media (max-width: 1360px) {
-    .matrix-filter-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+  @media (max-width: 1120px) {
+    .matrix-primary-filters {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .matrix-filter-grid .search-wrap {
+    .matrix-primary-filters .search-wrap {
       grid-column: 1 / -1;
+    }
+    .matrix-secondary-filters {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (max-width: 640px) {
-    .matrix-filter-grid {
+    .matrix-primary-filters,
+    .matrix-secondary-filters {
       grid-template-columns: 1fr;
     }
   }
