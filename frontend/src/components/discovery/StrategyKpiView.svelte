@@ -41,6 +41,13 @@
     paused: '保留',
     archived: 'アーカイブ',
   };
+  const splitLead = (text: string): { head: string; body: string } => {
+    const idx = text.indexOf(': ');
+    if (idx > 0 && idx <= 44) {
+      return { head: text.slice(0, idx), body: text.slice(idx + 2) };
+    }
+    return { head: '', body: text };
+  };
 
   let product = $state<ProductCharter | null>(null);
   let strategyThemes = $state<StrategyTheme[]>([]);
@@ -430,40 +437,48 @@
       </div>
 
       {#if charterDetailsOpen}
-        <div class="charter-grid">
-          <div class="charter-col">
+        <div class="charter-sections">
+          <section class="charter-sec">
             <div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div>
             {#if product.personas.length === 0}
               <p class="muted small-txt">未定義</p>
             {:else}
-              <ul class="persona-list">
+              <ul class="persona-grid">
                 {#each product.personas as p, i (`${p.role}-${i}`)}
-                  <li>
+                  <li class="persona-card">
                     <strong>{p.role}</strong>
                     <span>{p.goal}</span>
                   </li>
                 {/each}
               </ul>
             {/if}
-          </div>
+          </section>
 
-          <div class="charter-col">
+          <section class="charter-sec">
             <div class="box-label"><Icon name="layers" size={13} /> 設計原則</div>
-            <ul class="bullet-list">
+            <ul class="principle-list">
               {#each product.principles as pr, i (i)}
-                <li>{pr}</li>
+                {@const parts = splitLead(pr)}
+                <li>
+                  {#if parts.head}
+                    <strong>{parts.head}</strong>
+                    <span>{parts.body}</span>
+                  {:else}
+                    <span>{parts.body}</span>
+                  {/if}
+                </li>
               {/each}
             </ul>
-          </div>
+          </section>
 
-          <div class="charter-col">
+          <section class="charter-sec">
             <div class="box-label"><Icon name="ban" size={13} /> 非目標</div>
-            <ul class="bullet-list">
+            <ul class="nongoal-list">
               {#each product.non_goals as ng, i (i)}
                 <li>{ng}</li>
               {/each}
             </ul>
-          </div>
+          </section>
         </div>
       {/if}
     </section>
@@ -1081,58 +1096,92 @@
     color: var(--muted);
     margin-bottom: 8px;
   }
-  .charter-grid {
-    display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 12px;
-    margin-top: 12px;
-    padding-top: 12px;
+  .charter-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 14px;
+    padding-top: 14px;
     border-top: 1px solid var(--border);
   }
-  @media (max-width: 1150px) {
-    .charter-grid {
+  .charter-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .charter-sec + .charter-sec {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .persona-grid {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 780px) {
+    .persona-grid {
       grid-template-columns: 1fr;
     }
   }
-  .charter-col {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    padding: 12px 16px;
-  }
-  .persona-list,
-  .bullet-list {
-    margin: 0;
-    padding-left: 16px;
+  .persona-card {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    font-size: var(--text-sm);
-    line-height: 1.5;
+    gap: 4px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
   }
-  .persona-list li {
+  .persona-card strong {
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .persona-card span {
+    color: var(--text-sec);
+    font-size: var(--text-xs);
+    line-height: 1.6;
+  }
+  .principle-list,
+  .nongoal-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .principle-list li {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    list-style: none;
-    margin-left: -16px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border);
-  }
-  .persona-list li:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-  .persona-list strong {
-    color: var(--text);
+    padding-left: 12px;
+    border-left: 2px solid var(--border-strong);
     font-size: var(--text-sm);
+    line-height: 1.6;
   }
-  .persona-list span {
-    color: var(--muted);
-    font-size: var(--text-xs);
+  .principle-list strong {
+    color: var(--text);
+    font-weight: 600;
   }
-  .bullet-list li {
+  .principle-list span {
     color: var(--text-sec);
+  }
+  .nongoal-list li {
+    position: relative;
+    padding-left: 16px;
+    font-size: var(--text-sm);
+    line-height: 1.6;
+    color: var(--text-sec);
+  }
+  .nongoal-list li::before {
+    content: '–';
+    position: absolute;
+    left: 2px;
+    color: var(--muted);
   }
   .small-txt {
     font-size: var(--text-xs);

@@ -45,6 +45,13 @@
     onDetailOpenChange,
   }: Props = $props();
   const sumMd = (m = '') => m.replace(/^##\s*背景・目的\s*/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*`>~_-]/g, '').replace(/\s+/g, ' ').trim();
+  const splitLead = (text: string): { head: string; body: string } => {
+    const idx = text.indexOf(': ');
+    if (idx > 0 && idx <= 44) {
+      return { head: text.slice(0, idx), body: text.slice(idx + 2) };
+    }
+    return { head: '', body: text };
+  };
 
   interface LiveProgressEvent {
     type: string;
@@ -838,11 +845,43 @@
   {#if charterView}
     {@const cp = report.product}
     <Modal title={`${GLOSSARY.productCharter.label} — ${cp.name}`} ariaLabel={GLOSSARY.productCharter.label} size="lg" footerAlign="between" onClose={() => (charterView = false)}>
-      {#if cp.purpose}<p style="margin:0 0 12px">{cp.purpose}</p>{/if}
-      <div class="charter-grid">
-        <div class="charter-col"><div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div><ul class="persona-list">{#each cp.personas as p, i (`${p.role}-${i}`)}<li><strong>{p.role}</strong><span>{p.goal}</span></li>{/each}</ul></div>
-        <div class="charter-col"><div class="box-label"><Icon name="layers" size={13} /> 設計原則</div><ul class="bullet-list">{#each cp.principles as pr, i (i)}<li>{pr}</li>{/each}</ul></div>
-        <div class="charter-col"><div class="box-label"><Icon name="ban" size={13} /> 非目標</div><ul class="bullet-list">{#each cp.non_goals as ng, i (i)}<li>{ng}</li>{/each}</ul></div>
+      {#if cp.purpose}<p class="charter-purpose">{cp.purpose}</p>{/if}
+      <div class="charter-sections">
+        <section class="charter-sec">
+          <div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div>
+          <ul class="persona-grid">
+            {#each cp.personas as p, i (`${p.role}-${i}`)}
+              <li class="persona-card">
+                <strong>{p.role}</strong>
+                <span>{p.goal}</span>
+              </li>
+            {/each}
+          </ul>
+        </section>
+        <section class="charter-sec">
+          <div class="box-label"><Icon name="layers" size={13} /> 設計原則</div>
+          <ul class="principle-list">
+            {#each cp.principles as pr, i (i)}
+              {@const parts = splitLead(pr)}
+              <li>
+                {#if parts.head}
+                  <strong>{parts.head}</strong>
+                  <span>{parts.body}</span>
+                {:else}
+                  <span>{parts.body}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
+        <section class="charter-sec">
+          <div class="box-label"><Icon name="ban" size={13} /> 非目標</div>
+          <ul class="nongoal-list">
+            {#each cp.non_goals as ng, i (i)}
+              <li>{ng}</li>
+            {/each}
+          </ul>
+        </section>
       </div>
       {#snippet footer()}
         <span class="badge {cp.loaded ? 'neutral' : 'warn'}">{cp.loaded ? 'specs/product.md' : 'product.md 未配置'}</span>
@@ -963,58 +1002,97 @@
     color: var(--muted);
     margin-bottom: 8px;
   }
-  .charter-grid {
-    display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 12px;
-    margin-top: 12px;
-    padding-top: 12px;
+  .charter-purpose {
+    margin: 0 0 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-sm);
+    line-height: 1.7;
+    color: var(--text-sec);
+  }
+  .charter-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .charter-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .charter-sec + .charter-sec {
+    padding-top: 16px;
     border-top: 1px solid var(--border);
   }
-  @media (max-width: 1150px) {
-    .charter-grid {
+  .persona-grid {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 680px) {
+    .persona-grid {
       grid-template-columns: 1fr;
     }
   }
-  .charter-col {
+  .persona-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
-    padding: 12px 16px;
   }
-  .persona-list,
-  .bullet-list {
+  .persona-card strong {
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .persona-card span {
+    color: var(--text-sec);
+    font-size: var(--text-xs);
+    line-height: 1.6;
+  }
+  .principle-list,
+  .nongoal-list {
     margin: 0;
-    padding-left: 16px;
+    padding: 0;
+    list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    font-size: var(--text-sm);
-    line-height: 1.5;
+    gap: 8px;
   }
-  .persona-list li {
+  .principle-list li {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    list-style: none;
-    margin-left: -16px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border);
-  }
-  .persona-list li:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-  .persona-list strong {
-    color: var(--text);
+    padding-left: 12px;
+    border-left: 2px solid var(--border-strong);
     font-size: var(--text-sm);
+    line-height: 1.6;
   }
-  .persona-list span {
-    color: var(--muted);
-    font-size: var(--text-xs);
+  .principle-list strong {
+    color: var(--text);
+    font-weight: 600;
   }
-  .bullet-list li {
+  .principle-list span {
     color: var(--text-sec);
+  }
+  .nongoal-list li {
+    position: relative;
+    padding-left: 16px;
+    font-size: var(--text-sm);
+    line-height: 1.6;
+    color: var(--text-sec);
+  }
+  .nongoal-list li::before {
+    content: '–';
+    position: absolute;
+    left: 2px;
+    color: var(--muted);
   }
   .small-txt {
     font-size: var(--text-xs);
