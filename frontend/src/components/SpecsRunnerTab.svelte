@@ -731,10 +731,10 @@
           {isTreeView ? '仕様ツリー (階層)' : 'アイテム一覧'}
           <span class="badge neutral">{items.length}</span>
         </span>
-        <div class="list-view-toggle" role="group" aria-label="一覧表示形式">
+        <div class="ui-segmented" role="group" aria-label="一覧表示形式">
           <button
             type="button"
-            class="lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
+            class="ui-seg-btn lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
             disabled={hasActiveFilter}
             title={hasActiveFilter ? '検索・フィルタ中はフラット表示になります' : 'STORY → REQ → SPEC 階層表示'}
             onclick={() => setPreferTreeMode(true)}
@@ -743,7 +743,7 @@
           </button>
           <button
             type="button"
-            class="lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
+            class="ui-seg-btn lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
             onclick={() => setPreferTreeMode(false)}
           >
             フラット
@@ -1032,12 +1032,12 @@
           />
         </div>
 
-        <div class="detail-subtabs" role="tablist" aria-label="仕様詳細サブタブ" data-testid="spec-detail-subtabs">
+        <div class="ui-segmented detail-subtabs" role="tablist" aria-label="仕様詳細サブタブ" data-testid="spec-detail-subtabs">
           <button
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'content'}
-            class="detail-subtab {detailSubTab === 'content' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'content' ? 'active' : ''}"
             data-testid="spec-subtab-content"
             onclick={() => selectDetailSubTab('content')}
           >
@@ -1048,7 +1048,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'dag'}
-            class="detail-subtab {detailSubTab === 'dag' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'dag' ? 'active' : ''}"
             data-testid="spec-subtab-dag"
             onclick={() => selectDetailSubTab('dag')}
           >
@@ -1059,7 +1059,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'impact'}
-            class="detail-subtab {detailSubTab === 'impact' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'impact' ? 'active' : ''}"
             data-testid="spec-subtab-impact"
             onclick={() => selectDetailSubTab('impact')}
           >
@@ -1070,7 +1070,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'history'}
-            class="detail-subtab {detailSubTab === 'history' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'history' ? 'active' : ''}"
             data-testid="spec-subtab-history"
             onclick={() => selectDetailSubTab('history')}
           >
@@ -1664,31 +1664,8 @@
     align-items: center;
     gap: 6px;
   }
-  .list-view-toggle {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 1px;
-    gap: 1px;
-  }
   .lv-btn {
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .lv-btn.active {
-    background: var(--panel-2);
-    color: var(--text);
-  }
-  .lv-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    padding: 3px 8px;
   }
   .tree-body {
     padding: 4px 0;
@@ -1814,36 +1791,9 @@
     gap: 6px;
   }
   .detail-subtabs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
-    padding: 3px;
     margin-bottom: 10px;
-    border-radius: 7px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-  }
-  .detail-subtab {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .detail-subtab:hover {
-    color: var(--text);
-  }
-  .detail-subtab.active {
-    background: var(--panel-2);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    flex-wrap: wrap;
+    width: fit-content;
   }
   .detail-meta-strip {
     display: flex;

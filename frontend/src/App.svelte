@@ -835,6 +835,8 @@
           )}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
+        onOpenStrategy={() =>
+          navigate({ tab: 'discovery', item: '', component: '', view: 'strategy', mode: '' })}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
         onDetailOpenChange={(open) => (rightDetailOpen = open)}
@@ -884,6 +886,7 @@
           navigate({ tab: 'tasks', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
+        onSelectComponent={handleSelectComponent}
         onOpenGitHubSetup={() => openSettingsModal('github')}
         githubMockMode={health?.github_mock_mode ?? false}
         onHealthChanged={loadHealth}
@@ -911,13 +914,8 @@
       />
     {:else}
       <StatsTreemapTab
-        initialView={activeView}
-        onRouteChange={(patch, replace) =>
-          navigate({ tab: 'stats', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onSelectComponent={handleSelectComponent}
-        onOpenDiscovery={() =>
-          navigate({ tab: 'discovery', item: '', component: '', view: 'watch_diagnosis', mode: '' })}
       />
     {/if}
   </div>

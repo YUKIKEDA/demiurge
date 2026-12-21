@@ -18,6 +18,7 @@
   import HelpTooltip from './HelpTooltip.svelte';
   import Icon from './Icon.svelte';
   import MarketDiagnosisView, { type UpstreamPrefill } from './discovery/MarketDiagnosisView.svelte';
+  import StrategyKpiView from './discovery/StrategyKpiView.svelte';
   import GitOpsSyncModal from './ui/GitOpsSyncModal.svelte';
   import Modal from './ui/Modal.svelte';
 
@@ -45,9 +46,9 @@
     onRequestAdminLogin,
   }: Props = $props();
 
-  type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals';
+  type DiscoverySubView = 'insights' | 'watch_diagnosis' | 'proposals' | 'strategy';
   function toSubView(v?: string): DiscoverySubView {
-    return v === 'watch_diagnosis' || v === 'proposals' ? v : 'insights';
+    return v === 'watch_diagnosis' || v === 'proposals' || v === 'strategy' ? v : 'insights';
   }
   let subView = $state<DiscoverySubView>('insights');
   let upstreamPrefill = $state<UpstreamPrefill | null>(null);
@@ -372,12 +373,12 @@
       {/if}
     </div>
     <div class="disc-header-right">
-      <div class="disc-subtabs" role="tablist" aria-label="市場・顧客分析ビュー" data-testid="discovery-subview-tabs">
+      <div class="ui-segmented" role="tablist" aria-label="市場・顧客分析ビュー" data-testid="discovery-subview-tabs">
         <button
           type="button"
           role="tab"
           aria-selected={subView === 'insights'}
-          class="disc-subtab {subView === 'insights' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'insights' ? 'active' : ''}"
           data-testid="discovery-subtab-insights"
           onclick={() => switchSubView('insights')}
         >
@@ -387,7 +388,7 @@
           type="button"
           role="tab"
           aria-selected={subView === 'watch_diagnosis'}
-          class="disc-subtab {subView === 'watch_diagnosis' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'watch_diagnosis' ? 'active' : ''}"
           data-testid="discovery-subtab-watch"
           onclick={() => switchSubView('watch_diagnosis')}
         >
@@ -397,26 +398,38 @@
           type="button"
           role="tab"
           aria-selected={subView === 'proposals'}
-          class="disc-subtab {subView === 'proposals' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'proposals' ? 'active' : ''}"
           data-testid="discovery-subtab-proposals"
           onclick={() => switchSubView('proposals')}
         >
           提案・承認キュー
         </button>
-      </div>
-      <div class="row-actions" style="margin-top:0;">
-        <button type="button" class="btn ghost small" onclick={openSyncModal}>
-          <Icon name="git-branch" size={14} />
-          GitOps 同期
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'strategy'}
+          class="ui-seg-btn {subView === 'strategy' ? 'active' : ''}"
+          data-testid="discovery-subtab-strategy"
+          onclick={() => switchSubView('strategy')}
+        >
+          方針・戦略 KPI
         </button>
-        <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
-        {#if subView === 'insights'}
-          <button type="button" class="btn secondary small" onclick={openCreateModal}>
-            <Icon name="plus" size={14} />
-            新規インサイト
-          </button>
-        {/if}
       </div>
+      {#if subView !== 'strategy'}
+        <div class="row-actions" style="margin-top:0;">
+          <button type="button" class="btn ghost small" onclick={openSyncModal}>
+            <Icon name="git-branch" size={14} />
+            GitOps 同期
+          </button>
+          <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
+          {#if subView === 'insights'}
+            <button type="button" class="btn secondary small" onclick={openCreateModal}>
+              <Icon name="plus" size={14} />
+              新規インサイト
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -683,6 +696,13 @@
       {/if}
     </section>
   </div>
+  {:else if subView === 'strategy'}
+    <StrategyKpiView
+      {canManage}
+      {onRequestAdminLogin}
+      {onNotify}
+      {onOpenSpec}
+    />
   {:else}
     <MarketDiagnosisView
       mode={subView}
@@ -902,11 +922,15 @@
     font-size: var(--text-xs);
     padding: 3px 8px;
     border-radius: 999px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
-    color: inherit;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    color: var(--text);
     cursor: pointer;
     max-width: 100%;
+  }
+  .gap-chip:hover {
+    background: var(--panel-3);
+    border-color: var(--border-control);
   }
   .gap-chip span {
     overflow: hidden;
@@ -941,15 +965,22 @@
     font-size: var(--text-xs);
     padding: 4px 10px;
     border-radius: 999px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
-    color: inherit;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    color: var(--text-sec);
+    font-weight: 500;
     cursor: pointer;
   }
+  .pill:hover:not(.active) {
+    color: var(--text);
+    background: var(--panel-3);
+    border-color: var(--border-control);
+  }
   .pill.active {
-    background: rgba(88, 166, 255, 0.18);
-    border-color: rgba(88, 166, 255, 0.48);
+    background: rgba(88, 166, 255, 0.22);
+    border-color: rgba(110, 178, 247, 0.72);
     color: #8cc5ff;
+    font-weight: 600;
   }
   .search-row {
     display: flex;
@@ -972,17 +1003,21 @@
     text-align: left;
     padding: 9px 10px;
     border-radius: 8px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
     color: inherit;
     cursor: pointer;
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
+  .insight-row:hover {
+    border-color: var(--border-control);
+    background: var(--panel-hover);
+  }
   .insight-row.active {
-    border-color: var(--blue, #3b82f6);
-    background: rgba(59, 130, 246, 0.08);
+    border-color: var(--blue);
+    background: rgba(110, 178, 247, 0.12);
   }
   .row-top {
     display: flex;
@@ -1166,29 +1201,6 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-  }
-  .disc-subtabs {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 2px;
-    gap: 2px;
-  }
-  .disc-subtab {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    padding: 4px 10px;
-    border-radius: 5px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .disc-subtab.active {
-    background: var(--bg-elev);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .pad-msg,
   .small-txt {

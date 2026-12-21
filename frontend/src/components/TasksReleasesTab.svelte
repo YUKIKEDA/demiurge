@@ -21,6 +21,7 @@
   import DraftReleaseModal from './tasks/DraftReleaseModal.svelte';
   import IssueFormModal from './tasks/IssueFormModal.svelte';
   import IssuesListView from './tasks/IssuesListView.svelte';
+  import FlowBottleneckView from './tasks/FlowBottleneckView.svelte';
   import MilestoneFormModal from './tasks/MilestoneFormModal.svelte';
   import ProjectBoardView from './tasks/ProjectBoardView.svelte';
   import ReleasesPlanView from './tasks/ReleasesPlanView.svelte';
@@ -33,6 +34,7 @@
     onRouteChange?: (patch: { view?: string }, replace?: boolean) => void;
     onNotify: NotifyFn;
     onOpenSpec?: (key: string) => void;
+    onSelectComponent?: (comp: string) => void;
     onOpenGitHubSetup?: () => void;
     githubMockMode?: boolean;
     onHealthChanged?: () => Promise<void> | void;
@@ -47,6 +49,7 @@
     onRouteChange,
     onNotify,
     onOpenSpec,
+    onSelectComponent,
     onOpenGitHubSetup,
     githubMockMode = false,
     onHealthChanged,
@@ -56,11 +59,12 @@
     onRequestAdminLogin,
   }: Props = $props();
 
-  type TasksSubView = 'tasks' | 'board' | 'releases';
+  type TasksSubView = 'tasks' | 'board' | 'releases' | 'flow';
   function toSubView(v?: string): TasksSubView {
-    return v === 'board' || v === 'releases' ? v : 'tasks';
+    return v === 'board' || v === 'releases' || v === 'flow' ? v : 'tasks';
   }
   let subView = $state<TasksSubView>('tasks');
+  let flowViewRef = $state<FlowBottleneckView | null>(null);
 
   function switchSubView(next: TasksSubView, replace = false) {
     if (subView === next) return;
@@ -529,13 +533,13 @@
     </div>
 
     <div class="header-actions">
-      {#if overview?.configured}
-        <div class="seg-control" role="tablist" aria-label="表示モード">
+      <div class="ui-segmented" role="tablist" aria-label="表示モード">
+        {#if overview?.configured}
           <button
             type="button"
             role="tab"
             aria-selected={subView === 'tasks'}
-            class="seg-btn {subView === 'tasks' ? 'active' : ''}"
+            class="ui-seg-btn {subView === 'tasks' ? 'active' : ''}"
             data-testid="subview-tasks-btn"
             onclick={() => switchSubView('tasks')}
           >
@@ -547,7 +551,7 @@
               type="button"
               role="tab"
               aria-selected={subView === 'board'}
-              class="seg-btn {subView === 'board' ? 'active' : ''}"
+              class="ui-seg-btn {subView === 'board' ? 'active' : ''}"
               data-testid="subview-board-btn"
               onclick={() => switchSubView('board')}
             >
@@ -559,15 +563,40 @@
             type="button"
             role="tab"
             aria-selected={subView === 'releases'}
-            class="seg-btn {subView === 'releases' ? 'active' : ''}"
+            class="ui-seg-btn {subView === 'releases' ? 'active' : ''}"
             data-testid="subview-releases-btn"
             onclick={() => switchSubView('releases')}
           >
             <Icon name="target" size={14} />
             リリース計画 ({overview.readiness.length})
           </button>
-        </div>
+        {:else}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView !== 'flow'}
+            class="ui-seg-btn {subView !== 'flow' ? 'active' : ''}"
+            data-testid="subview-tasks-btn"
+            onclick={() => switchSubView('tasks')}
+          >
+            <Icon name="list" size={14} />
+            タスク・リリース
+          </button>
+        {/if}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'flow'}
+          class="ui-seg-btn {subView === 'flow' ? 'active' : ''}"
+          data-testid="flow-subtab-btn"
+          onclick={() => switchSubView('flow')}
+        >
+          <Icon name="clock" size={14} />
+          開発フロー分析
+        </button>
+      </div>
 
+      {#if overview?.configured && subView !== 'flow'}
         {#if subView === 'tasks' || subView === 'board'}
           <button
             type="button"
@@ -580,7 +609,7 @@
             <Icon name="plus" size={14} />
             新規 Issue
           </button>
-        {:else}
+        {:else if subView === 'releases'}
           <button
             type="button"
             class="btn secondary small"
@@ -605,7 +634,12 @@
           </button>
         {/if}
       {/if}
-      <button type="button" class="btn secondary small" onclick={() => loadAll(true)} disabled={loading}>
+      <button
+        type="button"
+        class="btn secondary small"
+        onclick={() => (subView === 'flow' ? flowViewRef?.reload() : loadAll(true))}
+        disabled={loading}
+      >
         <Icon name="refresh" size={14} />
         更新
       </button>
@@ -665,7 +699,9 @@
     </div>
   {/if}
 
-  {#if !overview}
+  {#if subView === 'flow'}
+    <FlowBottleneckView bind:this={flowViewRef} {onNotify} {onSelectComponent} />
+  {:else if !overview}
     <EmptyState message="読み込み中..." />
   {:else if !overview.configured}
     <div class="card unconfigured-card" data-testid="tasks-unconfigured-card">
@@ -1005,32 +1041,6 @@
   .header-proj-link {
     font-size: var(--text-xs);
     padding: 2px 6px;
-  }
-  .seg-control {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 2px;
-    gap: 2px;
-  }
-  .seg-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border-radius: 6px;
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .seg-btn.active {
-    background: var(--bg-elev);
-    color: var(--text);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   }
   .mock-banner {
     display: flex;

@@ -1429,7 +1429,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole('tab', { name: '戦略・KPI' }).click();
+    await page.goto('/?tab=discovery&view=strategy', { waitUntil: 'domcontentloaded' });
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
@@ -1621,13 +1621,19 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(sidebarText).not.toContain('mock-copilot-sdk');
     expect(sidebarText).not.toMatch(/[A-Za-z]:\\|\/tmp\/|\/var\/|\/home\//);
 
-    // 2. 品質ダッシュボードでグラフノード選択・戦略サブビュー切替が URL / 戻る・進むと完全同期し、内部フラグ (-self-check / @relation / EARS) が本文に漏れないこと
+    // 2. 品質ダッシュボードでグラフノード選択が URL / 戻る・進むと同期し、市場・顧客分析 > 方針・戦略 KPI で内部フラグが本文に漏れないこと
     await page.locator('.g-node.layer-spec').first().click();
     await expect(page).toHaveURL(/item=spec%3ASPEC-/);
     await expect(page.locator('.inspector')).toBeVisible();
 
-    await page.getByRole('tab', { name: '戦略・KPI' }).click();
-    await expect(page).toHaveURL(/view=strategy/);
+    await page.getByRole('tab', { name: 'リスト' }).click();
+    await expect(page).toHaveURL(/view=list/);
+    await page.goBack();
+    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
+    await expect(page.locator('.inspector')).toBeVisible();
+
+    await page.goto('/?tab=discovery&view=strategy', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/tab=discovery&view=strategy/);
     const strategyUiParts = await page
       .locator('[data-testid="strategy-view"] > :not(.charter-card)')
       .allTextContents();
@@ -1637,10 +1643,6 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(strategyText).not.toContain('go test -json');
     expect(strategyText).not.toContain('@relation');
     expect(strategyText).not.toContain('EARS');
-
-    await page.goBack();
-    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
-    await expect(page.locator('.inspector')).toBeVisible();
 
     // 3. 仕様一覧の詳細サブタブ (依存グラフ・影響範囲・変更履歴) と階層/フラット切替が URL・履歴と連動し、SpecsExportModal に絶対パスが出ないこと
     await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
@@ -1685,7 +1687,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page).toHaveURL(/item=SPEC-020/);
     await expect(page.getByTestId('matrix-detail-drawer')).toBeVisible();
 
-    // 5. 市場・顧客分析、要件・仕様作成、カバレッジ分析のサブビュー直リンクと履歴連動が機能すること
+    // 5. 市場・顧客分析、要件・仕様作成、タスク・リリース開発フロー分析の直リンクと旧URL互換リダイレクトが機能すること
     await page.goto('/?tab=discovery&view=watch_diagnosis', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('discovery-panel')).toBeVisible();
     await page.getByTestId('discovery-subtab-proposals').click();
@@ -1698,8 +1700,25 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.goto('/?tab=intake&mode=manual', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('manual-create-form')).toBeVisible();
 
-    await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?tab=tasks&view=flow', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/tab=tasks&view=flow/);
+    await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    const specAlign = await page.locator('.spec-link-btn').first().evaluate((btn) => {
+      const strong = btn.querySelector('strong')!;
+      const btnRect = btn.getBoundingClientRect();
+      const keyRect = strong.getBoundingClientRect();
+      return {
+        justify: getComputedStyle(btn).justifyContent,
+        leftOffset: keyRect.left - btnRect.left,
+      };
+    });
+    expect(specAlign.justify).not.toBe('center');
+    expect(specAlign.leftOffset).toBeLessThan(16);
 
     expect(errs).toEqual([]);
   });

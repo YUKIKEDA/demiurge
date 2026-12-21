@@ -367,12 +367,12 @@
       {/if}
     </h2>
     <div class="intake-header-right">
-      <div class="mode-segmented" role="radiogroup" aria-label="作成方式" data-testid="create-mode-tabs">
+      <div class="ui-segmented" role="radiogroup" aria-label="作成方式" data-testid="create-mode-tabs">
         <button
           type="button"
           role="radio"
           aria-checked={creationMode === 'ai'}
-          class="mode-seg-btn {creationMode === 'ai' ? 'active' : ''}"
+          class="ui-seg-btn {creationMode === 'ai' ? 'active' : ''}"
           onclick={() => switchCreationMode('ai')}
         >
           <Icon name="sparkles" size={13} />
@@ -382,7 +382,7 @@
           type="button"
           role="radio"
           aria-checked={creationMode === 'manual'}
-          class="mode-seg-btn {creationMode === 'manual' ? 'active' : ''}"
+          class="ui-seg-btn {creationMode === 'manual' ? 'active' : ''}"
           onclick={() => switchCreationMode('manual')}
         >
           <Icon name="pencil" size={13} />
@@ -940,37 +940,6 @@
     margin-bottom: 10px;
     padding-bottom: 8px;
     flex-shrink: 0;
-  }
-  .mode-segmented {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-  }
-  .mode-seg-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.12s, color 0.12s;
-  }
-  .mode-seg-btn:hover {
-    color: var(--text);
-  }
-  .mode-seg-btn.active {
-    background: var(--panel-2);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .pane-scroll {
     flex: 1;

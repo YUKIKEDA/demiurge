@@ -1,21 +1,21 @@
 :root {
   color-scheme: dark;
-  --bg: #101114;
-  --panel: #15171b;
-  --panel-2: #1b1d22;
-  --panel-3: #24272e;
-  --panel-hover: #202329;
+  --bg: #0c0e12;
+  --panel: #14171f;
+  --panel-2: #1c202b;
+  --panel-3: #252b38;
+  --panel-hover: #242a36;
   --bg-elev: var(--panel-2);
   --surface: var(--panel-2);
   --surface-2: var(--panel-3);
   --card-bg: var(--panel);
-  --border: rgba(237, 237, 239, 0.08);
-  --border-strong: rgba(237, 237, 239, 0.14);
-  --border-control: rgba(204, 210, 222, 0.46);
-  --text: #ededef;
-  --text-sec: #c2c5cc;
-  --text-dim: #989ca6;
-  --muted: #989ca6;
+  --border: rgba(226, 232, 244, 0.16);
+  --border-strong: rgba(226, 232, 244, 0.28);
+  --border-control: rgba(212, 220, 235, 0.48);
+  --text: #f0f2f6;
+  --text-sec: #cdd2dc;
+  --text-dim: #a1a7b5;
+  --muted: #a1a7b5;
   --text-muted: var(--text-dim);
   --amber: #f59e0b;
   --green: #4cc38a;
@@ -199,36 +199,86 @@ code,
 .btn.secondary {
   background: var(--panel-2);
   color: var(--text);
-  border-color: var(--border-strong);
+  border-color: var(--border-control);
   font-weight: 500;
 }
 .btn.secondary:hover:not(:disabled) {
-  background: var(--panel-hover);
-  border-color: rgba(237, 237, 239, 0.24);
+  background: var(--panel-3);
+  border-color: rgba(235, 240, 250, 0.7);
 }
 .btn.ghost {
-  background: transparent;
-  color: var(--muted);
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-sec);
+  border-color: rgba(226, 232, 244, 0.22);
   font-weight: 500;
 }
 .btn.ghost:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(237, 237, 239, 0.06);
+  background: var(--panel-2);
+  border-color: var(--border-control);
 }
 .btn.danger {
-  background: rgba(242, 114, 114, 0.1);
-  color: #f6a0a0;
-  border-color: rgba(242, 114, 114, 0.28);
+  background: rgba(242, 114, 114, 0.12);
+  color: #ffb0b0;
+  border-color: rgba(242, 114, 114, 0.42);
   font-weight: 500;
 }
 .btn.danger:hover:not(:disabled) {
-  background: rgba(242, 114, 114, 0.18);
+  background: rgba(242, 114, 114, 0.22);
+  border-color: rgba(242, 114, 114, 0.65);
 }
 .btn.small {
   padding: 4px 10px;
   font-size: var(--text-xs);
   gap: 5px;
+}
+
+.ui-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-sm);
+  padding: 3px;
+}
+.ui-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-sec);
+  padding: 5px 12px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
+}
+.ui-seg-btn:hover:not(.active):not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.ui-seg-btn.active {
+  background: var(--amber);
+  color: #0b0d12;
+  border-color: var(--amber);
+  font-weight: 700;
+}
+.ui-seg-btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.ui-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .card {
@@ -615,25 +665,25 @@ a:hover {
 /* @relation(SPEC-020) Dark-theme scrollbars across Chromium/Firefox/Edge */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(237, 237, 239, 0.16) #101114;
+  scrollbar-color: rgba(226, 232, 244, 0.24) #0c0e12;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-track {
-  background: #101114;
+  background: #0c0e12;
 }
 *::-webkit-scrollbar-thumb {
-  background: rgba(237, 237, 239, 0.14);
+  background: rgba(226, 232, 244, 0.22);
   border-radius: 999px;
-  border: 2px solid #101114;
+  border: 2px solid #0c0e12;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(237, 237, 239, 0.28);
+  background: rgba(226, 232, 244, 0.36);
 }
 *::-webkit-scrollbar-corner {
-  background: #101114;
+  background: #0c0e12;
 }
 
 /* Draggable table column resizer (SPEC-020) */

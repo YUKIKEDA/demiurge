@@ -46,14 +46,19 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
 
   switch (tab) {
     case 'discovery': {
-      const view = rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
+      const view =
+        rawView === 'watch_diagnosis' || rawView === 'proposals' || rawView === 'strategy'
+          ? rawView
+          : '';
       const item = view === '' ? rawItem : '';
       return { tab, item, component: '', view, mode: '' };
     }
     case 'assurance': {
-      const view = rawView === 'list' || rawView === 'strategy' ? rawView : '';
-      const item = view === 'strategy' ? '' : rawItem;
-      return { tab, item, component: '', view, mode: '' };
+      if (rawView === 'strategy') {
+        return { tab: 'discovery', item: '', component: '', view: 'strategy', mode: '' };
+      }
+      const view = rawView === 'list' ? rawView : '';
+      return { tab, item: rawItem, component: '', view, mode: '' };
     }
     case 'specs': {
       const mode = rawMode === 'flat' ? 'flat' : '';
@@ -67,7 +72,7 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       return { tab, item: rawItem, component: rawComponent, view: '', mode: '' };
     }
     case 'tasks': {
-      const view = rawView === 'board' || rawView === 'releases' ? rawView : '';
+      const view = rawView === 'board' || rawView === 'releases' || rawView === 'flow' ? rawView : '';
       return { tab, item: '', component: '', view, mode: '' };
     }
     case 'intake': {
@@ -75,8 +80,10 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       return { tab, item: '', component: '', view: '', mode };
     }
     case 'stats': {
-      const view = rawView === 'flow' ? 'flow' : '';
-      return { tab, item: '', component: '', view, mode: '' };
+      if (rawView === 'flow') {
+        return { tab: 'tasks', item: '', component: '', view: 'flow', mode: '' };
+      }
+      return { tab, item: '', component: '', view: '', mode: '' };
     }
   }
 }
@@ -133,10 +140,10 @@ export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
     case 'discovery':
       if (r.view === 'watch_diagnosis') return '市場ウォッチ & 価値診断';
       if (r.view === 'proposals') return '提案・承認キュー';
+      if (r.view === 'strategy') return '方針・戦略 KPI';
       return '';
     case 'assurance':
       if (r.view === 'list') return 'リスト';
-      if (r.view === 'strategy') return '戦略・KPI';
       return '';
     case 'specs':
       if (r.view === 'dag') return '依存グラフ';
@@ -146,12 +153,12 @@ export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
     case 'tasks':
       if (r.view === 'board') return 'プロジェクトボード';
       if (r.view === 'releases') return 'リリース計画';
+      if (r.view === 'flow') return '開発フロー分析';
       return '';
     case 'intake':
       if (r.mode === 'manual') return '手動で直接作成';
       return '';
     case 'stats':
-      if (r.view === 'flow') return '開発フロー・ボトルネック';
       return '';
     default:
       return '';

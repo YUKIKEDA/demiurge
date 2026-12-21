@@ -54,8 +54,8 @@ describe('Issue #70: IA consolidation, spec detail sub-tabs, GitOps orphan filte
     }
 
     const disc = svelteFiles['../components/DiscoveryTab.svelte'] || '';
-    const assurance = svelteFiles['../components/ProductAssuranceTab.svelte'] || '';
+    const strategy = svelteFiles['../components/discovery/StrategyKpiView.svelte'] || '';
     expect(disc).toContain('GitOpsSyncModal');
-    expect(assurance).toContain('GitOpsSyncModal');
+    expect(strategy).toContain('GitOpsSyncModal');
   });
 });

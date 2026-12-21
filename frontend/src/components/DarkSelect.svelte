@@ -245,9 +245,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background-color: var(--bg);
+    background-color: var(--panel-2);
     color: var(--text);
-    border: 1px solid var(--border-control, var(--border-strong));
+    border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     padding: 8px 10px 8px 12px;
     font-family: inherit;

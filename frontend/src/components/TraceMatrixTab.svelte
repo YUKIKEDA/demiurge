@@ -1153,8 +1153,9 @@
     white-space: normal;
   }
   .spec-link-btn {
-    padding: 2px 4px;
+    padding: 3px 6px;
     text-align: left;
+    justify-content: flex-start;
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
@@ -1162,6 +1163,12 @@
     width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    background: transparent;
+    border-color: transparent;
+  }
+  .spec-link-btn:hover:not(:disabled) {
+    background: var(--panel-2);
+    border-color: var(--border-strong);
   }
   .spec-title-text {
     overflow: hidden;
