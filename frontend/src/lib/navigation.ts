@@ -53,8 +53,7 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       if (rawView === 'strategy') {
         return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
       }
-      const view =
-        rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
+      const view = rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
       const item = view === '' ? rawItem : '';
       return { tab, item, component: '', view, mode: '' };
     }
@@ -77,7 +76,8 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       return { tab, item: rawItem, component: rawComponent, view: '', mode: '' };
     }
     case 'tasks': {
-      const view = rawView === 'board' || rawView === 'releases' || rawView === 'flow' ? rawView : '';
+      const view =
+        rawView === 'board' || rawView === 'releases' || rawView === 'flow' ? rawView : '';
       return { tab, item: '', component: '', view, mode: '' };
     }
     case 'intake': {
