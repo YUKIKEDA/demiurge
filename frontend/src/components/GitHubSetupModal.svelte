@@ -406,6 +406,7 @@
     border-right: 1px solid var(--border);
   }
   .settings-nav-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -432,6 +433,16 @@
     background: var(--panel-2);
     color: var(--text);
     font-weight: 600;
+  }
+  .settings-nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2px;
+    border-radius: 0 2px 2px 0;
+    background: var(--amber);
   }
   .nav-lbl {
     flex: 1;

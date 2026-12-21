@@ -594,7 +594,7 @@
     cursor: pointer;
   }
   .mode-seg-btn.active {
-    background: #ededef;
+    background: var(--amber);
     color: #0b0d12;
     font-weight: 600;
   }

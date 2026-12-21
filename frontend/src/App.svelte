@@ -1102,7 +1102,7 @@
     bottom: 8px;
     width: 2px;
     border-radius: 0 2px 2px 0;
-    background: var(--text);
+    background: var(--amber);
   }
   .sidebar-footer {
     margin-top: auto;

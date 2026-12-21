@@ -17,12 +17,12 @@
   --text-dim: #989ca6;
   --muted: #989ca6;
   --text-muted: var(--text-dim);
-  --amber: #e5a93c;
+  --amber: #f59e0b;
   --green: #4cc38a;
   --red: #f27272;
   --blue: #6eb2f7;
-  --accent: #ededef;
-  --accent-dim: #c2c5cc;
+  --accent: var(--amber);
+  --accent-dim: #fbbf24;
   --accent-soft: var(--accent-dim);
   --info: #6eb2f7;
   --ok: #4cc38a;
@@ -151,9 +151,9 @@ code,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: #ededef;
+  background: var(--amber);
   color: #0b0d12;
-  border: 1px solid #ededef;
+  border: 1px solid var(--amber);
   padding: 7px 14px;
   border-radius: var(--r-sm);
   font-family: inherit;
@@ -169,15 +169,15 @@ code,
     transform 120ms var(--ease-out);
 }
 .btn.primary {
-  background: #ededef;
+  background: var(--amber);
   color: #0b0d12;
-  border-color: #ededef;
+  border-color: var(--amber);
 }
 .btn:hover:not(:disabled),
 .btn.primary:hover:not(:disabled),
 .btn-primary:hover:not(:disabled) {
-  background: #ffffff;
-  border-color: #ffffff;
+  background: #fbbf24;
+  border-color: #fbbf24;
 }
 .btn:active:not(:disabled),
 .btn.primary:active:not(:disabled),
@@ -409,9 +409,9 @@ th {
   border: 1px solid rgba(242, 114, 114, 0.26);
 }
 .warn {
-  background: rgba(229, 169, 60, 0.1);
-  color: #ecc066;
-  border: 1px solid rgba(229, 169, 60, 0.24);
+  background: rgba(217, 164, 65, 0.08);
+  color: #e2c078;
+  border: 1px solid rgba(217, 164, 65, 0.22);
 }
 .info {
   background: rgba(110, 178, 247, 0.1);
@@ -431,9 +431,9 @@ th {
 }
 .badge.prio,
 .prio {
-  background: rgba(229, 169, 60, 0.1);
-  color: #ecc066;
-  border: 1px solid rgba(229, 169, 60, 0.26);
+  background: rgba(217, 164, 65, 0.08);
+  color: #e2c078;
+  border: 1px solid rgba(217, 164, 65, 0.22);
 }
 
 .progress-track {
