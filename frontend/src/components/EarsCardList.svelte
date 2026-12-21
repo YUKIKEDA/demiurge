@@ -191,7 +191,7 @@
   }
   .ears-clause {
     padding: 12px 16px;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid rgba(226, 232, 244, 0.07);
   }
   .ears-clause:first-child {
     border-top: none;
@@ -259,9 +259,9 @@
     font-weight: 600;
   }
   .ears-row dd :global(code) {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    padding: 0 5px;
+    background: rgba(226, 232, 244, 0.08);
+    border: none;
+    padding: 1px 5px;
     border-radius: 4px;
     font-family: var(--mono);
     font-size: var(--text-xs);

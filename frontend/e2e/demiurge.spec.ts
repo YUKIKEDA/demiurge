@@ -1861,15 +1861,15 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(familyTabs.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true');
     await expect(claudeKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    // Gemini / Antigravity タブで Antigravity CLI・Gemini CLI・Gemini API キーの3方式が表示されること
+    // Gemini / Antigravity タブで Antigravity CLI・Gemini API キーの2方式が表示され、廃止された Gemini CLI が表示されないこと
     await familyTabs.getByRole('radio', { name: 'Gemini / Antigravity' }).click();
     await expect(dlg.getByRole('radio', { name: /Antigravity CLI/ })).toBeVisible();
-    await expect(dlg.getByRole('radio', { name: /Gemini CLI/ })).toBeVisible();
+    await expect(dlg.getByRole('radio', { name: /Gemini CLI/ })).toHaveCount(0);
     const geminiKeyRadio = dlg.getByRole('radio', { name: 'Gemini API キー' });
     await geminiKeyRadio.click();
     await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    // 管理者ログイン時、チーム共通 AI タブから全11プロバイダを選択できること
+    // 管理者ログイン時、チーム共通 AI タブから全10プロバイダを選択できること
     await dlg.getByRole('tab', { name: /管理者認証/ }).click();
     await dlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
     await dlg.getByRole('button', { name: '管理者として認証' }).click();
@@ -1878,7 +1878,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const providerCombo = dlg.getByRole('combobox', { name: 'AI プロバイダ' });
     await providerCombo.click();
     const options = dlg.locator('.ds-menu[role="listbox"] [role="option"]');
-    await expect(options).toHaveCount(11);
+    await expect(options).toHaveCount(10);
     await page.keyboard.press('Escape');
 
     await dlg.getByRole('tab', { name: /管理者認証/ }).click();

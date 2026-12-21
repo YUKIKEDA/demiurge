@@ -469,78 +469,93 @@
     </section>
   {/if}
 
-  {#if diagnostics}
-    {@const hasGapDetails =
-      (diagnostics.github_configured && diagnostics.unlinked_milestones.length > 0) ||
-      diagnostics.unstarted_strategies.length > 0}
-    <section class="compact-diag-card" data-testid="strategy-coverage-diagnostics">
-      <div class="diag-head">
-        <h3 class="mt-0 mb-0 section-h3">
-          <Icon name="target" size={15} class="ico-muted" />
-          戦略カバレッジ・ギャップ診断
-          <HelpTooltip
-            text="戦略テーマ／ユーザーストーリーから仕様・マイルストーンまでの接続漏れと、戦略未紐づけの野良マイルストーンを自動検出します。"
-            label="戦略カバレッジ診断の説明"
-            align="left"
-          />
-        </h3>
-        <div class="diag-pills">
-          <span class="badge neutral">対象戦略: {diagnostics.summary.total_strategies}件</span>
-          <span class="badge {diagnostics.summary.unstarted_strategies > 0 ? 'warn' : 'ok'}">
-            未着手ギャップ: {diagnostics.summary.unstarted_strategies}件
-          </span>
-          <span
-            class="badge {diagnostics.summary.unlinked_milestones_count > 0 ? 'warn' : 'ok'}"
-          >
-            戦略未紐づけマイルストーン: {diagnostics.summary.unlinked_milestones_count}件
+  {#if diagnostics || unlinkedStories.length > 0}
+    {@const hasGapDetails = Boolean(
+      diagnostics &&
+        ((diagnostics.github_configured && diagnostics.unlinked_milestones.length > 0) ||
+          diagnostics.unstarted_strategies.length > 0),
+    )}
+    {@const hasActionable = hasGapDetails || unlinkedStories.length > 0}
+    <section
+      class="diag-strip {hasActionable ? 'has-issue' : 'is-quiet'}"
+      data-testid="strategy-coverage-diagnostics"
+    >
+      {#if hasActionable}
+        <div class="diag-action-row">
+          <Icon name="alert-triangle" size={14} class="ico-warn" />
+          <span class="diag-action-title">
+            要確認の接続漏れ
+            {#if diagnostics}
+              <span class="muted">
+                （対象戦略 {diagnostics.summary.total_strategies}件 · 未着手 {diagnostics.summary.unstarted_strategies}件 · 未紐づけMS {diagnostics.summary.unlinked_milestones_count}件）
+              </span>
+            {/if}
           </span>
         </div>
-      </div>
-
-      {#if hasGapDetails}
-        <div class="diag-grid mt-8">
-          {#if diagnostics.github_configured && diagnostics.unlinked_milestones.length > 0}
-            <div class="diag-box">
-              <div class="diag-box-title">戦略未紐づけのマイルストーン</div>
-              <ul class="diag-list">
-                {#each diagnostics.unlinked_milestones as m (m.number)}
-                  <li>
-                    <span class="badge warn">#{m.number}</span>
-                    <strong>{m.title}</strong>
-                    <span class="muted">
-                      ({m.planning_mode === 'time_boxed' ? '計画線先行' : '機能先行'})
-                    </span>
-                  </li>
-                {/each}
-              </ul>
+        {#if unlinkedStories.length > 0}
+          <div class="diag-inline-group">
+            <span class="diag-sub-lbl">戦略未紐づけのストーリー ({unlinkedStories.length}件):</span>
+            <div class="gap-chips">
+              {#each unlinkedStories as st (st.key)}
+                <button type="button" class="chip-link" onclick={() => onOpenSpec(st.key)}>
+                  <code class="mono">{st.key}</code>
+                  <span>{st.title}</span>
+                </button>
+              {/each}
             </div>
-          {/if}
-          {#if diagnostics.unstarted_strategies.length > 0}
-            <div class="diag-box">
-              <div class="diag-box-title">仕様・マイルストーン未着手の戦略領域</div>
-              <ul class="diag-list">
-                {#each diagnostics.unstarted_strategies as st (st.key)}
-                  <li>
-                    <span class="badge neutral mono">{st.key}</span>
-                    <strong>{st.title}</strong>
-                    {#if st.missing_specs}
-                      <span class="badge warn">仕様未定義</span>
-                    {/if}
-                    {#if st.missing_milestones}
-                      <span class="badge warn">マイルストーン未紐づけ</span>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-        </div>
-      {:else}
-        <p class="muted small-txt mt-8">
-          {diagnostics.github_configured
-            ? '未着手の戦略ギャップおよび戦略未紐づけマイルストーンはありません。'
-            : '未着手の戦略ギャップはありません（GitHub 連携またはモック有効時にマイルストーン整合も診断します）。'}
-        </p>
+          </div>
+        {/if}
+        {#if hasGapDetails && diagnostics}
+          <div class="diag-grid">
+            {#if diagnostics.github_configured && diagnostics.unlinked_milestones.length > 0}
+              <div class="diag-box">
+                <div class="diag-box-title">戦略未紐づけのマイルストーン</div>
+                <ul class="diag-list">
+                  {#each diagnostics.unlinked_milestones as m (m.number)}
+                    <li>
+                      <span class="badge warn">#{m.number}</span>
+                      <strong>{m.title}</strong>
+                      <span class="muted">
+                        ({m.planning_mode === 'time_boxed' ? '計画線先行' : '機能先行'})
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+            {#if diagnostics.unstarted_strategies.length > 0}
+              <div class="diag-box">
+                <div class="diag-box-title">仕様・マイルストーン未着手の戦略領域</div>
+                <ul class="diag-list">
+                  {#each diagnostics.unstarted_strategies as st (st.key)}
+                    <li>
+                      <span class="badge neutral mono">{st.key}</span>
+                      <strong>{st.title}</strong>
+                      {#if st.missing_specs}
+                        <span class="badge warn">仕様未定義</span>
+                      {/if}
+                      {#if st.missing_milestones}
+                        <span class="badge warn">マイルストーン未紐づけ</span>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      {:else if diagnostics}
+        <Icon name="check-circle" size={14} class="ico-ok" />
+        <span class="muted small-txt">
+          対象戦略 {diagnostics.summary.total_strategies}件 · 未着手ギャップ 0件 · {diagnostics.github_configured
+            ? '戦略未紐づけマイルストーン 0件'
+            : 'GitHub 未連携（マイルストーン整合は連携後に診断）'}
+        </span>
+        <HelpTooltip
+          text="戦略テーマ／ユーザーストーリーから仕様・マイルストーンまでの接続漏れと、戦略未紐づけの野良マイルストーンを自動検出します。"
+          label="戦略カバレッジ診断の説明"
+          align="left"
+        />
       {/if}
     </section>
   {/if}
@@ -549,8 +564,7 @@
     <div class="strategy-bar">
       <div class="strategy-bar-left">
         <h3>
-          <Icon name="target" size={15} class="ico-muted" />
-          戦略テーマ・成功指標 KPI 進捗
+          戦略テーマ・KPI
           <HelpTooltip
             text="各戦略テーマに対象ペルソナ・KPI・ユーザーストーリー紐づけを必須とし、配下の要件・仕様の記述ルール準拠率と実測テスト PASS 率を自動集約します。"
             label="戦略テーマの説明"
@@ -593,22 +607,6 @@
       </div>
     </div>
 
-    {#if unlinkedStories.length > 0}
-      <div class="strategy-gap-banner">
-        <Icon name="alert-triangle" size={15} class="ico-warn" />
-        <span>
-          戦略テーマ未紐づけのユーザーストーリー ({unlinkedStories.length}件):
-        </span>
-        <div class="gap-chips">
-          {#each unlinkedStories as st (st.key)}
-            <button type="button" class="chip-link" onclick={() => onOpenSpec(st.key)}>
-              {st.key}: {st.title}
-            </button>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
     {#if loadingStrategy && strategyThemes.length === 0}
       <div class="card muted loading-row">
         <Icon name="loader" size={16} class="spin" />
@@ -623,26 +621,30 @@
         {#each strategyThemes as th (th.key)}
           <article class="strategy-card" class:has-gap={th.progress.has_story_gap} data-testid="theme-card-{th.key}">
             <div class="strategy-card-head">
-              <div class="strategy-title-wrap">
-                <span class="badge neutral mono">{th.key}</span>
-                <span class="badge prio">優先度 {th.priority_score}</span>
+              <div class="strategy-meta-line">
+                <span class="mono">{th.key}</span>
+                <span class="meta-dot">·</span>
+                <span>優先度 {th.priority_score}</span>
                 {#if th.timeframe}
-                  <span class="badge neutral">{th.timeframe}</span>
+                  <span class="meta-dot">·</span>
+                  <span>{th.timeframe}</span>
                 {/if}
+              </div>
+              <div class="strategy-card-right">
                 <span class="badge {th.status === 'achieved' ? 'ok' : th.status === 'active' ? 'info' : 'neutral'}">
                   {STRAT_JA[th.status] || th.status}
                 </span>
+                {#if canManage}
+                  <div class="strategy-card-btns">
+                    <button type="button" class="btn ghost small" data-testid="edit-theme-btn-{th.key}" onclick={() => openEditThemeModal(th)} title="編集">
+                      <Icon name="pencil" size={13} />
+                    </button>
+                    <button type="button" class="btn ghost small" onclick={() => deleteTheme(th.key)} title="削除">
+                      <Icon name="trash" size={13} />
+                    </button>
+                  </div>
+                {/if}
               </div>
-              {#if canManage}
-                <div class="strategy-card-btns">
-                  <button type="button" class="btn ghost small" data-testid="edit-theme-btn-{th.key}" onclick={() => openEditThemeModal(th)} title="編集">
-                    <Icon name="pencil" size={13} />
-                  </button>
-                  <button type="button" class="btn ghost small" onclick={() => deleteTheme(th.key)} title="削除">
-                    <Icon name="trash" size={13} />
-                  </button>
-                </div>
-              {/if}
             </div>
 
             <h4 class="strategy-title">{th.title}</h4>
@@ -650,16 +652,13 @@
               <p class="strategy-obj">{th.objective}</p>
             {/if}
 
-            <div class="strategy-meta-row">
-              <span class="meta-pill">
-                <Icon name="users" size={12} />
-                対象: <strong>{th.target_persona}</strong>
-              </span>
-              <span class="meta-pill kpi">
-                <Icon name="target" size={12} />
-                KPI: <strong>{th.kpi_name}</strong>
-                <code>{th.kpi_current || '-'} / {th.kpi_target}{th.kpi_unit}</code>
-              </span>
+            <div class="strategy-kpi-block">
+              <div class="kpi-line">
+                <span class="kpi-caption">KPI</span>
+                <span class="kpi-name">{th.kpi_name}</span>
+                <strong class="kpi-figure mono">{th.kpi_current || '-'} / {th.kpi_target}{th.kpi_unit}</strong>
+              </div>
+              <div class="persona-caption">対象: {th.target_persona}</div>
             </div>
 
             <div class="strategy-metrics">
@@ -1029,10 +1028,11 @@
     gap: 8px;
   }
   .charter-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: 12px 16px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 2px 0 14px;
     flex-shrink: 0;
   }
   .charter-top {
@@ -1138,44 +1138,58 @@
     font-size: var(--text-xs);
     margin: 0;
   }
-  .compact-diag-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: 12px 16px;
+  .diag-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     flex-shrink: 0;
   }
-  .section-h3 {
+  .diag-strip.is-quiet {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+  }
+  .diag-strip.has-issue {
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    background: rgba(245, 158, 11, 0.06);
+  }
+  .diag-action-row {
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: var(--text-base);
+    font-size: var(--text-xs);
   }
-  .diag-head {
+  .diag-action-title {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .diag-inline-group {
     display: flex;
-    justify-content: space-between;
-    gap: 8px;
     align-items: center;
+    gap: 8px;
     flex-wrap: wrap;
+    font-size: var(--text-xs);
   }
-  .diag-pills {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+  .diag-sub-lbl {
+    color: var(--text-sec);
+    white-space: nowrap;
   }
   .diag-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 12px;
+    gap: 10px;
   }
   .diag-box {
     border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: 10px 12px;
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    background: rgba(12, 14, 18, 0.55);
   }
   .diag-box-title {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-weight: 700;
     margin-bottom: 6px;
   }
@@ -1205,10 +1219,9 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    background: var(--panel);
+    padding: 4px 0 0;
+    border: none;
+    background: transparent;
   }
   .strategy-bar-left {
     display: flex;
@@ -1228,51 +1241,43 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .strategy-gap-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    padding: 10px 14px;
-    border-radius: var(--r-md);
-    border: 1px solid rgba(245, 158, 11, 0.42);
-    background: rgba(245, 158, 11, 0.08);
-    font-size: var(--text-sm);
-  }
   .gap-chips {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
   }
   .chip-link {
-    border: 1px solid var(--border-control);
-    background: var(--panel-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(12, 14, 18, 0.5);
     color: var(--text);
     border-radius: var(--r-sm);
-    padding: 3px 8px;
+    padding: 2px 8px;
     font-size: var(--text-xs);
     cursor: pointer;
   }
   .chip-link:hover {
-    background: var(--panel-3);
-    border-color: var(--text-sec);
+    background: var(--panel-2);
+    border-color: var(--amber);
   }
   .strategy-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 14px;
   }
   .strategy-card {
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
     background: var(--panel);
-    padding: 14px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
   .strategy-card.has-gap {
-    border-color: rgba(245, 158, 11, 0.55);
+    border-color: rgba(245, 158, 11, 0.42);
   }
   .strategy-card-head {
     display: flex;
@@ -1280,41 +1285,71 @@
     align-items: center;
     gap: 8px;
   }
-  .strategy-title-wrap {
-    display: flex;
+  .strategy-meta-line {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-dot {
+    opacity: 0.5;
+  }
+  .strategy-card-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .strategy-card-btns {
     display: flex;
-    gap: 4px;
+    gap: 2px;
   }
   .strategy-title {
     margin: 0;
-    font-size: var(--text-base);
+    font-size: var(--text-md);
     font-weight: 700;
+    line-height: 1.4;
   }
   .strategy-obj {
     margin: 0;
     font-size: var(--text-sm);
     color: var(--text-sec);
-    line-height: 1.5;
+    line-height: 1.55;
   }
-  .strategy-meta-row {
+  .strategy-kpi-block {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    font-size: var(--text-xs);
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
-  .meta-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 8px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+  .kpi-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .kpi-caption {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .kpi-name {
+    font-size: var(--text-sm);
+    color: var(--text-sec);
+  }
+  .kpi-figure {
+    margin-left: auto;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .persona-caption {
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
   .strategy-metrics {
     display: grid;

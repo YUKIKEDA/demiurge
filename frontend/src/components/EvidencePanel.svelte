@@ -25,7 +25,10 @@
     fallbackTestFiles = [],
   }: Props = $props();
 
+  const INITIAL_VISIBLE = 5;
   let expandedKeys = $state<Record<string, boolean>>({});
+  let showAllImpl = $state(false);
+  let showAllTest = $state(false);
 
   function toggleSnippet(id: string) {
     expandedKeys = { ...expandedKeys, [id]: !expandedKeys[id] };
@@ -42,6 +45,13 @@
   let showTest = $derived(mode === 'both' || mode === 'test');
   let implCount = $derived(implementations.length > 0 ? implementations.length : fallbackImplFiles.length);
   let testCount = $derived(tests.length > 0 ? tests.length : fallbackTestFiles.length);
+  let sortedTests = $derived.by(() => {
+    const failed = tests.filter((t) => t.status === 'fail');
+    const rest = tests.filter((t) => t.status !== 'fail');
+    return failed.length > 0 ? [...failed, ...rest] : tests;
+  });
+  let visibleImpls = $derived(showAllImpl ? implementations : implementations.slice(0, INITIAL_VISIBLE));
+  let visibleTests = $derived(showAllTest ? sortedTests : sortedTests.slice(0, INITIAL_VISIBLE));
 </script>
 
 <div class="evidence-grid" class:stack={layout === 'stack' || mode !== 'both'}>
@@ -57,7 +67,7 @@
       </div>
       {#if implementations.length > 0}
         <div class="ev-list">
-          {#each implementations as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
+          {#each visibleImpls as ev, idx (`impl-${ev.file}-${ev.line}-${idx}`)}
             {@const key = `impl-${ev.file}-${ev.line}-${idx}`}
             <div class="ev-item" data-testid="evidence-impl-row">
               <div class="ev-item-top">
@@ -85,6 +95,12 @@
             </div>
           {/each}
         </div>
+        {#if implementations.length > INITIAL_VISIBLE}
+          <button type="button" class="ev-more-btn" onclick={() => (showAllImpl = !showAllImpl)}>
+            <Icon name={showAllImpl ? 'chevron-down' : 'chevron-right'} size={13} />
+            {showAllImpl ? '折りたたむ' : `他 ${implementations.length - INITIAL_VISIBLE} 件を表示`}
+          </button>
+        {/if}
       {:else if fallbackImplFiles.length > 0}
         <div class="ev-list">
           {#each fallbackImplFiles as file (file)}
@@ -118,7 +134,7 @@
       </div>
       {#if tests.length > 0}
         <div class="ev-list">
-          {#each tests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
+          {#each visibleTests as ev, idx (`test-${ev.file}-${ev.line}-${idx}`)}
             {@const key = `test-${ev.file}-${ev.line}-${idx}`}
             <div class="ev-item" data-testid="evidence-test-row">
               <div class="ev-item-top">
@@ -168,6 +184,12 @@
             </div>
           {/each}
         </div>
+        {#if sortedTests.length > INITIAL_VISIBLE}
+          <button type="button" class="ev-more-btn" onclick={() => (showAllTest = !showAllTest)}>
+            <Icon name={showAllTest ? 'chevron-down' : 'chevron-right'} size={13} />
+            {showAllTest ? '折りたたむ' : `他 ${sortedTests.length - INITIAL_VISIBLE} 件を表示`}
+          </button>
+        {/if}
       {:else if fallbackTestFiles.length > 0}
         <div class="ev-list">
           {#each fallbackTestFiles as file (file)}
@@ -249,11 +271,31 @@
     flex-direction: column;
   }
   .ev-item {
-    padding: 9px 12px;
-    border-top: 1px solid var(--border);
+    padding: 8px 12px;
+    border-top: 1px solid rgba(226, 232, 244, 0.06);
   }
   .ev-item:first-child {
     border-top: none;
+  }
+  .ev-more-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    border-top: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-sec);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .ev-more-btn:hover {
+    background: var(--panel-2);
+    color: var(--text);
   }
   .ev-item-top {
     display: flex;

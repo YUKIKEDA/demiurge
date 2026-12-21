@@ -18,7 +18,7 @@
 
   type PersonalFamily = 'copilot' | 'claude' | 'openai' | 'gemini';
   type PersonalAuthMethod = 'oauth' | 'local-cli' | 'pat' | 'api-key';
-  type PersonalCLIProvider = 'copilot-sdk' | 'claude-cli' | 'codex-cli' | 'antigravity-cli' | 'gemini-cli';
+  type PersonalCLIProvider = 'copilot-sdk' | 'claude-cli' | 'codex-cli' | 'antigravity-cli';
 
   interface Props {
     pane?: 'personal' | 'team';
@@ -61,7 +61,6 @@
   }: Props = $props();
 
   let personalFamily = $state<PersonalFamily>('copilot');
-  let selectedGeminiCLI = $state<'antigravity-cli' | 'gemini-cli'>('antigravity-cli');
   let personalToken = $state('');
   let customModelInput = $state('');
   let connectingPersonal = $state(false);
@@ -114,7 +113,7 @@
     }
   }
 
-  function isCLIDetected(key: 'copilot' | 'claude' | 'codex' | 'antigravity' | 'gemini'): boolean {
+  function isCLIDetected(key: 'copilot' | 'claude' | 'codex' | 'antigravity'): boolean {
     if (key === 'copilot') {
       return Boolean(aiSession.local_cli_detected || aiSession.detected_clis?.copilot);
     }
@@ -143,15 +142,7 @@
       personalMethod = isCLIDetected('codex') ? 'local-cli' : 'api-key';
       return;
     }
-    if (isCLIDetected('antigravity')) {
-      selectedGeminiCLI = 'antigravity-cli';
-      personalMethod = 'local-cli';
-    } else if (isCLIDetected('gemini')) {
-      selectedGeminiCLI = 'gemini-cli';
-      personalMethod = 'local-cli';
-    } else {
-      personalMethod = 'api-key';
-    }
+    personalMethod = isCLIDetected('antigravity') ? 'local-cli' : 'api-key';
   }
 
   function currentPersonalTarget(): { provider: string; mode: 'pat' | 'api-key' | 'local-cli' } {
@@ -172,7 +163,7 @@
         : { provider: 'openai', mode: 'api-key' };
     }
     return personalMethod === 'local-cli'
-      ? { provider: selectedGeminiCLI, mode: 'local-cli' }
+      ? { provider: 'antigravity-cli', mode: 'local-cli' }
       : { provider: 'gemini', mode: 'api-key' };
   }
 
@@ -193,9 +184,7 @@
   function cliDetectedForSelection(): boolean {
     if (personalFamily === 'claude') return isCLIDetected('claude');
     if (personalFamily === 'openai') return isCLIDetected('codex');
-    if (personalFamily === 'gemini') {
-      return selectedGeminiCLI === 'antigravity-cli' ? isCLIDetected('antigravity') : isCLIDetected('gemini');
-    }
+    if (personalFamily === 'gemini') return isCLIDetected('antigravity');
     return isCLIDetected('copilot');
   }
 
@@ -207,8 +196,6 @@
         return 'codex';
       case 'antigravity-cli':
         return 'agy';
-      case 'gemini-cli':
-        return 'gemini';
       default:
         return 'copilot';
     }
@@ -285,11 +272,6 @@
       customModelInput = '';
       lastSyncedSessionModel = '';
       selectFamily(familyFromProvider(prevProvider));
-      if (prevProvider === 'gemini-cli') {
-        selectedGeminiCLI = 'gemini-cli';
-      } else if (prevProvider === 'antigravity-cli') {
-        selectedGeminiCLI = 'antigravity-cli';
-      }
       onModelsCleared();
       await onRefreshHealth();
       onNotify('個人 AI セッションを解除しました', 'success');
@@ -301,12 +283,7 @@
   }
 
   function isTeamCLIProvider(provider: string): boolean {
-    return (
-      provider === 'antigravity-cli' ||
-      provider === 'claude-cli' ||
-      provider === 'codex-cli' ||
-      provider === 'gemini-cli'
-    );
+    return provider === 'antigravity-cli' || provider === 'claude-cli' || provider === 'codex-cli';
   }
 
   function isTeamAPIProvider(provider: string): boolean {
@@ -565,26 +542,11 @@
           <button
             type="button"
             role="radio"
-            aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli'}
-            class="seg-item {personalMethod === 'local-cli' && selectedGeminiCLI === 'antigravity-cli' ? 'active' : ''}"
-            onclick={() => {
-              selectedGeminiCLI = 'antigravity-cli';
-              personalMethod = 'local-cli';
-            }}
+            aria-checked={personalMethod === 'local-cli'}
+            class="seg-item {personalMethod === 'local-cli' ? 'active' : ''}"
+            onclick={() => (personalMethod = 'local-cli')}
           >
             Antigravity CLI ({isCLIDetected('antigravity') ? '検出済' : '未検出'})
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli'}
-            class="seg-item {personalMethod === 'local-cli' && selectedGeminiCLI === 'gemini-cli' ? 'active' : ''}"
-            onclick={() => {
-              selectedGeminiCLI = 'gemini-cli';
-              personalMethod = 'local-cli';
-            }}
-          >
-            Gemini CLI ({isCLIDetected('gemini') ? '検出済' : '未検出'})
           </button>
           <button
             type="button"
@@ -708,7 +670,6 @@
             { value: 'antigravity-cli', label: 'Antigravity CLI (agy · ローカル)' },
             { value: 'claude-cli', label: 'Claude Code CLI (ローカル)' },
             { value: 'codex-cli', label: 'OpenAI Codex CLI (ローカル)' },
-            { value: 'gemini-cli', label: 'Google Gemini CLI (ローカル)' },
             { value: 'anthropic', label: 'Claude API (Anthropic Messages API)' },
             { value: 'openai', label: 'OpenAI / Codex API' },
             { value: 'gemini', label: 'Google Gemini REST API' },

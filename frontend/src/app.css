@@ -9,8 +9,8 @@
   --surface: var(--panel-2);
   --surface-2: var(--panel-3);
   --card-bg: var(--panel);
-  --border: rgba(226, 232, 244, 0.16);
-  --border-strong: rgba(226, 232, 244, 0.28);
+  --border: rgba(226, 232, 244, 0.1);
+  --border-strong: rgba(226, 232, 244, 0.2);
   --border-control: rgba(212, 220, 235, 0.48);
   --text: #f0f2f6;
   --text-sec: #cdd2dc;
@@ -207,15 +207,15 @@ code,
   border-color: rgba(235, 240, 250, 0.7);
 }
 .btn.ghost {
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
   color: var(--text-sec);
-  border-color: rgba(226, 232, 244, 0.22);
+  border-color: transparent;
   font-weight: 500;
 }
 .btn.ghost:hover:not(:disabled) {
   color: var(--text);
   background: var(--panel-2);
-  border-color: var(--border-control);
+  border-color: var(--border-strong);
 }
 .btn.danger {
   background: rgba(242, 114, 114, 0.12);
