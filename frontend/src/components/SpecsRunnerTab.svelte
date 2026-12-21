@@ -92,6 +92,21 @@
   let filterType = $state('');
   let filterStatus = $state('');
   let filterComponent = $state('');
+  let searchDebounceTimer: number | undefined;
+  function scheduleSearchLoad() {
+    if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = window.setTimeout(() => {
+      void loadItems();
+    }, 220);
+  }
+  function clearFilters() {
+    searchQuery = '';
+    filterType = '';
+    filterStatus = '';
+    filterComponent = '';
+    if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
+    void loadItems();
+  }
   let hasActiveFilter = $derived(
     Boolean(searchQuery.trim() || filterType || filterStatus || filterComponent.trim()),
   );
@@ -666,6 +681,7 @@
         type="text"
         bind:value={searchQuery}
         placeholder="キーワード・IDで検索 (例: リトライ / SPEC-001)"
+        oninput={scheduleSearchLoad}
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
@@ -700,10 +716,12 @@
         ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
       ]}
     />
-    <button class="btn secondary" onclick={loadItems}>
-      <Icon name="search" size={14} />
-      検索
-    </button>
+    {#if hasActiveFilter}
+      <button type="button" class="btn ghost small" onclick={clearFilters}>
+        <Icon name="rotate-ccw" size={14} />
+        クリア
+      </button>
+    {/if}
   </div>
 
   <div class="split-layout">
@@ -987,16 +1005,18 @@
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
               {editMode ? 'プレビュー' : '編集'}
             </button>
-            <button
-              class="btn danger small"
-              data-testid="spec-delete-btn"
-              disabled={!canManage}
-              title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
-              onclick={deleteSelected}
-            >
-              <Icon name="trash" size={13} />
-              削除
-            </button>
+            {#if !editMode}
+              <button
+                class="btn ghost small danger-ghost-btn"
+                data-testid="spec-delete-btn"
+                disabled={!canManage}
+                title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
+                onclick={deleteSelected}
+              >
+                <Icon name="trash" size={13} />
+                削除
+              </button>
+            {/if}
           </div>
         </div>
         <div class="detail-meta-strip" data-testid="detail-meta-strip">
@@ -1081,8 +1101,8 @@
           />
         {:else}
           {#if editMode}
-          <div class="grid-3 edit-meta-grid">
-            <label class="edit-field-group">
+          <div class="edit-meta-grid">
+            <label class="edit-field-group edit-title-span">
               <span class="edit-field-label">タイトル</span>
               <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
             </label>
@@ -1142,7 +1162,7 @@
             <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
           {/if}
 
-          {#if selectedItem.item_type === 'spec'}
+          {#if selectedItem.item_type === 'spec' && !editMode}
           <div class="impl-actions-section">
             <div class="impl-actions-head">
               <strong>この仕様をもとに実装を進める</strong>
@@ -1545,7 +1565,21 @@
     flex-wrap: wrap;
   }
   .edit-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
     margin-bottom: 8px;
+  }
+  .edit-title-span {
+    grid-column: 1 / -1;
+  }
+  .danger-ghost-btn {
+    color: var(--red);
+    margin-left: 4px;
+  }
+  .danger-ghost-btn:hover:not(:disabled) {
+    background: rgba(242, 114, 114, 0.12);
+    color: var(--red);
   }
   .edit-field-group {
     display: flex;
@@ -1691,10 +1725,14 @@
     padding-left: 8px;
   }
   .tree-lvl-1 {
-    padding-left: 22px;
+    padding-left: 16px;
+    margin-left: 12px;
+    border-left: 1px solid var(--border);
   }
   .tree-lvl-2 {
-    padding-left: 42px;
+    padding-left: 14px;
+    margin-left: 28px;
+    border-left: 1px solid var(--border);
   }
   .tree-chev {
     background: transparent;

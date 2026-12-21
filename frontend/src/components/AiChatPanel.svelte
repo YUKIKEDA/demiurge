@@ -215,7 +215,7 @@
             ? `個人 (${health.ai_login || aiProviderJa(health.ai_provider)})`
             : health?.ai_scope === 'team'
               ? 'チーム共通 AI'
-              : aiProviderJa(health?.ai_provider)}
+              : 'オフライン検証'}
         </span>
       </button>
       {#if messages.length > 0}
@@ -274,7 +274,7 @@
           <div class="chat-meta">
             <span>{m.role === 'user' ? 'あなた' : GLOSSARY.aiChat.label}</span>
             {#if m.provider}
-              <code>{m.provider}</code>
+              <span class="chat-provider-tag">{aiProviderJa(m.provider)}</span>
             {/if}
           </div>
           {#if m.role === 'assistant'}
@@ -525,15 +525,17 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  .chat-meta code {
+  .chat-provider-tag {
     font-size: var(--text-xs);
+    color: var(--muted);
   }
   .chat-bubble {
     padding: 9px 11px;
     border-radius: 8px;
     font-size: var(--text-sm);
     line-height: 1.55;
-    word-break: break-word;
+    word-break: normal;
+    overflow-wrap: anywhere;
   }
   .chat-msg.user .chat-bubble {
     background: rgba(245, 158, 11, 0.14);
@@ -546,6 +548,7 @@
   }
   .user-text {
     white-space: pre-wrap;
+    text-wrap: pretty;
   }
   .chat-bubble.is-streaming {
     border-color: rgba(245, 158, 11, 0.45);

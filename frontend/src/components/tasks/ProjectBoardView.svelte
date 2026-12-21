@@ -136,9 +136,9 @@
                   {/if}
                 </div>
                 <div class="kanban-card-foot">
-                  <div style="display:flex;align-items:center;gap:4px;min-width:0;flex:1;">
-                    {#each [projectOptionsFor(iss)] as opts}
-                      {@const optIdx = opts.findIndex((o) => o.id === (iss.project_item?.status_id || ''))}
+                  {#each [projectOptionsFor(iss)] as opts}
+                    {@const optIdx = opts.findIndex((o) => o.id === (iss.project_item?.status_id || ''))}
+                    <div class="kanban-card-status-row">
                       <DarkSelect
                         size="sm"
                         ariaLabel={`#${iss.number} のプロジェクトステータス`}
@@ -150,50 +150,54 @@
                           ...opts.map((opt) => ({ value: opt.id, label: opt.name })),
                         ]}
                       />
-                      {#if canManage && opts.length > 1}
+                    </div>
+                    <div class="kanban-card-actions-row">
+                      <div class="kanban-card-moves">
+                        {#if canManage && opts.length > 1}
+                          <button
+                            type="button"
+                            class="btn ghost small"
+                            data-board-move={`${iss.number}-prev`}
+                            disabled={optIdx <= 0}
+                            aria-label={`#${iss.number} を前の列へ移動`}
+                            title="前の列へ移動"
+                            onclick={() => opts[optIdx - 1] && moveCardAndRefocus(iss, opts[optIdx - 1].id, 'prev')}
+                          >←</button>
+                          <button
+                            type="button"
+                            class="btn ghost small"
+                            data-board-move={`${iss.number}-next`}
+                            disabled={optIdx < 0 || optIdx >= opts.length - 1}
+                            aria-label={`#${iss.number} を次の列へ移動`}
+                            title="次の列へ移動"
+                            onclick={() => opts[optIdx + 1] && moveCardAndRefocus(iss, opts[optIdx + 1].id, 'next')}
+                          >→</button>
+                        {/if}
+                      </div>
+                      <div class="kanban-card-btns">
                         <button
                           type="button"
                           class="btn ghost small"
-                          data-board-move={`${iss.number}-prev`}
-                          disabled={optIdx <= 0}
-                          aria-label={`#${iss.number} を前の列へ移動`}
-                          title="前の列へ移動"
-                          onclick={() => opts[optIdx - 1] && moveCardAndRefocus(iss, opts[optIdx - 1].id, 'prev')}
-                        >←</button>
+                          disabled={!canManage}
+                          title={canManage ? 'Issue を編集' : '編集には管理者ログインが必要です'}
+                          onclick={() => onEditIssue(iss)}
+                        >
+                          <Icon name="pencil" size={11} />
+                        </button>
                         <button
                           type="button"
                           class="btn ghost small"
-                          data-board-move={`${iss.number}-next`}
-                          disabled={optIdx < 0 || optIdx >= opts.length - 1}
-                          aria-label={`#${iss.number} を次の列へ移動`}
-                          title="次の列へ移動"
-                          onclick={() => opts[optIdx + 1] && moveCardAndRefocus(iss, opts[optIdx + 1].id, 'next')}
-                        >→</button>
-                      {/if}
-                    {/each}
-                  </div>
-                  <div class="kanban-card-btns">
-                    <button
-                      type="button"
-                      class="btn ghost small"
-                      disabled={!canManage}
-                      title={canManage ? 'Issue を編集' : '編集には管理者ログインが必要です'}
-                      onclick={() => onEditIssue(iss)}
-                    >
-                      <Icon name="pencil" size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      class="btn ghost small"
-                      disabled={!canManage}
-                      title={canManage
-                        ? `「${primaryProject.title}」から除外（Issue 自体は残ります）`
-                        : '変更には管理者ログインが必要です'}
-                      onclick={() => onRemoveIssueFromProject(iss)}
-                    >
-                      <Icon name="x" size={11} />
-                    </button>
-                  </div>
+                          disabled={!canManage}
+                          title={canManage
+                            ? `「${primaryProject.title}」から除外（Issue 自体は残ります）`
+                            : '変更には管理者ログインが必要です'}
+                          onclick={() => onRemoveIssueFromProject(iss)}
+                        >
+                          <Icon name="x" size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
                 </div>
               </article>
             {/each}
@@ -362,11 +366,25 @@
   }
   .kanban-card-foot {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
+    flex-direction: column;
+    gap: 4px;
     padding-top: 6px;
     border-top: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .kanban-card-status-row {
+    width: 100%;
+    min-width: 0;
+  }
+  .kanban-card-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .kanban-card-moves {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
   .kanban-card-btns {
     display: inline-flex;

@@ -254,7 +254,7 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 			"### 現在のコンテキストに基づく分析（オフライン検証モード）\n\n"+
 				"ご質問「%s」を受け付けました。\n\n"+
 				"- **確認ポイント**: 対象アイテムの受け入れ条件（EARS 3要素: 事前条件・対象・事後条件）と `@relation` による実装・テスト紐づけの整合を確認してください。\n"+
-				"- **次のアクション**: 右上の「設定」または左下プロバイダ表示から **GitHub Copilot SDK** タブを開くと、公式 Copilot SDK（`gpt-5` / `claude-sonnet-4` 等）へ切り替えて実モデル推論を実行できます。",
+				"- **次のアクション**: 右上の「設定」または左下プロバイダ表示を開くと、GitHub Copilot / Claude / Codex / Gemini などの AI プロバイダへ切り替えて実モデル推論を実行できます。",
 			topic,
 		), nil
 
@@ -456,7 +456,8 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 
 	case strings.Contains(systemPrompt, "PHASE:DRAFT"):
 		comp := inferComponent(userPrompt)
-		topic := extractRawInputLine(userPrompt)
+		compLabel := featureLabelJa(comp)
+		topic := extractCleanTopic(userPrompt, 34)
 		if topic == "" {
 			topic = "対象機能の制御仕様"
 		}
@@ -476,7 +477,7 @@ func (m *MockClient) Complete(_ context.Context, systemPrompt, userPrompt string
 					Title:     topic + "の業務要件",
 					Component: comp,
 					Priority:  2,
-					BodyMD:    fmt.Sprintf("## 背景・目的\n%s\n\n## 対象範囲\n- コンポーネント: %s\n- 異常系のリトライ・権限境界を明確化する", topic, comp),
+					BodyMD:    fmt.Sprintf("## 背景・目的\n%s\n\n## 対象範囲\n- 機能領域: %s\n- 異常系のリトライ・権限境界を明確化する", topic, compLabel),
 				},
 				{
 					TempID:    "T3",
@@ -559,8 +560,45 @@ func extractFirstLine(s string, maxRunes int) string {
 	return string(runes)
 }
 
-func extractRawInputLine(s string) string {
-	return extractFirstLine(s, 28)
+func extractCleanTopic(s string, maxRunes int) string {
+	idx := strings.Index(s, "RAW_INPUT:")
+	if idx != -1 {
+		s = strings.TrimSpace(s[idx+len("RAW_INPUT:"):])
+	}
+	if nl := strings.IndexByte(s, '\n'); nl != -1 {
+		s = s[:nl]
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "新規要望"
+	}
+	if cut := strings.IndexAny(s, "。、"); cut > 0 {
+		if utf8Len := len([]rune(s[:cut])); utf8Len >= 6 && utf8Len <= maxRunes {
+			return strings.TrimSpace(s[:cut])
+		}
+	}
+	runes := []rune(s)
+	if len(runes) > maxRunes {
+		return strings.TrimRight(string(runes[:maxRunes]), "、。・ ")
+	}
+	return s
+}
+
+func featureLabelJa(comp string) string {
+	switch strings.ToLower(strings.TrimSpace(comp)) {
+	case "verify", "assurance", "github", "github-sync":
+		return "品質検証・保証"
+	case "ui", "web-ui":
+		return "UI・操作性"
+	case "ai":
+		return "AI支援・対話"
+	case "db", "specs":
+		return "仕様管理・検索"
+	case "ops", "config", "auth", "core", "runner":
+		return "運用・設定基盤"
+	default:
+		return comp
+	}
 }
 
 func inferComponent(s string) string {

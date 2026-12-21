@@ -214,7 +214,7 @@
                   {iss.milestone.title}
                 </span>
               {/if}
-              {#each iss.labels as lbl (lbl)}
+              {#each iss.labels.filter((lbl) => !iss.feature_component || featureLabel(lbl) !== featureLabel(iss.feature_component)) as lbl (lbl)}
                 <span class="label-chip">{lbl}</span>
               {/each}
               {#if iss.assignees.length > 0}

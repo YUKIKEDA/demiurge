@@ -29,7 +29,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Demiurge').first()).toBeVisible();
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
     // デバッグ要素がメインナビに存在しないことを確認
     await expect(page.getByRole('button', { name: 'サンプルデータ投入' })).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await spec20Row.locator('td').nth(2).click();
     const drawer = page.getByTestId('matrix-detail-drawer');
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済/);
+    await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済|静的OK/);
     await expect(drawer.getByTestId('meta-feature-label')).toHaveText('UI・操作性');
     await expect(drawer.getByTestId('drawer-stage-structural')).toBeVisible();
     await expect(drawer.getByTestId('drawer-stage-behavioral')).toBeVisible();
@@ -373,10 +373,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByRole('button', { name: 'AIトリアージ開始' }).click();
     await expect(page.getByText(/AI深掘り質問（ターン 1\/3）/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).first().click();
     await expect(page.getByText(/仕様ドラフト確認/)).toBeVisible();
 
-    await page.getByRole('button', { name: '承認して正式採番・保存' }).click();
+    await page.getByRole('button', { name: '承認して正式採番・保存' }).first().click();
     await expect(page.getByText(/正式採番・保存完了/)).toBeVisible();
   });
 
@@ -447,6 +447,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(countBadge).toHaveText(initialBadgeText);
 
     // REQ 絞り込み (REQ-006 は SPEC-011/012/013/015/017 の 5 件)
+    await page.getByTestId('matrix-advanced-filter-btn').click();
     await page.getByLabel('要件絞り込み').click();
     await page.getByRole('option', { name: /^REQ-006\b/ }).click();
     const req6Count = await page.locator('.desktop-table-card tbody tr').count();
@@ -814,7 +815,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     }
 
     // ステップ3へ進み、ステップ1/2の不要UIが表示されないこと＋各ドラフトフォームにラベルがあること
-    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).first().click();
     await expect(page.getByTestId('wizard-panel-3')).toBeVisible();
     await expect(page.getByTestId('start-triage-btn')).toHaveCount(0);
     const firstDraftCard = page.getByTestId('draft-item-card').first();
@@ -996,7 +997,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
       const s = getComputedStyle(el);
       return { color: s.color, deco: s.textDecorationLine };
     });
-    expect(projStyle.color).toBe('rgb(88, 166, 255)');
+    expect(projStyle.color).toBe('rgb(110, 178, 247)');
     expect(projStyle.deco).toContain('underline');
 
     // 1c. プロジェクトボードタブでカンバン表示と未登録 Issue (#106) のボード追加が動作すること
@@ -1180,7 +1181,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. ProductAssuranceTab が onMount で初回ロードを正常完了すること
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
     await expect(page.locator('.assurance-shell')).toBeVisible();
 
     // 2. タスク・リリースで管理者ログイン後に GitHub モックを有効化し、「エラー」を含む名称のマイルストーンを作成しても success トーンになること
@@ -1267,7 +1268,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
     // 1. Ctrl+K でコマンドパレットが開き、日本語キーワードで FTS5 検索 → Enter で該当仕様へ遷移できること
     await page.keyboard.press('Control+k');
@@ -1317,9 +1318,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. サイドバーから設定モーダルを開き、Tab / Shift+Tab がモーダル内に閉じ込められ、Escape で元ボタンへフォーカス復帰すること
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
-    const triggerBtn = page.locator('.sidebar-footer button.gh-setup-btn').first();
+    const triggerBtn = page.locator('.sidebar-footer button.footer-settings-btn').first();
     await triggerBtn.focus();
     await triggerBtn.click();
     const dialog = page.getByRole('dialog');
@@ -1432,7 +1433,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
-    expect(await page.locator('.progress-fill.info').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(88, 166, 255)');
+    expect(await page.locator('.progress-fill.info').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(110, 178, 247)');
 
     const sc = await tid('strategy-view').evaluate((e) => {
       e.scrollTop = e.scrollHeight;

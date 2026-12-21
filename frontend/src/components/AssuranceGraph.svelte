@@ -328,6 +328,25 @@
     }
   }
 
+  function featureDotColor(raw?: string): string {
+    switch ((raw || '').trim().toLowerCase()) {
+      case 'verify':
+      case 'assurance':
+      case 'github':
+        return '#4cc38a';
+      case 'ui':
+      case 'web-ui':
+        return '#6eb2f7';
+      case 'ai':
+        return '#f59e0b';
+      case 'db':
+      case 'specs':
+        return '#5eead4';
+      default:
+        return '#94a3b8';
+    }
+  }
+
   function onNodeClick(node: GraphNode) {
     if (suppressNextClick) {
       suppressNextClick = false;
@@ -336,7 +355,17 @@
     if (selectedId === node.id) {
       setSelection(null);
     } else {
+      const openingInspector = !selectedId;
       setSelection(node.id);
+      if (openingInspector && containerEl) {
+        const viewW = containerEl.clientWidth;
+        const projRight = panX + (node.x + node.w) * zoom;
+        const targetInspW = inspectorCollapsed ? 36 : inspectorWidth;
+        const safeRight = viewW - targetInspW - 24;
+        if (projRight > safeRight && safeRight > 120) {
+          panX = Math.round(panX - (projRight - safeRight));
+        }
+      }
     }
   }
 
@@ -677,9 +706,11 @@
         {#each projectedColumns as pc (pc.col.layer)}
           <div
             class="col-header"
-            style="left:{pc.rect.left}px; top:{pc.rect.top}px; width:{pc.rect.width}px; padding:{typo.headerPadY}px {typo.headerPadX}px; border-radius:{typo.headerRadiusPx}px;"
+            style="left:{pc.rect.left}px; top:{pc.rect.top}px; width:{typo.shortColumnHeader ? pc.rect.width + Math.round(44 * zoom) : pc.rect.width}px; padding:{typo.headerPadY}px {typo.shortColumnHeader ? 4 : typo.headerPadX}px; border-radius:{typo.headerRadiusPx}px;"
           >
-            <Icon name={layerIcon(pc.col.layer)} size={typo.headerIconPx} class="ico-muted" />
+            {#if !typo.shortColumnHeader}
+              <Icon name={layerIcon(pc.col.layer)} size={typo.headerIconPx} class="ico-muted" />
+            {/if}
             <span class="col-title" style="font-size:{typo.headerTitlePx}px;">{pc.col.label}</span>
             {#if typo.showColumnSublabel}
               <span class="col-sub" style="font-size:{typo.headerSubPx}px;">{pc.col.sublabel}</span>
@@ -733,13 +764,32 @@
                 <span class="g-key-txt">{node.key}</span>
               </span>
               {#if (node.layer === 'req' || node.layer === 'spec') && node.featureLabel}
-                <span class="g-feature-pill" data-testid="node-feature-pill" title={`機能領域: ${node.featureLabel}`}>
+                <span
+                  class="g-feature-pill"
+                  class:is-dot={typo.compactFeatureDot}
+                  style={typo.compactFeatureDot ? `background:${featureDotColor(node.feature)};` : undefined}
+                  data-testid="node-feature-pill"
+                  title={`機能領域: ${node.featureLabel}`}
+                  aria-label={`機能領域: ${node.featureLabel}`}
+                >
                   {node.featureLabel}
+                </span>
+              {:else if node.layer === 'story' && node.features && node.features.length > 0 && !typo.showSubtitle}
+                <span
+                  class="g-feature-pill is-dot"
+                  style={`background:${featureDotColor(node.features[0].id)};`}
+                  data-testid="node-feature-pill"
+                  title={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}
+                  aria-label={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}
+                >
+                  {node.features[0].label}
                 </span>
               {/if}
             </div>
-            <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
-            {#if node.layer === 'story' && node.features && node.features.length > 0}
+            {#if typo.showTitle}
+              <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
+            {/if}
+            {#if node.layer === 'story' && node.features && node.features.length > 0 && typo.showSubtitle}
               <div class="g-story-features" title={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}>
                 {#each node.features.slice(0, 2) as ft (ft.id)}
                   <span class="g-feature-pill" data-testid="node-feature-pill">{ft.label}</span>
@@ -833,6 +883,7 @@
                   <Icon name="external-link" size={12} />
                   {GLOSSARY.navSpecs.label}で開く
                 </button>
+                <span class="insp-esc-hint muted">Esc / 背景クリックで解除</span>
               </div>
             {/if}
 
@@ -1008,22 +1059,21 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 6px 12px;
+    padding: 6px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
-    gap: 10px;
-    flex-wrap: nowrap;
+    gap: 6px 10px;
+    flex-wrap: wrap;
     flex-shrink: 0;
     min-width: 0;
   }
   .topbar-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     min-width: 0;
-    flex: 1;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex: 1 1 560px;
   }
   .topbar-sep {
     width: 1px;
@@ -1034,7 +1084,7 @@
   .graph-legend {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     font-size: var(--text-xs);
     color: var(--muted);
     flex-shrink: 0;
@@ -1364,6 +1414,14 @@
   }
   .insp-actions {
     margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .insp-esc-hint {
+    font-size: var(--text-xs);
   }
   .insp-stack {
     display: flex;
@@ -1402,14 +1460,15 @@
   .feature-axis-inline {
     display: flex;
     align-items: center;
-    gap: 5px;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
   }
   .feature-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 4px;
+    padding: 2px 7px;
     border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--panel);
@@ -1465,6 +1524,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex-shrink: 1;
+  }
+  .g-feature-pill.is-dot {
+    width: 7px;
+    height: 7px;
+    min-width: 7px;
+    padding: 0;
+    border-radius: 999px;
+    border: none;
+    color: transparent;
+    overflow: hidden;
+    flex-shrink: 0;
   }
   .g-story-features {
     display: flex;

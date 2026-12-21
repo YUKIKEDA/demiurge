@@ -82,16 +82,16 @@
   // @relation(SPEC-020) Draggable column widths with localStorage persistence
   type MatrixColKey = 'spec' | 'req' | 'feature' | 'pr' | 'structural' | 'behavioral' | 'semantic' | 'overall';
   const DEFAULT_COL_WIDTHS: Record<MatrixColKey, number> = {
-    spec: 256,
-    req: 92,
-    feature: 118,
-    pr: 76,
-    structural: 104,
-    behavioral: 96,
-    semantic: 92,
-    overall: 114,
+    spec: 196,
+    req: 82,
+    feature: 124,
+    pr: 68,
+    structural: 96,
+    behavioral: 92,
+    semantic: 88,
+    overall: 194,
   };
-  const COL_STORAGE_KEY = 'demiurge.matrixColWidths.v2';
+  const COL_STORAGE_KEY = 'demiurge.matrixColWidths.v3';
 
   function loadColWidths(): Record<MatrixColKey, number> {
     try {
@@ -107,6 +107,51 @@
   }
 
   let colWidths = $state<Record<MatrixColKey, number>>(loadColWidths());
+  let tableScrollEl = $state<HTMLDivElement | null>(null);
+  let autoExpandedSpecCol = false;
+  $effect(() => {
+    const el = tableScrollEl;
+    if (!el || autoExpandedSpecCol) return;
+    let hasSaved = false;
+    try {
+      hasSaved = !!localStorage.getItem(COL_STORAGE_KEY);
+    } catch {
+      hasSaved = false;
+    }
+    if (hasSaved) {
+      autoExpandedSpecCol = true;
+      return;
+    }
+    const baseTotal =
+      colWidths.spec +
+      colWidths.req +
+      colWidths.feature +
+      colWidths.pr +
+      colWidths.structural +
+      colWidths.behavioral +
+      colWidths.semantic +
+      colWidths.overall;
+    const avail = el.clientWidth;
+    if (avail > baseTotal + 24) {
+      autoExpandedSpecCol = true;
+      colWidths = { ...colWidths, spec: colWidths.spec + (avail - baseTotal - 2) };
+    }
+  });
+
+  function resolveDisplayVerdict(
+    row: TraceMatrixRow,
+    ci: string,
+    rawVerdict: string,
+  ): string {
+    if (
+      rawVerdict === 'consistent' &&
+      row.latest_check?.checked_sha === 'local' &&
+      ci === 'unknown'
+    ) {
+      return 'static_ok';
+    }
+    return rawVerdict;
+  }
   let resizingCol = $state<MatrixColKey | null>(null);
   let resizeStartX = 0;
   let resizeStartW = 0;
@@ -248,12 +293,17 @@
 
 <div class="matrix-shell">
 <div class="header matrix-header">
-  <h2>
-    <Icon name="git-branch" size={20} class="ico-muted" />
-    {GLOSSARY.navMatrix.label}
-    <HelpTooltip text={GLOSSARY.navMatrix.help} label="関連マトリクスの説明" align="left" />
-  </h2>
-  <button class="btn secondary" onclick={loadMatrix}>
+  <div class="matrix-header-left">
+    <h2>
+      <Icon name="git-branch" size={20} class="ico-muted" />
+      {GLOSSARY.navMatrix.label}
+      <HelpTooltip text={GLOSSARY.navMatrix.help} label="関連マトリクスの説明" align="left" />
+    </h2>
+    <span class="badge neutral count-badge" data-testid="matrix-count-badge">
+      表示 {filteredRows.length} / {rows.length} 件
+    </span>
+  </div>
+  <button class="btn secondary small" onclick={loadMatrix}>
     <Icon name="refresh" size={14} />
     更新
   </button>
@@ -262,29 +312,15 @@
 <!-- Multi-condition filter bar (SPEC-015) -->
 <div class="card matrix-filter-bar" role="region" aria-label="関連マトリクス絞り込み">
   <div class="matrix-filter-meta">
-    <div class="filter-meta-left">
-      <button
-        type="button"
-        class="btn secondary small filter-collapse-btn"
-        data-testid="matrix-filter-toggle-btn"
-        aria-expanded={mobileFiltersOpen}
-        onclick={() => (mobileFiltersOpen = !mobileFiltersOpen)}
-      >
-        <Icon name="sliders" size={13} />
-        フィルタ{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-      </button>
-      <span class="badge neutral count-badge" data-testid="matrix-count-badge">
-        表示 {filteredRows.length} / {rows.length} 件
-      </span>
-    </div>
     <button
       type="button"
-      class="btn ghost small"
-      onclick={resetFilters}
-      disabled={!activeFilter}
+      class="btn secondary small filter-collapse-btn"
+      data-testid="matrix-filter-toggle-btn"
+      aria-expanded={mobileFiltersOpen}
+      onclick={() => (mobileFiltersOpen = !mobileFiltersOpen)}
     >
-      <Icon name="rotate-ccw" size={13} />
-      条件リセット
+      <Icon name="sliders" size={13} />
+      フィルタ{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
     </button>
   </div>
   <div class="matrix-filter-grid" class:mobile-open={mobileFiltersOpen}>
@@ -313,7 +349,7 @@
         ariaLabel="総合判定フィルタ"
         options={[
           { value: '', label: 'すべての総合判定' },
-          { value: 'consistent', label: '整合済' },
+          { value: 'consistent', label: '整合済 / 静的OK' },
           { value: 'warning', label: '要確認' },
           { value: 'inconsistent', label: '不整合' },
           { value: 'unverified', label: '未検証' },
@@ -328,6 +364,15 @@
       >
         <Icon name="sliders" size={13} />
         詳細フィルタ{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ''}
+      </button>
+      <button
+        type="button"
+        class="btn ghost small"
+        onclick={resetFilters}
+        disabled={!activeFilter}
+      >
+        <Icon name="rotate-ccw" size={13} />
+        条件リセット
       </button>
     </div>
     {#if showAdvancedFilters || advancedFilterCount > 0 || mobileFiltersOpen}
@@ -420,7 +465,7 @@
 
 <!-- Desktop / Mid-width Table with horizontal scroll + sticky key column -->
 <div class="card table-card desktop-table-card">
-  <div class="table-scroll">
+  <div class="table-scroll" bind:this={tableScrollEl}>
     <table class="matrix-table" style="width: {colWidths.spec + colWidths.req + colWidths.feature + colWidths.pr + colWidths.structural + colWidths.behavioral + colWidths.semantic + colWidths.overall}px">
       <colgroup>
         <col style="width: {colWidths.spec}px" />
@@ -486,7 +531,7 @@
             {@const det = parseMatrixDetails(r)}
             {@const ci = resolveRowCIStatus(r)}
             {@const sem = det.semantic}
-            {@const v = resolveRowVerdict(r)}
+            {@const v = resolveDisplayVerdict(r, ci, resolveRowVerdict(r))}
             <tr class="clickable" onclick={() => openRowDrawer(r)}>
               <td class="sticky-col spec-cell">
                 {#if onOpenSpec}
@@ -550,8 +595,8 @@
               </td>
               <td class="sticky-col-right" data-testid="matrix-td-overall-{r.spec_key}">
                 <div class="overall-cell">
-                  <span class="badge {verdictClass(v)}">
-                    <Icon name={verdictIcon(v)} size={12} />
+                  <span class="badge {v === 'static_ok' ? 'info' : verdictClass(v)}">
+                    <Icon name={v === 'static_ok' ? 'circle-dot' : verdictIcon(v)} size={12} />
                     {verdictJa(v)}
                   </span>
                   {#if r.drift?.status === 'warning'}
@@ -561,7 +606,7 @@
                       title={r.drift.reasons?.join(' / ') || '仕様ドリフト疑い'}
                     >
                       <Icon name="alert-triangle" size={11} />
-                      ドリフト疑い
+                      ドリフト
                     </span>
                   {/if}
                 </div>
@@ -666,6 +711,7 @@
 </div>
 
 {#if selectedRow}
+  {@const drawerDisplayV = resolveDisplayVerdict(selectedRow, drawerCI, drawerVerdict)}
   {@const implFiles = drawerDetails.structural?.impl_files || []}
   {@const testFiles = drawerDetails.structural?.test_files || []}
   {@const implList = drawerAssurance?.implementations || []}
@@ -677,9 +723,9 @@
     <div class="drawer-header">
       <div class="drawer-title-group">
         <span class="drawer-key-chip">{selectedRow.spec_key}</span>
-        <span class="badge {verdictClass(drawerVerdict)}" data-testid="drawer-verdict-badge">
-          <Icon name={verdictIcon(drawerVerdict)} size={12} />
-          {verdictJa(drawerVerdict)}
+        <span class="badge {drawerDisplayV === 'static_ok' ? 'info' : verdictClass(drawerDisplayV)}" data-testid="drawer-verdict-badge">
+          <Icon name={drawerDisplayV === 'static_ok' ? 'circle-dot' : verdictIcon(drawerDisplayV)} size={12} />
+          {verdictJa(drawerDisplayV)}
         </span>
         <h3 class="drawer-heading">整合性検証詳細</h3>
       </div>
@@ -947,6 +993,13 @@
     padding-bottom: 6px;
     flex-shrink: 0;
   }
+  .matrix-header-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
   .matrix-filter-bar {
     display: flex;
     flex-direction: column;
@@ -977,7 +1030,7 @@
   }
   .matrix-primary-filters {
     display: grid;
-    grid-template-columns: minmax(220px, 1.8fr) repeat(2, minmax(150px, 1fr)) auto;
+    grid-template-columns: minmax(180px, 1.8fr) minmax(136px, 1fr) minmax(136px, 1fr) auto auto;
     gap: 8px;
     align-items: center;
     min-width: 0;
@@ -1013,7 +1066,7 @@
     }
   }
   .matrix-filter-meta {
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -1078,10 +1131,11 @@
   .table-card .sticky-col-right {
     position: sticky;
     right: 0;
-    z-index: 2;
+    z-index: 3;
     background: var(--panel);
-    border-left: 1px solid var(--border);
-    box-shadow: -2px 0 8px rgba(0, 0, 0, 0.24);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: -8px 0 12px -6px rgba(0, 0, 0, 0.72);
+    text-overflow: clip;
   }
   .table-card thead .sticky-col-right {
     z-index: 4;
@@ -1194,6 +1248,9 @@
     .matrix-shell {
       overflow: visible;
       flex: none;
+    }
+    .matrix-filter-meta {
+      display: flex;
     }
     .filter-collapse-btn {
       display: inline-flex;
@@ -1552,10 +1609,11 @@
     color: var(--text);
   }
   .overall-cell {
-    display: flex;
-    flex-wrap: wrap;
+    display: inline-flex;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
+    white-space: nowrap;
   }
   .drift-pill {
     display: inline-flex;

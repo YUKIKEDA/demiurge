@@ -220,13 +220,29 @@
 
   {#if adminStatus.can_manage}
     <form class="gh-repo-form" onsubmit={addRepo} data-testid="admin-repo-form">
-      <input type="text" bind:value={owner} placeholder="オーナー (例: YUKIKEDA)" aria-label="GitHub オーナー" />
-      <input type="text" bind:value={repo} placeholder="リポジトリ名 (例: demiurge)" aria-label="GitHub リポジトリ名" />
-      <input type="text" bind:value={defaultBranch} placeholder="main" aria-label="既定ブランチ" />
-      <input type="text" bind:value={localPath} placeholder="ローカルパス (任意)" aria-label="ローカルGitパス" />
-      <button type="submit" class="btn small" disabled={savingRepo}>
-        {savingRepo ? '登録中...' : '追加'}
-      </button>
+      <div class="gh-repo-row-top">
+        <label class="gh-field">
+          <span>オーナー (Owner)</span>
+          <input type="text" bind:value={owner} placeholder="例: YUKIKEDA" aria-label="GitHub オーナー" />
+        </label>
+        <label class="gh-field">
+          <span>リポジトリ名 (Repo)</span>
+          <input type="text" bind:value={repo} placeholder="例: demiurge" aria-label="GitHub リポジトリ名" />
+        </label>
+        <label class="gh-field">
+          <span>既定ブランチ</span>
+          <input type="text" bind:value={defaultBranch} placeholder="main" aria-label="既定ブランチ" />
+        </label>
+      </div>
+      <div class="gh-repo-row-bottom">
+        <label class="gh-field">
+          <span>ローカル Git パス（任意）</span>
+          <input type="text" bind:value={localPath} placeholder="例: /path/to/repo" aria-label="ローカルGitパス" />
+        </label>
+        <button type="submit" class="btn small" disabled={savingRepo}>
+          {savingRepo ? '登録中...' : '追加'}
+        </button>
+      </div>
     </form>
   {:else}
     <div class="readonly-gate" data-testid="admin-auth-gate">
@@ -355,17 +371,37 @@
     color: var(--red);
   }
   .gh-repo-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 88px minmax(0, 1fr) auto;
+    display: flex;
+    flex-direction: column;
     gap: 8px;
-    align-items: center;
+  }
+  .gh-repo-row-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 108px;
+    gap: 8px;
+    align-items: end;
+  }
+  .gh-repo-row-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: end;
+  }
+  .gh-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .gh-field span {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-weight: 500;
   }
   @media (max-width: 680px) {
-    .gh-repo-form {
-      grid-template-columns: 1fr 1fr;
-    }
-    .gh-repo-form button {
-      grid-column: 1 / -1;
+    .gh-repo-row-top,
+    .gh-repo-row-bottom {
+      grid-template-columns: 1fr;
     }
   }
   .readonly-gate {

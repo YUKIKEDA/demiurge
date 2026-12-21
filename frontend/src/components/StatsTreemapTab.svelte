@@ -191,8 +191,15 @@
                   </span>
                   <span class="tile-count">{s.total_items}件</span>
                 </div>
-                <div class="muted" style="font-size: var(--text-xs);">
-                  REQ {s.req_count} · SPEC {s.spec_count}
+                <div class="tile-meta-row">
+                  <span class="muted" style="font-size: var(--text-xs);">
+                    REQ {s.req_count} · SPEC {s.spec_count}
+                  </span>
+                  {#if checkedTotal > 0}
+                    <span class="tile-pct {s.inconsistent > 0 ? 'ico-ng' : s.warning > 0 ? 'ico-warn' : 'muted'}">
+                      {Math.round((s.consistent / checkedTotal) * 100)}%
+                    </span>
+                  {/if}
                 </div>
                 <div class="tile-foot">
                   <div class="ratio-bar">
@@ -305,7 +312,11 @@
             {#if flow.mock_mode}
               <span class="badge warn">モックデータ</span>
             {/if}
-            <span class="badge info">最重点ボトルネック: {flow.focus_stage}</span>
+            {#if flow.focus_stage.includes('順調')}
+              <span class="badge ok">{flow.focus_stage}</span>
+            {:else}
+              <span class="badge info">最重点ボトルネック: {flow.focus_stage}</span>
+            {/if}
           </div>
         </div>
 
@@ -465,25 +476,35 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    min-height: 180px;
   }
   .tile {
     text-align: left;
     color: var(--text);
     background: var(--bg);
     border-radius: var(--r-md);
-    padding: 14px;
+    padding: 12px 14px;
     cursor: pointer;
     min-width: 180px;
-    min-height: 112px;
+    min-height: 92px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 8px;
     border: 1px solid var(--border);
     transition:
       border-color 140ms var(--ease-out),
       background-color 140ms var(--ease-out);
+  }
+  .tile-meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .tile-pct {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .tile:hover {
     background: var(--panel-2);
@@ -512,6 +533,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    margin-top: auto;
   }
   .ratio-bar {
     display: flex;
@@ -543,16 +565,18 @@
     gap: 3px;
   }
   .health-ok {
-    border-left: 3px solid var(--green);
+    border-color: var(--border);
   }
   .health-warn {
+    border-color: rgba(226, 192, 120, 0.55);
     border-left: 3px solid var(--amber);
   }
   .health-ng {
+    border-color: rgba(242, 114, 114, 0.55);
     border-left: 3px solid var(--red);
   }
   .health-none {
-    border-left: 3px solid var(--border-strong);
+    border-color: var(--border);
   }
   .subview-actions {
     display: flex;

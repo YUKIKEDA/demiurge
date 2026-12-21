@@ -20,6 +20,9 @@ export interface NodeTypographyMetrics {
   radiusPx: number;
   borderLeftPx: number;
   showSubtitle: boolean;
+  showTitle: boolean;
+  compactFeatureDot: boolean;
+  shortColumnHeader: boolean;
   showColumnSublabel: boolean;
   headerTitlePx: number;
   headerSubPx: number;
@@ -101,9 +104,12 @@ export function computeNodeTypography(zoom: number): NodeTypographyMetrics {
     gapPx: Math.max(1, Math.round(2 * z)),
     radiusPx: Math.max(3, Math.round(7 * z)),
     borderLeftPx: Math.max(2, Math.round(3 * z)),
-    showSubtitle: z >= 0.72,
+    showSubtitle: z >= 0.78,
+    showTitle: z >= 0.52,
+    compactFeatureDot: z < 0.62,
+    shortColumnHeader: z < 0.65,
     showColumnSublabel: z >= 0.88,
-    headerTitlePx: snapHalfPx(11.5 * z, 9),
+    headerTitlePx: snapHalfPx(11.5 * z, 8),
     headerSubPx: snapHalfPx(10.5 * z, 8.5),
     headerIconPx: Math.max(10, Math.round(13 * z)),
     headerPadY: Math.max(2, Math.round(5 * z)),

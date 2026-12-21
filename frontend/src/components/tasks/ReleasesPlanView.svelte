@@ -171,7 +171,7 @@
               </div>
               <div class="bar-block">
                 <div class="bar-head">
-                  <span>仕様検証 PASS 率</span>
+                  <span>仕様 PASS 率</span>
                   <strong>{r.spec_pass_pct}% ({r.linked_specs_passed}/{r.linked_specs_total})</strong>
                 </div>
                 <div class="bar-track">
@@ -209,7 +209,7 @@
                 onclick={() => onOpenReleaseModal(r.milestone_number, r.title)}
               >
                 <Icon name="sparkles" size={12} />
-                リリースノート生成・下書き作成
+                リリース下書き作成
               </button>
               {#if onOpenStrategyModal}
                 <button
@@ -413,6 +413,9 @@
   .bar-head {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    white-space: nowrap;
     font-size: var(--text-xs);
     color: var(--muted);
   }

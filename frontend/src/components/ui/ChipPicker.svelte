@@ -35,6 +35,7 @@
 
   let selectValue = $state('');
   let customInput = $state('');
+  let showCustom = $state(false);
 
   function handleSelectChange(next: string) {
     if (!next.trim()) return;
@@ -68,35 +69,49 @@
       {/each}
     </div>
   {/if}
-  <DarkSelect
-    id={selectId}
-    size="sm"
-    bind:value={selectValue}
-    ariaLabel={customAriaLabel}
-    placeholder={selectPlaceholder}
-    onchange={handleSelectChange}
-    options={[
-      { value: '', label: selectPlaceholder },
-      ...options.map((opt) => ({ value: opt, label: `${prefix}${opt}` })),
-    ]}
-  />
-  <div class="ui-picker-custom-row">
-    <input
-      type="text"
-      bind:value={customInput}
-      placeholder={customPlaceholder}
-      aria-label={customAriaLabel}
-      onkeydown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          handleAddCustom();
-        }
-      }}
-    />
-    <button type="button" class="btn secondary small" onclick={handleAddCustom} disabled={!customInput.trim()}>
-      追加
+  <div class="ui-picker-row">
+    <div style="flex:1;min-width:0;">
+      <DarkSelect
+        id={selectId}
+        size="sm"
+        bind:value={selectValue}
+        ariaLabel={customAriaLabel}
+        placeholder={selectPlaceholder}
+        onchange={handleSelectChange}
+        options={[
+          { value: '', label: selectPlaceholder },
+          ...options.map((opt) => ({ value: opt, label: `${prefix}${opt}` })),
+        ]}
+      />
+    </div>
+    <button
+      type="button"
+      class="btn ghost small"
+      aria-expanded={showCustom}
+      onclick={() => (showCustom = !showCustom)}
+    >
+      {showCustom ? '閉じる' : '+ 手動'}
     </button>
   </div>
+  {#if showCustom}
+    <div class="ui-picker-custom-row">
+      <input
+        type="text"
+        bind:value={customInput}
+        placeholder={customPlaceholder}
+        aria-label={customAriaLabel}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            handleAddCustom();
+          }
+        }}
+      />
+      <button type="button" class="btn secondary small" onclick={handleAddCustom} disabled={!customInput.trim()}>
+        追加
+      </button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -147,6 +162,11 @@
   .ui-chip-remove:hover {
     color: var(--text);
     background: rgba(255, 255, 255, 0.12);
+  }
+  .ui-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .ui-picker-custom-row {
     display: flex;

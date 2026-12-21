@@ -12,7 +12,8 @@
     type UpstreamProposalResponse,
     type WatchlistRunResult,
   } from '../../lib/api';
-  import { FEATURE_CATALOG, ITEM_TYPE_JA } from '../../lib/features';
+  import { FEATURE_CATALOG, ITEM_TYPE_JA, canonicalFeatureId } from '../../lib/features';
+  import { renderMarkdown } from '../../lib/markdown';
   import {
     parseApprovedKeys,
     proposalStatusJa,
@@ -288,9 +289,24 @@
     }
   }
 
+  const PRIORITY_OPTIONS = [
+    { value: '1', label: 'P1: 最高' },
+    { value: '2', label: 'P2: 高' },
+    { value: '3', label: 'P3: 標準' },
+    { value: '4', label: 'P4: 低' },
+    { value: '5', label: 'P5: 最低' },
+  ];
+  let editingDraftIds = $state<Record<string, boolean>>({});
+
   function selectProposal(prop: UpstreamProposalResponse) {
     selectedProposalId = prop.queue_item.id;
-    editCascade = structuredClone(prop.cascade);
+    const cloned = structuredClone(prop.cascade);
+    for (const item of cloned.items) {
+      const norm = canonicalFeatureId(item.component);
+      if (norm) item.component = norm;
+    }
+    editCascade = cloned;
+    editingDraftIds = {};
     overrideReason = prop.queue_item.override_reason || '';
     deferReason = prop.queue_item.defer_reason || '';
     showDeferBox = false;
@@ -1024,25 +1040,47 @@
                       />
                     </label>
                     <label class="field-group">
-                      <span class="field-label">優先度（1:最高〜5:低）</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="5"
-                        aria-label="優先度"
-                        bind:value={item.priority}
+                      <span class="field-label">優先度</span>
+                      <DarkSelect
+                        size="sm"
+                        ariaLabel="優先度"
+                        value={String(item.priority || 3)}
                         disabled={selectedProposal.queue_item.status !== 'proposed'}
+                        onchange={(v) => (item.priority = Number(v) || 3)}
+                        options={PRIORITY_OPTIONS}
                       />
                     </label>
                   </div>
-                  <label class="field-group mt-8">
-                    <span class="field-label">本文・受け入れ条件（Markdown）</span>
-                    <textarea
-                      rows="4"
-                      bind:value={item.body_md}
-                      disabled={selectedProposal.queue_item.status !== 'proposed'}
-                    ></textarea>
-                  </label>
+                  <div class="field-group mt-8">
+                    <div class="draft-body-head">
+                      <span class="field-label">本文・受け入れ条件</span>
+                      {#if selectedProposal.queue_item.status === 'proposed'}
+                        <button
+                          type="button"
+                          class="btn ghost small"
+                          onclick={() => {
+                            const id = item.temp_id || String(idx);
+                            editingDraftIds = { ...editingDraftIds, [id]: !editingDraftIds[id] };
+                          }}
+                        >
+                          <Icon name={editingDraftIds[item.temp_id || String(idx)] ? 'eye' : 'pencil'} size={12} />
+                          {editingDraftIds[item.temp_id || String(idx)] ? 'プレビュー' : 'Markdown編集'}
+                        </button>
+                      {/if}
+                    </div>
+                    {#if editingDraftIds[item.temp_id || String(idx)]}
+                      <textarea
+                        rows="5"
+                        bind:value={item.body_md}
+                        disabled={selectedProposal.queue_item.status !== 'proposed'}
+                      ></textarea>
+                    {:else}
+                      <div class="draft-md-preview md-rendered">
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+                        {@html renderMarkdown(item.body_md || '（本文なし）')}
+                      </div>
+                    {/if}
+                  </div>
                   {#if item.item_type === 'spec' && item.ears_lint && !item.ears_lint.valid}
                     <div class="lint-errors mt-4">
                       {#each item.ears_lint.issues as iss, iidx (iidx)}
@@ -1216,6 +1254,22 @@
   }
   .temp-id-mono {
     font-size: var(--text-xs);
+  }
+  .draft-body-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .draft-md-preview {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    max-height: 220px;
+    overflow-y: auto;
   }
   .draft-fields-grid {
     display: grid;

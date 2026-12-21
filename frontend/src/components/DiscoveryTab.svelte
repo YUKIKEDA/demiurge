@@ -407,7 +407,7 @@
       <div class="row-actions" style="margin-top:0;">
         <button type="button" class="btn ghost small" onclick={openSyncModal}>
           <Icon name="git-branch" size={14} />
-          同期
+          GitOps 同期
         </button>
         <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
         {#if subView === 'insights'}
@@ -570,7 +570,7 @@
             {#if onSendToIntake}
               <button
                 type="button"
-                class="btn primary small"
+                class="btn {selectedInsight.status === 'addressed' ? 'secondary' : 'primary'} small"
                 data-testid="insight-to-intake-btn"
                 onclick={() => onSendToIntake(`[${selectedInsight.key}] ${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim())}
               >
@@ -1024,18 +1024,19 @@
   }
   .detail-head {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 16px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
   }
   .detail-head-copy {
-    flex: 1;
-    min-width: 260px;
+    width: 100%;
+    min-width: 0;
   }
   .detail-head h3 {
     margin: 8px 0 0;
     font-size: var(--text-lg);
+    line-height: 1.45;
+    text-wrap: balance;
   }
   .detail-meta-line {
     display: flex;

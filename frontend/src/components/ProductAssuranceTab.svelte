@@ -128,6 +128,7 @@
   let linkStoryChoice = $state<Record<string, string>>({});
 
   let charterModalOpen = $state(false);
+  let charterDetailsOpen = $state(false);
   let charterDraft = $state<ProductCharter | null>(null);
   let charterDiff = $state<ProductCharterDiff | null>(null);
   let savingCharter = $state(false);
@@ -739,6 +740,15 @@
   let isHealthy = $derived<boolean>(
     Boolean(report?.healthy ?? trends?.healthy ?? false),
   );
+  let isLiveTested = $derived<boolean>(
+    Boolean(
+      report &&
+        (report.live_run_status === 'passed' ||
+          report.live_run_status === 'failed' ||
+          report.summary.live_tests_passed > 0 ||
+          report.summary.live_tests_failed > 0),
+    ),
+  );
 
   function formatDelta(d: number): string {
     if (d > 0) return `+${d.toFixed(1)}pt`;
@@ -855,6 +865,16 @@
         {/if}
       </div>
       <div class="charter-actions">
+        <button
+          type="button"
+          class="btn ghost small"
+          data-testid="toggle-charter-details-btn"
+          aria-expanded={charterDetailsOpen}
+          onclick={() => (charterDetailsOpen = !charterDetailsOpen)}
+        >
+          <Icon name={charterDetailsOpen ? 'chevron-down' : 'chevron-right'} size={13} />
+          {charterDetailsOpen ? '原則・対象ユーザーを隠す' : '原則・対象ユーザーを表示'}
+        </button>
         {#if canManage}<button type="button" class="btn secondary small" data-testid="edit-charter-btn" onclick={openCharterModal}><Icon name="pencil" size={13} /> 方針を編集 / 差分確認</button>
         {:else if onRequestAdminLogin}<button type="button" class="btn ghost small" data-testid="charter-login-btn" onclick={onRequestAdminLogin}><Icon name="shield-check" size={13} /> 管理者ログインして方針を編集</button>{/if}
         {#if report.product.repo_url}
@@ -866,6 +886,7 @@
       </div>
     </div>
 
+    {#if charterDetailsOpen}
       <div class="charter-grid">
         <div class="charter-col">
           <div class="box-label"><Icon name="users" size={13} /> 対象ユーザー</div>
@@ -901,6 +922,7 @@
           </ul>
         </div>
       </div>
+    {/if}
   </section>
 
   <!-- Mechanical Assurance KPI Strip with Icons & Progress Bars -->
@@ -974,15 +996,24 @@
           class={report.live_run_status === 'running' ? 'ico-warn spin' : report.summary.live_tests_failed > 0 ? 'ico-ng' : report.summary.live_tests_passed > 0 ? 'ico-ok' : 'ico-muted'}
         />
       </div>
-      <div class="kpi-num">
-        {report.summary.live_tests_passed} <span class="kpi-den">/ {report.summary.live_tests_total}</span>
-      </div>
-      <div class="progress-track">
-        <div
-          class="progress-fill"
-          style="width:{pct(report.summary.live_tests_passed, report.summary.live_tests_total)}%; background:{report.summary.live_tests_failed > 0 ? 'var(--red)' : 'var(--green)'};"
-        ></div>
-      </div>
+      {#if isLiveTested}
+        <div class="kpi-num">
+          {report.summary.live_tests_passed} <span class="kpi-den">/ {report.summary.live_tests_total}</span>
+        </div>
+        <div class="progress-track">
+          <div
+            class="progress-fill"
+            style="width:{pct(report.summary.live_tests_passed, report.summary.live_tests_total)}%; background:{report.summary.live_tests_failed > 0 ? 'var(--red)' : 'var(--green)'};"
+          ></div>
+        </div>
+      {:else}
+        <div class="kpi-num muted">
+          未実測 <span class="kpi-den">/ 証跡 {report.summary.live_tests_total}件</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:0%;"></div>
+        </div>
+      {/if}
       <div class="kpi-sub">
         {#if report.live_run_status === 'passed'}
           実測 PASS ({formatDurationMS(report.live_run_duration_ms)})
@@ -1106,7 +1137,16 @@
       <span class="tele-i"><Icon name="shield-check" size={14} class={sum.assurance_score >= 95 ? 'ico-ok' : 'ico-warn'} /><span class="muted">{GLOSSARY.assuranceScore.label}</span><strong style="color:{sum.assurance_score >= 95 ? 'var(--green)' : sum.assurance_score >= 70 ? 'var(--amber)' : 'var(--red)'}">{sum.assurance_score.toFixed(1)}%</strong></span>
       <span class="tele-i"><span class="muted">{GLOSSARY.ruleCompliance.label}</span><strong class={sum.ears_valid_specs === sum.total_specs ? 'ico-ok' : 'ico-ng'}>{sum.ears_valid_specs}/{sum.total_specs}</strong></span>
       <span class="tele-i"><span class="muted">{GLOSSARY.implCoverage.label}</span><strong>{sum.impl_covered}/{sum.total_specs}</strong></span>
-      <span class="tele-i"><span class="muted">{GLOSSARY.testAssurance.label}</span><strong class={sum.live_tests_failed > 0 ? 'ico-ng' : 'ico-ok'}>{sum.live_tests_passed}/{sum.live_tests_total}</strong></span>
+      <span class="tele-i">
+        <span class="muted">{GLOSSARY.testAssurance.label}</span>
+        {#if report.live_run_status === 'running'}
+          <strong class="ico-warn">実行中...</strong>
+        {:else if !isLiveTested}
+          <strong class="muted">未実測 ({sum.live_tests_total}件)</strong>
+        {:else}
+          <strong class={sum.live_tests_failed > 0 ? 'ico-ng' : 'ico-ok'}>{sum.live_tests_passed}/{sum.live_tests_total}</strong>
+        {/if}
+      </span>
       <span class="muted">STORY {sum.total_stories} · REQ {sum.total_reqs} · SPEC {sum.total_specs}</span>
       {#if (sum.drift_warning_specs ?? 0) > 0}<button type="button" class="badge warn" data-testid="assurance-drift-banner" onclick={() => (statusFilter = statusFilter === 'drift' ? 'all' : 'drift')}>ドリフト疑い {sum.drift_warning_specs}件</button>{/if}
       {#if report.orphan_keys.length > 0}<span class="badge ng">未登録参照 {report.orphan_keys.length}件</span>{/if}
@@ -1278,7 +1318,7 @@
               <div class="strategy-metrics">
                 <div class="s-metric">
                   <div class="s-metric-label">
-                    <span>記述ルール準拠率</span>
+                    <span>記述準拠</span>
                     <strong>{th.progress.ears_compliance_pct}% ({th.progress.ears_compliant_count}/{th.progress.spec_count})</strong>
                   </div>
                   <div class="progress-track">
@@ -1287,7 +1327,7 @@
                 </div>
                 <div class="s-metric">
                   <div class="s-metric-label">
-                    <span>実装カバレッジ</span>
+                    <span>実装</span>
                     <strong>{th.progress.impl_coverage_pct}% ({th.progress.impl_evidenced_count}/{th.progress.spec_count})</strong>
                   </div>
                   <div class="progress-track">
@@ -1296,7 +1336,7 @@
                 </div>
                 <div class="s-metric">
                   <div class="s-metric-label">
-                    <span>実測テスト PASS 率</span>
+                    <span>テスト</span>
                     <strong>{th.progress.test_pass_pct}% ({th.progress.tests_passed}/{th.progress.tests_total})</strong>
                   </div>
                   <div class="progress-track">
@@ -2757,9 +2797,13 @@
   .s-metric-label {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
     font-size: var(--text-xs);
     color: var(--muted);
     margin-bottom: 4px;
+    font-variant-numeric: tabular-nums;
   }
   .progress-track {
     height: 6px;
@@ -2786,7 +2830,7 @@
   .tele-m { gap: 6px 14px; flex-wrap: wrap; }
   .tele-i { gap: 5px; white-space: nowrap; }
   .chain-toolbar { margin-bottom: 6px; flex-shrink: 0; gap: 6px; }
-  .toolbar-search { flex: 1; min-width: 140px; max-width: 280px; }
+  .toolbar-search { flex: 1; min-width: 240px; max-width: 380px; }
   .seg-btn { padding: 3px 8px; font-size: var(--text-xs); }
   .toolbar-search input { padding-top: 5px; padding-bottom: 5px; font-size: var(--text-sm); }
   .list-scroll-area { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); padding-right: 0; }
