@@ -21,6 +21,7 @@ export interface HistoryEntryState extends RouteState {
 }
 
 const VALID_TABS = new Set<NavTabId>([
+  'strategy',
   'discovery',
   'assurance',
   'specs',
@@ -45,15 +46,23 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
   const rawMode = (route.mode ?? '').trim();
 
   switch (tab) {
+    case 'strategy': {
+      return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
+    }
     case 'discovery': {
+      if (rawView === 'strategy') {
+        return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
+      }
       const view = rawView === 'watch_diagnosis' || rawView === 'proposals' ? rawView : '';
       const item = view === '' ? rawItem : '';
       return { tab, item, component: '', view, mode: '' };
     }
     case 'assurance': {
-      const view = rawView === 'list' || rawView === 'strategy' ? rawView : '';
-      const item = view === 'strategy' ? '' : rawItem;
-      return { tab, item, component: '', view, mode: '' };
+      if (rawView === 'strategy') {
+        return { tab: 'strategy', item: '', component: '', view: '', mode: '' };
+      }
+      const view = rawView === 'list' ? rawView : '';
+      return { tab, item: rawItem, component: '', view, mode: '' };
     }
     case 'specs': {
       const mode = rawMode === 'flat' ? 'flat' : '';
@@ -67,7 +76,8 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       return { tab, item: rawItem, component: rawComponent, view: '', mode: '' };
     }
     case 'tasks': {
-      const view = rawView === 'board' || rawView === 'releases' ? rawView : '';
+      const view =
+        rawView === 'board' || rawView === 'releases' || rawView === 'flow' ? rawView : '';
       return { tab, item: '', component: '', view, mode: '' };
     }
     case 'intake': {
@@ -75,8 +85,10 @@ export function normalizeRoute(route: Partial<RouteState>): RouteState {
       return { tab, item: '', component: '', view: '', mode };
     }
     case 'stats': {
-      const view = rawView === 'flow' ? 'flow' : '';
-      return { tab, item: '', component: '', view, mode: '' };
+      if (rawView === 'flow') {
+        return { tab: 'tasks', item: '', component: '', view: 'flow', mode: '' };
+      }
+      return { tab, item: '', component: '', view: '', mode: '' };
     }
   }
 }
@@ -136,7 +148,6 @@ export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
       return '';
     case 'assurance':
       if (r.view === 'list') return 'リスト';
-      if (r.view === 'strategy') return '戦略・KPI';
       return '';
     case 'specs':
       if (r.view === 'dag') return '依存グラフ';
@@ -146,12 +157,12 @@ export function subViewBreadcrumbLabel(route: Partial<RouteState>): string {
     case 'tasks':
       if (r.view === 'board') return 'プロジェクトボード';
       if (r.view === 'releases') return 'リリース計画';
+      if (r.view === 'flow') return '開発フロー分析';
       return '';
     case 'intake':
       if (r.mode === 'manual') return '手動で直接作成';
       return '';
     case 'stats':
-      if (r.view === 'flow') return '開発フロー・ボトルネック';
       return '';
     default:
       return '';

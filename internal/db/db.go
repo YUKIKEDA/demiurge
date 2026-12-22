@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -449,7 +450,7 @@ func (s *Store) LatestManualRevisionAt(ctx context.Context, itemID string) (time
 
 // ListItemRevisions は指定アイテムのリビジョン履歴を新しい順 (version DESC) で返す。
 func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRevision, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
 		FROM item_revisions
 		WHERE item_id = ?
@@ -476,7 +477,7 @@ func (s *Store) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRev
 // GetItemRevision は指定アイテムの特定バージョンを取得する。
 func (s *Store) GetItemRevision(ctx context.Context, itemID string, version int) (ItemRevision, error) {
 	var rev ItemRevision
-	err := s.DB.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT id, item_id, version, title, body_md, status, changed_by, change_note, created_at
 		FROM item_revisions
 		WHERE item_id = ? AND version = ?`, itemID, version).Scan(
@@ -603,6 +604,60 @@ func (s *Store) GetItemByID(ctx context.Context, id string) (Item, error) {
 	return it, err
 }
 
+// CanonicalComponent maps legacy or alias component slugs to Demiurge's canonical Feature Area IDs.
+// Unknown custom slugs (e.g. from onboarded external repos) are lowercased and preserved.
+func CanonicalComponent(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	switch key {
+	case "", "(未分類)":
+		return ""
+	case "verify", "assurance", "github", "github-sync":
+		return "verify"
+	case "ui", "web-ui":
+		return "ui"
+	case "ai":
+		return "ai"
+	case "db", "specs":
+		return "db"
+	case "ops", "config", "auth", "core", "runner":
+		return "ops"
+	default:
+		return key
+	}
+}
+
+// CanonicalComponentBucket returns the canonical Feature Area ID or "(未分類)" for empty components.
+func CanonicalComponentBucket(raw string) string {
+	if c := CanonicalComponent(raw); c != "" {
+		return c
+	}
+	return "(未分類)"
+}
+
+// ComponentFilterValues returns the lowercase SQL component values to match when filtering by component.
+// Canonical Feature Area IDs expand to all their alias slugs; explicit custom/raw slugs match themselves.
+func ComponentFilterValues(component string) []string {
+	key := strings.ToLower(strings.TrimSpace(component))
+	if key == "" {
+		return nil
+	}
+	if CanonicalComponent(key) == key {
+		switch key {
+		case "verify":
+			return []string{"verify", "assurance", "github", "github-sync"}
+		case "ui":
+			return []string{"ui", "web-ui"}
+		case "ai":
+			return []string{"ai"}
+		case "db":
+			return []string{"db", "specs"}
+		case "ops":
+			return []string{"ops", "config", "auth", "core", "runner"}
+		}
+	}
+	return []string{key}
+}
+
 func (s *Store) ListItems(ctx context.Context, itemType, status, component string) ([]Item, error) {
 	var conds []string
 	var args []any
@@ -614,9 +669,18 @@ func (s *Store) ListItems(ctx context.Context, itemType, status, component strin
 		conds = append(conds, "status = ?")
 		args = append(args, status)
 	}
-	if component != "" {
-		conds = append(conds, "component = ?")
-		args = append(args, component)
+	if compTrim := strings.TrimSpace(component); compTrim != "" {
+		if compTrim == "(未分類)" {
+			conds = append(conds, "(TRIM(component) = '' OR component = '(未分類)')")
+		} else {
+			vals := ComponentFilterValues(compTrim)
+			placeholders := make([]string, len(vals))
+			for i, v := range vals {
+				placeholders[i] = "?"
+				args = append(args, v)
+			}
+			conds = append(conds, "LOWER(TRIM(component)) IN ("+strings.Join(placeholders, ", ")+")")
+		}
 	}
 
 	q := `SELECT id, key, item_type, title, body_md, status, component, priority, created_by, approved_by, approved_at, source_ref, metadata_json, created_at, updated_at FROM items`
@@ -1400,10 +1464,7 @@ func (s *Store) GetComponentStats(ctx context.Context) ([]ComponentStat, error) 
 
 	byComp := make(map[string]*ComponentStat)
 	for _, it := range items {
-		comp := it.Component
-		if comp == "" {
-			comp = "(未分類)"
-		}
+		comp := CanonicalComponentBucket(it.Component)
 		st, ok := byComp[comp]
 		if !ok {
 			st = &ComponentStat{Component: comp}
@@ -1432,6 +1493,20 @@ func (s *Store) GetComponentStats(ctx context.Context) ([]ComponentStat, error) 
 	for _, st := range byComp {
 		out = append(out, *st)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		iUn := out[i].Component == "(未分類)"
+		jUn := out[j].Component == "(未分類)"
+		if iUn != jUn {
+			return !iUn
+		}
+		if out[i].TotalItems != out[j].TotalItems {
+			return out[i].TotalItems > out[j].TotalItems
+		}
+		if out[i].SpecCount != out[j].SpecCount {
+			return out[i].SpecCount > out[j].SpecCount
+		}
+		return out[i].Component < out[j].Component
+	})
 	return out, nil
 }
 
@@ -1524,7 +1599,7 @@ func (s *Store) GetImplJob(ctx context.Context, id string) (ImplJob, error) {
 // GetAppSetting retrieves a JSON-encoded persistent setting by key, returning ErrNotFound if absent.
 func (s *Store) GetAppSetting(ctx context.Context, key string) (string, error) {
 	var valueJSON string
-	err := s.DB.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
+	err := s.reader().QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&valueJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -1629,7 +1704,7 @@ func (s *Store) ListAssuranceSnapshots(ctx context.Context, limit int) ([]Assura
 	if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT id, commit_sha, source, assurance_score, ears_valid_specs, total_specs,
 		       impl_covered, test_covered, live_tests_total, live_tests_passed, live_tests_failed, recorded_at
 		FROM assurance_snapshots
@@ -1839,7 +1914,7 @@ func (s *Store) UpdateDiscoveryInsight(ctx context.Context, in DiscoveryInsight)
 // GetDiscoveryInsightByKey returns a single discovery insight with its linked STORY keys.
 func (s *Store) GetDiscoveryInsightByKey(ctx context.Context, key string) (DiscoveryInsight, error) {
 	var out DiscoveryInsight
-	err := s.DB.QueryRowContext(ctx, `
+	err := s.reader().QueryRowContext(ctx, `
 		SELECT id, key, title, source_type, insight_kind, target_persona, evidence_source,
 		       competitor_name, severity, summary_md, status, created_by, created_at, updated_at
 		FROM discovery_insights
@@ -1851,7 +1926,7 @@ func (s *Store) GetDiscoveryInsightByKey(ctx context.Context, key string) (Disco
 	if err != nil {
 		return DiscoveryInsight{}, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.reader().QueryContext(ctx, `
 		SELECT i.key
 		FROM discovery_story_links l
 		JOIN items i ON i.id = l.story_id
@@ -1894,7 +1969,7 @@ func (s *Store) ListDiscoveryInsights(ctx context.Context, sourceType, query str
 	}
 	sqlStr += " ORDER BY severity ASC, updated_at DESC, key ASC"
 
-	rows, err := s.DB.QueryContext(ctx, sqlStr, args...)
+	rows, err := s.reader().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1918,7 +1993,7 @@ func (s *Store) ListDiscoveryInsights(ctx context.Context, sourceType, query str
 		return nil, err
 	}
 
-	linkRows, err := s.DB.QueryContext(ctx, `
+	linkRows, err := s.reader().QueryContext(ctx, `
 		SELECT l.insight_id, i.key
 		FROM discovery_story_links l
 		JOIN items i ON i.id = l.story_id
@@ -1986,7 +2061,7 @@ func (s *Store) GetDiscoveryTraceabilityGaps(ctx context.Context) (DiscoveryTrac
 		UnaddressedHighPriorityInsights: []DiscoveryInsight{},
 	}
 
-	sRows, err := s.DB.QueryContext(ctx, `
+	sRows, err := s.reader().QueryContext(ctx, `
 		SELECT i.id, i.key, i.item_type, i.title, i.body_md, i.status, i.component, i.priority,
 		       i.created_by, COALESCE(i.approved_by,''), i.approved_at, COALESCE(i.source_ref,''),
 		       i.metadata_json, i.created_at, i.updated_at
@@ -2010,7 +2085,7 @@ func (s *Store) GetDiscoveryTraceabilityGaps(ctx context.Context) (DiscoveryTrac
 		return gaps, err
 	}
 
-	iRows, err := s.DB.QueryContext(ctx, `
+	iRows, err := s.reader().QueryContext(ctx, `
 		SELECT d.id, d.key, d.title, d.source_type, d.insight_kind, d.target_persona, d.evidence_source,
 		       d.competitor_name, d.severity, d.summary_md, d.status, d.created_by, d.created_at, d.updated_at
 		FROM discovery_insights d

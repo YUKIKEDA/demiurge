@@ -359,7 +359,7 @@
   <div class="header disc-header">
     <div class="disc-title-row">
       <h2>
-        <Icon name="compass" size={18} class="ico-ok" />
+        <Icon name="compass" size={18} class="ico-muted" />
         {GLOSSARY.navDiscovery.label}
         <HelpTooltip
           text="生の現場の声と AI 市場シグナルを構造化管理し、ユーザーストーリー（STORY）の一次根拠をトレースします"
@@ -372,12 +372,12 @@
       {/if}
     </div>
     <div class="disc-header-right">
-      <div class="disc-subtabs" role="tablist" aria-label="市場・顧客分析ビュー" data-testid="discovery-subview-tabs">
+      <div class="ui-segmented" role="tablist" aria-label="市場・顧客分析ビュー" data-testid="discovery-subview-tabs">
         <button
           type="button"
           role="tab"
           aria-selected={subView === 'insights'}
-          class="disc-subtab {subView === 'insights' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'insights' ? 'active' : ''}"
           data-testid="discovery-subtab-insights"
           onclick={() => switchSubView('insights')}
         >
@@ -387,7 +387,7 @@
           type="button"
           role="tab"
           aria-selected={subView === 'watch_diagnosis'}
-          class="disc-subtab {subView === 'watch_diagnosis' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'watch_diagnosis' ? 'active' : ''}"
           data-testid="discovery-subtab-watch"
           onclick={() => switchSubView('watch_diagnosis')}
         >
@@ -397,7 +397,7 @@
           type="button"
           role="tab"
           aria-selected={subView === 'proposals'}
-          class="disc-subtab {subView === 'proposals' ? 'active' : ''}"
+          class="ui-seg-btn {subView === 'proposals' ? 'active' : ''}"
           data-testid="discovery-subtab-proposals"
           onclick={() => switchSubView('proposals')}
         >
@@ -405,13 +405,13 @@
         </button>
       </div>
       <div class="row-actions" style="margin-top:0;">
-        <button type="button" class="btn secondary small" onclick={openSyncModal}>
+        <button type="button" class="btn ghost small" onclick={openSyncModal}>
           <Icon name="git-branch" size={14} />
           GitOps 同期
         </button>
         <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
         {#if subView === 'insights'}
-          <button type="button" class="btn primary small" onclick={openCreateModal}>
+          <button type="button" class="btn secondary small" onclick={openCreateModal}>
             <Icon name="plus" size={14} />
             新規インサイト
           </button>
@@ -427,10 +427,10 @@
       {#if data.gaps.unaddressed_high_priority_insights.length > 0}
         <div class="gap-inline-group">
           <span class="gap-inline-label warn">
-            <Icon name="alert-triangle" size={13} class="ico-warn" />
-            高優先度・未起票 ({data.gaps.unaddressed_high_priority_insights.length})
+            <span class="gap-dot warn"></span>
+            未起票の高優先度 {data.gaps.unaddressed_high_priority_insights.length}件
           </span>
-          {#each data.gaps.unaddressed_high_priority_insights as ins (ins.key)}
+          {#each data.gaps.unaddressed_high_priority_insights.slice(0, 1) as ins (ins.key)}
             <button
               type="button"
               class="gap-chip"
@@ -441,15 +441,18 @@
               <span>{ins.title}</span>
             </button>
           {/each}
+          {#if data.gaps.unaddressed_high_priority_insights.length > 1}
+            <span class="gap-more">+{data.gaps.unaddressed_high_priority_insights.length - 1}</span>
+          {/if}
         </div>
       {/if}
       {#if data.gaps.unlinked_stories.length > 0}
         <div class="gap-inline-group">
           <span class="gap-inline-label">
-            <Icon name="info" size={13} class="ico-info" />
-            根拠未接続 STORY ({data.gaps.unlinked_stories.length})
+            <span class="gap-dot info"></span>
+            根拠未接続 STORY {data.gaps.unlinked_stories.length}件
           </span>
-          {#each data.gaps.unlinked_stories as st (st.key)}
+          {#each data.gaps.unlinked_stories.slice(0, 1) as st (st.key)}
             <button
               type="button"
               class="gap-chip"
@@ -460,6 +463,9 @@
               <span>{st.title}</span>
             </button>
           {/each}
+          {#if data.gaps.unlinked_stories.length > 1}
+            <span class="gap-more">+{data.gaps.unlinked_stories.length - 1}</span>
+          {/if}
         </div>
       {/if}
     </section>
@@ -518,15 +524,13 @@
             >
               <div class="row-top">
                 <code class="ins-key">{ins.key}</code>
-                <span class="badge {ins.source_type === 'manual_voice' ? 'ok' : 'info'}">
-                  {sourceLabel(ins.source_type)}
-                </span>
-                <span class="badge neutral">重要度 P{ins.severity}</span>
+                <span class="row-prio {ins.severity <= 2 ? 'high' : ''}">P{ins.severity}</span>
+                <span class="row-src">{sourceLabel(ins.source_type)}</span>
               </div>
               <div class="row-title">{ins.title}</div>
               <div class="row-meta muted">
-                <span>対象: {ins.target_persona}</span>
-                <span>STORY: {ins.linked_stories?.length ?? 0}件</span>
+                <span>{ins.target_persona}</span>
+                <span>STORY {ins.linked_stories?.length ?? 0}</span>
               </div>
             </button>
           {/each}
@@ -537,18 +541,24 @@
     <!-- Right Pane: Detail & STORY Traceability -->
     <section class="disc-detail-pane card">
       {#if !selectedInsight}
-        <div class="empty-detail muted">左の一覧からインサイトを選択するか、「新規インサイト登録」から作成してください。</div>
+        <div class="empty-guide">
+          <h4>顧客の声・市場シグナルから仕様へ繋げる</h4>
+          <ol class="guide-steps">
+            <li><strong>記録する</strong><span>現場ヒアリングや競合の動向をインサイトとして残す</span></li>
+            <li><strong>仕様化する</strong><span>選択中のインサイトから AI 仕様作成へ送る</span></li>
+            <li><strong>根拠を繋ぐ</strong><span>ユーザーストーリー（STORY）と紐づけて追跡する</span></li>
+          </ol>
+          <p class="muted small-txt">左の一覧からインサイトを選択するか、右上の「新規インサイト」から登録してください。</p>
+        </div>
       {:else}
         <div class="detail-head">
-          <div>
-            <div class="detail-badges">
+          <div class="detail-head-copy">
+            <div class="detail-meta-line">
               <code>{selectedInsight.key}</code>
-              <span class="badge {selectedInsight.source_type === 'manual_voice' ? 'ok' : 'info'}">
-                {sourceLabel(selectedInsight.source_type)}
-              </span>
-              <span class="badge neutral">{kindLabel(selectedInsight.insight_kind)}</span>
+              <span>{sourceLabel(selectedInsight.source_type)}</span>
+              <span>{kindLabel(selectedInsight.insight_kind)}</span>
               <span class="badge {selectedInsight.severity <= 2 ? 'warn' : 'neutral'}">
-                重要度 P{selectedInsight.severity}
+                P{selectedInsight.severity}
               </span>
               <span class="badge {selectedInsight.status === 'addressed' ? 'ok' : 'neutral'}">
                 {insightStatusJa(selectedInsight.status)}
@@ -556,10 +566,21 @@
             </div>
             <h3>{selectedInsight.title}</h3>
           </div>
-          <div class="row-actions" style="margin-top:0;">
+          <div class="detail-actions">
+            {#if onSendToIntake}
+              <button
+                type="button"
+                class="btn {selectedInsight.status === 'addressed' ? 'secondary' : 'primary'} small"
+                data-testid="insight-to-intake-btn"
+                onclick={() => onSendToIntake(`[${selectedInsight.key}] ${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim())}
+              >
+                <Icon name="sparkles" size={13} />
+                AI 仕様作成へ進む
+              </button>
+            {/if}
             <button
               type="button"
-              class="btn ghost small"
+              class="btn secondary small"
               onclick={() => {
                 upstreamPrefill = {
                   sourceType: 'voice',
@@ -569,40 +590,28 @@
                 switchSubView('proposals');
               }}
             >
-              <Icon name="layers" size={13} />
-              提案キューへ送る
+              一括提案キューへ
             </button>
-            {#if onSendToIntake}
-              <button
-                type="button"
-                class="btn secondary small"
-                data-testid="insight-to-intake-btn"
-                onclick={() => onSendToIntake(`[${selectedInsight.key}] ${selectedInsight.title}\n${selectedInsight.summary_md || ''}`.trim())}
-              >
-                <Icon name="sparkles" size={13} />
-                仕様作成へ送る
-              </button>
-            {/if}
-            <button type="button" class="btn secondary small" onclick={() => openEditModal(selectedInsight)}>
+            <button type="button" class="btn ghost small" onclick={() => openEditModal(selectedInsight)}>
               <Icon name="pencil" size={13} />
               編集
             </button>
           </div>
         </div>
 
-        <div class="meta-grid">
-          <div class="meta-cell">
+        <div class="meta-strip">
+          <div class="meta-item">
             <span class="meta-lbl">対象ペルソナ</span>
-            <strong>{selectedInsight.target_persona}</strong>
+            <span>{selectedInsight.target_persona}</span>
           </div>
-          <div class="meta-cell">
+          <div class="meta-item">
             <span class="meta-lbl">根拠出典</span>
-            <strong>{selectedInsight.evidence_source}</strong>
+            <span>{selectedInsight.evidence_source}</span>
           </div>
           {#if selectedInsight.competitor_name}
-            <div class="meta-cell">
+            <div class="meta-item">
               <span class="meta-lbl">競合対象</span>
-              <strong>{selectedInsight.competitor_name}</strong>
+              <span>{selectedInsight.competitor_name}</span>
             </div>
           {/if}
         </div>
@@ -615,17 +624,16 @@
         <div class="story-trace-box">
           <div class="trace-head">
             <h4>
-              <Icon name="git-branch" size={15} />
               紐づけられたユーザーストーリー（STORY）
             </h4>
             <button
               type="button"
-              class="btn primary small"
+              class="btn secondary small"
               disabled={creatingStory}
               onclick={createStoryFromInsight}
             >
-              <Icon name="sparkles" size={13} />
-              {creatingStory ? '起票中...' : 'このインサイトから STORY を起票'}
+              <Icon name="plus" size={13} />
+              {creatingStory ? '起票中...' : 'STORY を直接起票'}
             </button>
           </div>
 
@@ -842,32 +850,50 @@
   .gaps-strip {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    padding: 5px 10px;
-    border-radius: 8px;
-    border: 1px solid rgba(245, 158, 11, 0.32);
-    background: var(--surface, #111827);
+    flex-wrap: nowrap;
+    gap: 16px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    overflow-x: auto;
+    scrollbar-width: none;
     flex-shrink: 0;
   }
   .gap-inline-group {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    min-width: 0;
+    gap: 8px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .gap-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .gap-dot.warn {
+    background: var(--amber);
+  }
+  .gap-dot.info {
+    background: var(--blue);
+  }
+  .gap-more {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .gap-inline-label {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-sec);
     white-space: nowrap;
   }
   .gap-inline-label.warn {
-    color: var(--amber);
+    color: var(--text);
   }
   .gap-chip {
     display: inline-flex;
@@ -876,11 +902,15 @@
     font-size: var(--text-xs);
     padding: 3px 8px;
     border-radius: 999px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
-    color: inherit;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    color: var(--text);
     cursor: pointer;
     max-width: 100%;
+  }
+  .gap-chip:hover {
+    background: var(--panel-3);
+    border-color: var(--border-control);
   }
   .gap-chip span {
     overflow: hidden;
@@ -915,15 +945,22 @@
     font-size: var(--text-xs);
     padding: 4px 10px;
     border-radius: 999px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
-    color: inherit;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    color: var(--text-sec);
+    font-weight: 500;
     cursor: pointer;
   }
+  .pill:hover:not(.active) {
+    color: var(--text);
+    background: var(--panel-3);
+    border-color: var(--border-control);
+  }
   .pill.active {
-    background: rgba(88, 166, 255, 0.18);
-    border-color: rgba(88, 166, 255, 0.48);
+    background: rgba(88, 166, 255, 0.22);
+    border-color: rgba(110, 178, 247, 0.72);
     color: #8cc5ff;
+    font-weight: 600;
   }
   .search-row {
     display: flex;
@@ -946,17 +983,21 @@
     text-align: left;
     padding: 9px 10px;
     border-radius: 8px;
-    border: 1px solid var(--border, #263042);
-    background: transparent;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
     color: inherit;
     cursor: pointer;
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
+  .insight-row:hover {
+    border-color: var(--border-control);
+    background: var(--panel-hover);
+  }
   .insight-row.active {
-    border-color: var(--blue, #3b82f6);
-    background: rgba(59, 130, 246, 0.08);
+    border-color: var(--blue);
+    background: rgba(110, 178, 247, 0.12);
   }
   .row-top {
     display: flex;
@@ -977,47 +1018,110 @@
     justify-content: space-between;
     font-size: var(--text-xs);
   }
+  .row-prio {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .row-prio.high {
+    color: #e2c078;
+    font-weight: 600;
+  }
+  .row-src {
+    font-size: var(--text-xs);
+    color: var(--text-dim);
+    margin-left: auto;
+  }
   .disc-detail-pane {
     overflow-y: auto;
+    padding: 20px 24px;
+    gap: 16px;
   }
   .detail-head {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .detail-head-copy {
+    width: 100%;
+    min-width: 0;
   }
   .detail-head h3 {
-    margin: 6px 0 0;
+    margin: 8px 0 0;
+    font-size: var(--text-lg);
+    line-height: 1.45;
+    text-wrap: balance;
   }
-  .detail-badges {
+  .detail-meta-line {
     display: flex;
-    gap: 6px;
+    gap: 10px;
     flex-wrap: wrap;
     align-items: center;
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
-  .meta-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 8px;
+  .detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
   }
-  .meta-cell {
-    padding: 8px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--border, #263042);
+  .meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .meta-item {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    color: var(--text);
   }
   .meta-lbl {
     font-size: var(--text-xs);
-    color: var(--muted, #94a3b8);
+    color: var(--muted);
   }
   .detail-body {
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border, #263042);
+    padding: 0;
+    border: none;
     font-size: var(--text-sm);
+    line-height: 1.7;
+    max-width: 68ch;
+  }
+  .empty-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 32px 24px;
+    max-width: 520px;
+  }
+  .empty-guide h4 {
+    margin: 0;
+    font-size: var(--text-md);
+    color: var(--text);
+  }
+  .guide-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: var(--text-sm);
+  }
+  .guide-steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .guide-steps li span {
+    color: var(--muted);
+    font-size: var(--text-xs);
   }
   .story-trace-box {
     border-top: 1px solid var(--border, #263042);
@@ -1078,31 +1182,7 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .disc-subtabs {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 2px;
-    gap: 2px;
-  }
-  .disc-subtab {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    padding: 4px 10px;
-    border-radius: 5px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .disc-subtab.active {
-    background: var(--bg-elev);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
-  }
   .pad-msg,
-  .empty-detail,
   .small-txt {
     font-size: var(--text-xs);
   }

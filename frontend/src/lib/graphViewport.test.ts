@@ -40,21 +40,35 @@ describe('graphViewport screen-space projection and interaction rules', () => {
     const normal = computeNodeTypography(1.0);
     expect(normal.keyFontPx).toBe(11.5);
     expect(normal.showSubtitle).toBe(true);
+    expect(normal.showTitle).toBe(true);
+    expect(normal.compactFeatureDot).toBe(false);
+    expect(normal.shortColumnHeader).toBe(false);
+
+    const medium = computeNodeTypography(0.58);
+    expect(medium.showTitle).toBe(true);
+    expect(medium.showSubtitle).toBe(false);
+    expect(medium.compactFeatureDot).toBe(true);
+    expect(medium.shortColumnHeader).toBe(true);
 
     const tiny = computeNodeTypography(0.35);
     expect(tiny.keyFontPx).toBeGreaterThanOrEqual(8);
+    expect(tiny.showTitle).toBe(false);
     expect(tiny.showSubtitle).toBe(false);
+    expect(tiny.compactFeatureDot).toBe(true);
+    expect(tiny.shortColumnHeader).toBe(true);
 
     const zoomed = computeNodeTypography(1.6);
     expect(zoomed.keyFontPx).toBeGreaterThan(normal.keyFontPx);
     expect(zoomed.iconPx).toBeGreaterThan(normal.iconPx);
   });
 
-  it('gates wheel zoom to Ctrl/Cmd/pinch in normal mode and allows plain wheel when maximized', () => {
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, false)).toBe(false);
-    expect(shouldWheelZoom({ ctrlKey: true, metaKey: false }, false)).toBe(true);
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: true }, false)).toBe(true);
-    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, true)).toBe(true);
+  it('allows direct wheel zoom in both normal and maximized modes and ignores zero deltaY', () => {
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: -120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: true, metaKey: false, deltaY: -120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: true, deltaY: 120 }, false)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: -120 }, true)).toBe(true);
+    expect(shouldWheelZoom({ ctrlKey: false, metaKey: false, deltaY: 0 }, false)).toBe(false);
   });
 
   it('clamps sidebar and inspector widths safely', () => {

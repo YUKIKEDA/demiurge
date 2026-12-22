@@ -153,7 +153,9 @@ describe('Design System (Issue #67 / SPEC-020)', () => {
       ).toBeGreaterThanOrEqual(3.0);
     }
 
-    expect(comp('StatsTreemapTab')).toMatch(/\.mode-seg-btn\.active\s*\{[^}]*color:\s*#0b0d12/s);
+    expect(css).toMatch(/\.ui-seg-btn\.active\s*\{[^}]*color:\s*#0b0d12/s);
+    expect(css).toMatch(/\.btn\.secondary\s*\{[^}]*border-color:\s*var\(--border-control\)/s);
+    expect(css).toMatch(/\.ui-segmented\s*\{[^}]*border:\s*1px solid var\(--border-control\)/s);
     expect(comp('DiscoveryTab')).toMatch(/\.pill\.active\s*\{[^}]*color:\s*#8cc5ff/s);
     expect(comp('CommandPalette')).not.toMatch(
       /\.cp-group-label\s*\{[^}]*text-transform:\s*uppercase/s,

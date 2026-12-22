@@ -253,14 +253,21 @@ func (s *Server) handleFlowAnalytics(w http.ResponseWriter, r *http.Request) {
 		buildStageMetric("waiting_release", "4. リリース待ち", "PR マージ → Release 公開", waitReleaseHours),
 	}
 
-	// Identify slowest bottleneck stage
-	focusStage := "3. 実装・レビュー"
+	// Identify slowest bottleneck stage only when real stall/delay exists
+	focusStage := "滞留なし（順調）"
 	maxMed := -1.0
+	hasBottleneckStage := false
 	for _, st := range stages {
-		if st.MedianHours > maxMed {
-			maxMed = st.MedianHours
-			focusStage = st.Label
+		if st.Status != "ok" || st.MedianHours >= 24 {
+			hasBottleneckStage = true
+			if st.MedianHours > maxMed {
+				maxMed = st.MedianHours
+				focusStage = st.Label
+			}
 		}
+	}
+	if !hasBottleneckStage && len(bottlenecks) > 0 {
+		focusStage = bottlenecks[0].Stage
 	}
 
 	// Sort bottlenecks by stalled_days DESC and cap to Top 3
@@ -271,29 +278,36 @@ func (s *Server) handleFlowAnalytics(w http.ResponseWriter, r *http.Request) {
 		bottlenecks = bottlenecks[:3]
 	}
 
-	// Finalize component list & find highest-rework component
+	// Finalize component list & find highest-rework component without false alarms on clean local DBs
 	byComponent := make([]ComponentFlowMetric, 0, len(canonicalFlowComponents))
 	topReworkComp := ""
-	topReworkScore := -1.0
+	topReworkScore := 0.0
+	hasAnyRisk := false
 	for _, c := range canonicalFlowComponents {
 		m := compAgg[c.ID]
 		m.AvgLeadHours = round1(m.AvgLeadHours)
-		if m.NGRatePct >= 20 || m.AvgLeadHours >= 72 || m.ReworkCount >= 5 {
-			m.Status = "bottleneck"
-		} else if m.NGRatePct >= 10 || m.AvgLeadHours >= 24 || m.ReworkCount >= 2 {
-			m.Status = "warn"
+		reworkPerSpec := 0.0
+		if m.SpecCount > 0 {
+			reworkPerSpec = float64(m.ReworkCount) / float64(m.SpecCount)
 		}
-		score := float64(m.ReworkCount)*10 + m.NGRatePct
-		if score > topReworkScore {
+		if m.NGRatePct >= 20 || m.AvgLeadHours >= 72 || (m.NGRatePct >= 10 && reworkPerSpec >= 3.0) {
+			m.Status = "bottleneck"
+			hasAnyRisk = true
+		} else if m.NGRatePct >= 10 || m.AvgLeadHours >= 24 || (m.NGRatePct > 0 && reworkPerSpec >= 2.0) || reworkPerSpec >= 6.0 {
+			m.Status = "warn"
+			hasAnyRisk = true
+		}
+		score := m.NGRatePct*2 + m.AvgLeadHours*0.5 + reworkPerSpec*5
+		if (m.NGRatePct > 0 || m.Status != "ok") && score > topReworkScore {
 			topReworkScore = score
 			topReworkComp = m.Label
 		}
 		byComponent = append(byComponent, *m)
 	}
 
-	insight := "仕様の改訂回数や検証 NG が多い領域ほど下流の実装・レビュー滞留が長期化する傾向があります。"
-	if topReworkComp != "" && topReworkScore > 0 {
-		insight = "現在「" + topReworkComp + "」領域で仕様手戻り・検証 NG 率が最も高く、上流仕様の受け入れ条件を事前に明確化することがリードタイム短縮に有効です。"
+	insight := "現在、検証 NG や重大なリードタイム滞留が発生している機能領域はありません。"
+	if hasAnyRisk && topReworkComp != "" {
+		insight = "現在「" + topReworkComp + "」領域で検証 NG 率またはリードタイムが最も高く、上流仕様の受け入れ条件を事前に明確化することが改善に有効です。"
 	}
 
 	writeJSON(w, http.StatusOK, FlowBottleneckReport{

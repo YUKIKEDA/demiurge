@@ -105,10 +105,8 @@
   let inspResizeStartWidth = INSPECTOR_DEFAULT_WIDTH;
   let inspResizePointerId: number | null = null;
 
-  // Maximize mode & wheel hint state
+  // Maximize mode state
   let isMaximized = $state(false);
-  let wheelHintVisible = $state(false);
-  let wheelHintTimer: number | undefined;
 
   // Viewport transform (pan + zoom) — projected to integer CSS pixels without CSS scale()
   const MIN_ZOOM = 0.25;
@@ -116,6 +114,8 @@
   const DRAG_THRESHOLD_PX = 5;
 
   let containerEl = $state<HTMLDivElement | null>(null);
+  let viewportW = $state(1440);
+  let viewportH = $state(900);
   let zoom = $state(0.8);
   let panX = $state(12);
   let panY = $state(12);
@@ -138,14 +138,6 @@
       // Ignore storage errors
     }
   });
-
-  function showWheelHint() {
-    wheelHintVisible = true;
-    clearTimeout(wheelHintTimer);
-    wheelHintTimer = window.setTimeout(() => {
-      wheelHintVisible = false;
-    }, 1800);
-  }
 
   function clampZoom(z: number): number {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 1000) / 1000));
@@ -204,7 +196,6 @@
 
   function toggleMaximize() {
     isMaximized = !isMaximized;
-    wheelHintVisible = false;
     window.requestAnimationFrame(() => {
       fitToView();
     });
@@ -243,11 +234,8 @@
   });
 
   function handleWheel(e: WheelEvent) {
-    if (!shouldWheelZoom(e, isMaximized)) {
-      // Normal embedded view: allow page scrolling without hijacking wheel
-      showWheelHint();
-      return;
-    }
+    if ((e.target as HTMLElement | null)?.closest('.graph-controls')) return;
+    if (!shouldWheelZoom(e, isMaximized)) return;
     e.preventDefault();
     // @relation(SPEC-020) Normalize wheel delta so 1 notch adjusts zoom by ~6-8% for fine control
     const clampedDelta = Math.max(-100, Math.min(100, e.deltaY));
@@ -255,6 +243,21 @@
     const factor = Math.exp(-clampedDelta * intensity);
     zoomAroundPoint(zoom * factor, e.clientX, e.clientY);
   }
+
+  // Track viewport size for node/edge culling
+  $effect(() => {
+    const el = containerEl;
+    if (!el) return;
+    const syncSize = () => {
+      if (el.clientWidth > 0) viewportW = el.clientWidth;
+      if (el.clientHeight > 0) viewportH = el.clientHeight;
+    };
+    syncSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
 
   // Attach non-passive wheel listener so Ctrl/Cmd+wheel, pinch, and maximized wheel zoom cleanly
   $effect(() => {
@@ -325,6 +328,25 @@
     }
   }
 
+  function featureDotColor(raw?: string): string {
+    switch ((raw || '').trim().toLowerCase()) {
+      case 'verify':
+      case 'assurance':
+      case 'github':
+        return '#4cc38a';
+      case 'ui':
+      case 'web-ui':
+        return '#6eb2f7';
+      case 'ai':
+        return '#f59e0b';
+      case 'db':
+      case 'specs':
+        return '#5eead4';
+      default:
+        return '#94a3b8';
+    }
+  }
+
   function onNodeClick(node: GraphNode) {
     if (suppressNextClick) {
       suppressNextClick = false;
@@ -333,7 +355,17 @@
     if (selectedId === node.id) {
       setSelection(null);
     } else {
+      const openingInspector = !selectedId;
       setSelection(node.id);
+      if (openingInspector && containerEl) {
+        const viewW = containerEl.clientWidth;
+        const projRight = panX + (node.x + node.w) * zoom;
+        const targetInspW = inspectorCollapsed ? 36 : inspectorWidth;
+        const safeRight = viewW - targetInspW - 24;
+        if (projRight > safeRight && safeRight > 120) {
+          panX = Math.round(panX - (projRight - safeRight));
+        }
+      }
     }
   }
 
@@ -434,11 +466,26 @@
     })),
   );
 
+  const CULL_MARGIN_X = 240;
+  const CULL_MARGIN_Y = 180;
+
   let projectedNodes = $derived(
     graph.nodes.map((node) => ({
       node,
       rect: projectRectToScreen(node.x, node.y, node.w, node.h, panX, panY, zoom),
     })),
+  );
+
+  let visibleNodes = $derived(
+    projectedNodes.filter(({ node, rect }) => {
+      if (node.id === selectedId) return true;
+      return (
+        rect.left + rect.width >= -CULL_MARGIN_X &&
+        rect.left <= viewportW + CULL_MARGIN_X &&
+        rect.top + rect.height >= -CULL_MARGIN_Y &&
+        rect.top <= viewportH + CULL_MARGIN_Y
+      );
+    }),
   );
 
   let projectedEdges = $derived.by(() => {
@@ -449,6 +496,18 @@
         const fromRect = rectMap.get(edge.from);
         const toRect = rectMap.get(edge.to);
         if (!fromRect || !toRect) return null;
+        const minX = Math.min(fromRect.left, toRect.left);
+        const maxX = Math.max(fromRect.left + fromRect.width, toRect.left + toRect.width);
+        const minY = Math.min(fromRect.top, toRect.top);
+        const maxY = Math.max(fromRect.top + fromRect.height, toRect.top + toRect.height);
+        if (
+          maxX < -CULL_MARGIN_X ||
+          minX > viewportW + CULL_MARGIN_X ||
+          maxY < -CULL_MARGIN_Y ||
+          minY > viewportH + CULL_MARGIN_Y
+        ) {
+          return null;
+        }
         return {
           edge,
           path: projectBezierPath(fromRect, toRect),
@@ -504,16 +563,16 @@
   }
 
   function edgeColor(status: NodeHealth, highlighted: boolean): string {
-    if (!highlighted) return '#283042';
+    if (!highlighted) return '#33363d';
     switch (status) {
       case 'ok':
         return '#4cc38a';
       case 'ng':
-        return '#f87171';
+        return '#f27272';
       case 'warn':
-        return '#f59e0b';
+        return '#e5a93c';
       default:
-        return '#58a6ff';
+        return '#6eb2f7';
     }
   }
 
@@ -534,16 +593,42 @@
 
 <div class="graph-shell" class:maximized={isMaximized}>
   <div class="graph-topbar">
-    <div class="graph-legend" aria-label="ノード状態凡例">
-      <span class="legend-item"><span class="legend-dot ok"></span>整合済</span>
-      <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
-      <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
-      <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
-      <HelpTooltip
-        text="ドラッグで移動・Ctrl/Cmd+ホイールで拡縮（最大化時はホイール単体で拡縮）・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
-        label="グラフ操作ヘルプ"
-        align="left"
-      />
+    <div class="topbar-left">
+      <div class="graph-legend" aria-label="ノード状態凡例">
+        <span class="legend-item"><span class="legend-dot ok"></span>整合済</span>
+        <span class="legend-item"><span class="legend-dot muted"></span>静的OK</span>
+        <span class="legend-item"><span class="legend-dot warn"></span>要確認</span>
+        <span class="legend-item"><span class="legend-dot ng"></span>不整合</span>
+        <HelpTooltip
+          text="ドラッグで移動・ホイールで拡縮・ノードクリックで系譜ハイライト＆詳細表示・Escで解除できます。"
+          label="グラフ操作ヘルプ"
+          align="left"
+        />
+      </div>
+      {#if graph.features.length > 0}
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <div class="feature-axis-inline" role="toolbar" aria-label="機能領域フィルタ" data-testid="graph-feature-filter">
+          <button
+            type="button"
+            class="feature-chip {selectedFeature === '' ? 'active' : ''}"
+            onclick={() => (selectedFeature = '')}
+          >
+            すべて
+          </button>
+          {#each graph.features as feat (feat.id)}
+            <button
+              type="button"
+              class="feature-chip {selectedFeature === feat.id ? 'active' : ''}"
+              onclick={() => (selectedFeature = selectedFeature === feat.id ? '' : feat.id)}
+              title={`「${feat.label}」に関わるストーリー・要件・仕様・実装・テストをハイライト`}
+              data-testid={`feature-chip-${feat.id}`}
+            >
+              <span>{feat.label}</span>
+              <span class="feature-chip-cnt">{feat.specCount}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
     <div class="graph-controls">
       <button type="button" class="btn ghost small" onclick={() => zoomByStep(-0.05)} title="縮小">
@@ -569,34 +654,6 @@
       </button>
     </div>
   </div>
-
-  {#if graph.features.length > 0}
-    <div class="feature-axis-bar" role="toolbar" aria-label="機能領域フィルタ" data-testid="graph-feature-filter">
-      <span class="feature-axis-label">
-        <Icon name="layers" size={12} class="ico-blue" />
-        機能領域:
-      </span>
-      <button
-        type="button"
-        class="feature-chip {selectedFeature === '' ? 'active' : ''}"
-        onclick={() => (selectedFeature = '')}
-      >
-        すべて
-      </button>
-      {#each graph.features as feat (feat.id)}
-        <button
-          type="button"
-          class="feature-chip {selectedFeature === feat.id ? 'active' : ''}"
-          onclick={() => (selectedFeature = selectedFeature === feat.id ? '' : feat.id)}
-          title={`「${feat.label}」に関わるストーリー・要件・仕様・実装・テストをハイライト`}
-          data-testid={`feature-chip-${feat.id}`}
-        >
-          <span>{feat.label}</span>
-          <span class="feature-chip-cnt">{feat.specCount}</span>
-        </button>
-      {/each}
-    </div>
-  {/if}
 
   <div
     class="graph-body"
@@ -649,9 +706,11 @@
         {#each projectedColumns as pc (pc.col.layer)}
           <div
             class="col-header"
-            style="left:{pc.rect.left}px; top:{pc.rect.top}px; width:{pc.rect.width}px; padding:{typo.headerPadY}px {typo.headerPadX}px; border-radius:{typo.headerRadiusPx}px;"
+            style="left:{pc.rect.left}px; top:{pc.rect.top}px; width:{typo.shortColumnHeader ? pc.rect.width + Math.round(44 * zoom) : pc.rect.width}px; padding:{typo.headerPadY}px {typo.shortColumnHeader ? 4 : typo.headerPadX}px; border-radius:{typo.headerRadiusPx}px;"
           >
-            <Icon name={layerIcon(pc.col.layer)} size={typo.headerIconPx} class="ico-muted" />
+            {#if !typo.shortColumnHeader}
+              <Icon name={layerIcon(pc.col.layer)} size={typo.headerIconPx} class="ico-muted" />
+            {/if}
             <span class="col-title" style="font-size:{typo.headerTitlePx}px;">{pc.col.label}</span>
             {#if typo.showColumnSublabel}
               <span class="col-sub" style="font-size:{typo.headerSubPx}px;">{pc.col.sublabel}</span>
@@ -660,7 +719,7 @@
         {/each}
 
         <!-- Nodes HTML Layer (Integer pixel placement + native DPR typography, zero CSS scale) -->
-        {#each projectedNodes as pn (pn.node.id)}
+        {#each visibleNodes as pn (pn.node.id)}
           {@const node = pn.node}
           {@const rect = pn.rect}
           {@const isHighlighted = !lineage || lineage.nodeIds.has(node.id)}
@@ -705,13 +764,32 @@
                 <span class="g-key-txt">{node.key}</span>
               </span>
               {#if (node.layer === 'req' || node.layer === 'spec') && node.featureLabel}
-                <span class="g-feature-pill" data-testid="node-feature-pill" title={`機能領域: ${node.featureLabel}`}>
+                <span
+                  class="g-feature-pill"
+                  class:is-dot={typo.compactFeatureDot}
+                  style={typo.compactFeatureDot ? `background:${featureDotColor(node.feature)};` : undefined}
+                  data-testid="node-feature-pill"
+                  title={`機能領域: ${node.featureLabel}`}
+                  aria-label={`機能領域: ${node.featureLabel}`}
+                >
                   {node.featureLabel}
+                </span>
+              {:else if node.layer === 'story' && node.features && node.features.length > 0 && !typo.showSubtitle}
+                <span
+                  class="g-feature-pill is-dot"
+                  style={`background:${featureDotColor(node.features[0].id)};`}
+                  data-testid="node-feature-pill"
+                  title={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}
+                  aria-label={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}
+                >
+                  {node.features[0].label}
                 </span>
               {/if}
             </div>
-            <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
-            {#if node.layer === 'story' && node.features && node.features.length > 0}
+            {#if typo.showTitle}
+              <div class="g-node-title" style="font-size:{typo.titleFontPx}px;">{node.title}</div>
+            {/if}
+            {#if node.layer === 'story' && node.features && node.features.length > 0 && typo.showSubtitle}
               <div class="g-story-features" title={`実現機能: ${node.features.map((f) => f.label).join(' / ')}`}>
                 {#each node.features.slice(0, 2) as ft (ft.id)}
                   <span class="g-feature-pill" data-testid="node-feature-pill">{ft.label}</span>
@@ -726,12 +804,6 @@
           </button>
         {/each}
       </div>
-
-      {#if wheelHintVisible && !isMaximized}
-        <div class="wheel-hint" role="status" aria-live="polite">
-          Ctrl / Cmd + ホイールでズーム（最大化時はホイール単独でズーム）
-        </div>
-      {/if}
     </div>
 
     <!-- Docked Right-Side Node Inspector (collapsible + drag-resizable) -->
@@ -811,6 +883,7 @@
                   <Icon name="external-link" size={12} />
                   {GLOSSARY.navSpecs.label}で開く
                 </button>
+                <span class="insp-esc-hint muted">Esc / 背景クリックで解除</span>
               </div>
             {/if}
 
@@ -820,7 +893,7 @@
                 <div>
                   <div class="insp-label"><Icon name="users" size={13} /> 対象ユーザー</div>
                   <ul class="insp-list">
-                    {#each report.product.personas as p (p.role)}
+                    {#each report.product.personas as p, i (`${p.role}-${i}`)}
                       <li><strong>{p.role}:</strong> {p.goal}</li>
                     {/each}
                   </ul>
@@ -900,31 +973,49 @@
               />
               <EarsCardList lint={sp.ears} acCoverage={sp.ac_coverage} compact={true} />
               <EvidencePanel implementations={sp.implementations} tests={sp.tests} />
-            {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && getSelectedEvidence(selectedNode)}
-              {@const detail = getSelectedEvidence(selectedNode)!}
+            {:else if (selectedNode.layer === 'impl' || selectedNode.layer === 'test') && selectedNode.refKey && specByKey.get(selectedNode.refKey)}
+              {@const sp = specByKey.get(selectedNode.refKey)!}
+              {@const isImpl = selectedNode.layer === 'impl'}
+              {@const evList = isImpl ? sp.implementations : sp.tests}
               <SpecMetaStrip
                 itemType="spec"
-                status={detail.spec.spec.status}
-                component={detail.spec.spec.component}
-                verdict={detail.spec.assurance_status}
-                prNumber={detail.spec.latest_pr_check?.pr_number}
+                status={sp.spec.status}
+                component={sp.spec.component}
+                verdict={sp.assurance_status}
+                prNumber={sp.latest_pr_check?.pr_number}
                 showExecutionEnv={true}
               />
-              <div class="ev-detail-meta">
-                <code>{detail.ev.symbol}</code>
-                <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
-                {#if detail.ev.is_test}
-                  <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
-                    {testExecStatusJa(detail.ev.status)}
-                    {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
-                      · {formatDurationMS(detail.ev.duration_ms)}
+              {#if evList.length === 1}
+                {@const detail = getSelectedEvidence(selectedNode)}
+                {#if detail}
+                  <div class="ev-detail-meta">
+                    <code>{detail.ev.symbol}</code>
+                    <span class="muted">{detail.ev.file}:{detail.ev.line}</span>
+                    {#if detail.ev.is_test}
+                      <span class="badge {detail.ev.status === 'pass' ? 'ok' : detail.ev.status === 'fail' ? 'ng' : 'neutral'}">
+                        {testExecStatusJa(detail.ev.status)}
+                        {#if detail.ev.status === 'pass' || detail.ev.status === 'fail'}
+                          · {formatDurationMS(detail.ev.duration_ms)}
+                        {/if}
+                      </span>
                     {/if}
-                  </span>
+                  </div>
+                  <pre class="log-view mt-8">{detail.ev.snippet}</pre>
+                  {#if detail.ev.output}
+                    <pre class="log-view mt-8">{detail.ev.output}</pre>
+                  {/if}
                 {/if}
-              </div>
-              <pre class="log-view mt-8">{detail.ev.snippet}</pre>
-              {#if detail.ev.output}
-                <pre class="log-view mt-8">{detail.ev.output}</pre>
+              {:else if evList.length > 1}
+                <div class="insp-label mt-8">
+                  <Icon name={isImpl ? 'code' : 'flask'} size={13} />
+                  {isImpl ? `実装証跡 (${evList.length}箇所)` : `テスト保証 (${evList.length}件)`}
+                </div>
+                <EvidencePanel
+                  implementations={isImpl ? sp.implementations : []}
+                  tests={isImpl ? [] : sp.tests}
+                />
+              {:else}
+                <p class="muted mb-0">{selectedNode.fullTitle}</p>
               {/if}
             {:else}
               <p class="muted mb-0">{selectedNode.fullTitle}</p>
@@ -968,20 +1059,36 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 8px 14px;
+    padding: 6px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
-    gap: 10px;
+    gap: 6px 10px;
     flex-wrap: wrap;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+    flex: 1 1 560px;
+  }
+  .topbar-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-strong);
     flex-shrink: 0;
   }
   .graph-legend {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     font-size: var(--text-xs);
     color: var(--muted);
-    flex-wrap: wrap;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .legend-item {
     display: inline-flex;
@@ -1009,8 +1116,9 @@
   .graph-controls {
     display: flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .zoom-label {
     font-family: var(--sans);
@@ -1100,22 +1208,6 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-  }
-  .wheel-hint {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    transform: translateX(-50%);
-    background: rgba(19, 25, 36, 0.94);
-    border: 1px solid var(--border-strong);
-    color: var(--text);
-    font-size: var(--text-xs);
-    padding: 6px 12px;
-    border-radius: 999px;
-    pointer-events: none;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-    white-space: nowrap;
-    z-index: 5;
   }
   .col-header {
     position: absolute;
@@ -1322,6 +1414,14 @@
   }
   .insp-actions {
     margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .insp-esc-hint {
+    font-size: var(--text-xs);
   }
   .insp-stack {
     display: flex;
@@ -1357,31 +1457,18 @@
     flex-wrap: wrap;
     font-size: var(--text-xs);
   }
-  .feature-axis-bar {
+  .feature-axis-inline {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-elev);
-    overflow-x: auto;
-    flex-shrink: 0;
-  }
-  .feature-axis-label {
-    display: inline-flex;
-    align-items: center;
+    flex-wrap: wrap;
     gap: 4px;
-    font-size: var(--text-xs);
-    font-weight: 700;
-    color: var(--muted);
-    white-space: nowrap;
-    margin-right: 2px;
+    min-width: 0;
   }
   .feature-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 4px;
+    padding: 2px 7px;
     border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--panel);
@@ -1437,6 +1524,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex-shrink: 1;
+  }
+  .g-feature-pill.is-dot {
+    width: 7px;
+    height: 7px;
+    min-width: 7px;
+    padding: 0;
+    border-radius: 999px;
+    border: none;
+    color: transparent;
+    overflow: hidden;
+    flex-shrink: 0;
   }
   .g-story-features {
     display: flex;

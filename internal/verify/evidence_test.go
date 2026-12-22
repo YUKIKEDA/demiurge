@@ -176,3 +176,89 @@ func TestHybridSixLayerAssuranceModel(t *testing.T) {
 		t.Fatalf("expected direct_requirements=[REQ-004], got %+v", rep.DirectRequirements)
 	}
 }
+
+func TestEnrichComponentStats_DeduplicatesMultiParentSpecsAndMixedChecks(t *testing.T) {
+	ctx := context.Background()
+	st, err := db.Open(filepath.Join(t.TempDir(), "enrich_stats.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	mustCreate := func(it db.Item) db.Item {
+		t.Helper()
+		created, cErr := st.CreateItem(ctx, it)
+		if cErr != nil {
+			t.Fatalf("CreateItem(%s): %v", it.Key, cErr)
+		}
+		return created
+	}
+
+	req1 := mustCreate(db.Item{Key: "REQ-001", ItemType: "req", Title: "要件1", Component: "ops", Status: "approved", CreatedBy: "test"})
+	req2 := mustCreate(db.Item{Key: "REQ-002", ItemType: "req", Title: "要件2", Component: "config", Status: "approved", CreatedBy: "test"})
+	earsBody := "## 受け入れ条件 (EARS)\n\n### AC-1 (Ubiquitous)\n- **対象:** システム\n- **事後条件:** 正しく動作する"
+	spec1 := mustCreate(db.Item{Key: "SPEC-001", ItemType: "spec", Title: "複数親仕様", BodyMD: earsBody, Component: "ops", Status: "approved", CreatedBy: "test"})
+	spec2 := mustCreate(db.Item{Key: "SPEC-002", ItemType: "spec", Title: "ローカル仕様", BodyMD: earsBody, Component: "config", Status: "approved", CreatedBy: "test"})
+
+	// SPEC-001 derives from BOTH REQ-001 and REQ-002.
+	if err = st.CreateLink(ctx, spec1.ID, req1.ID, "derives_from", "test"); err != nil {
+		t.Fatalf("link spec1->req1: %v", err)
+	}
+	if err = st.CreateLink(ctx, spec1.ID, req2.ID, "derives_from", "test"); err != nil {
+		t.Fatalf("link spec1->req2: %v", err)
+	}
+	if err = st.CreateLink(ctx, spec2.ID, req1.ID, "derives_from", "test"); err != nil {
+		t.Fatalf("link spec2->req1: %v", err)
+	}
+
+	// Give SPEC-001 a PR check so ops mixes PR-checked and local-only SPECs.
+	repo, err := st.UpsertGitHubRepo(ctx, "example-org", "enrich-repo", "main", "")
+	if err != nil {
+		t.Fatalf("UpsertGitHubRepo: %v", err)
+	}
+	res, err := st.DB.ExecContext(ctx, `
+		INSERT INTO github_pull_requests (repo_id, pr_number, title, body, html_url, state, head_sha, ci_status, updated_at_gh)
+		VALUES (?, 10, 'feat: spec1', 'Implements SPEC-001', 'https://example.com/pr/10', 'open', 'deadbeef', 'success', CURRENT_TIMESTAMP)`,
+		repo.ID,
+	)
+	if err != nil {
+		t.Fatalf("insert pr: %v", err)
+	}
+	prID, _ := res.LastInsertId()
+	if err = st.LinkItemPR(ctx, spec1.ID, prID, "pr_body"); err != nil {
+		t.Fatalf("LinkItemPR: %v", err)
+	}
+	if _, err = st.SaveConsistencyCheck(ctx, db.ConsistencyCheck{
+		ItemID:     spec1.ID,
+		PRID:       prID,
+		CheckedSHA: "deadbeef",
+		Verdict:    "consistent",
+		Summary:    "PR check passed",
+	}); err != nil {
+		t.Fatalf("SaveConsistencyCheck: %v", err)
+	}
+
+	eng := NewAssuranceEngine(st, t.TempDir(), t.TempDir())
+	rawStats, err := st.GetComponentStats(ctx)
+	if err != nil {
+		t.Fatalf("GetComponentStats: %v", err)
+	}
+	enriched := eng.EnrichComponentStats(ctx, rawStats)
+	if len(enriched) != 1 {
+		t.Fatalf("expected 1 canonical bucket [ops], got %d: %+v", len(enriched), enriched)
+	}
+	got := enriched[0]
+	if got.Component != "ops" {
+		t.Fatalf("expected component ops, got %q", got.Component)
+	}
+	if got.SpecCount != 2 {
+		t.Fatalf("expected spec_count=2, got %+v", got)
+	}
+	totalVerdicts := got.Consistent + got.Warning + got.Inconsistent
+	if totalVerdicts != 2 {
+		t.Fatalf("expected exactly 2 deduplicated verdicts (not 3 from multi-parent or 1 from skipping local spec), got %+v", got)
+	}
+	if got.Consistent != 1 || got.Warning != 1 || got.Inconsistent != 0 || got.Unverified != 0 {
+		t.Fatalf("unexpected enriched counts (want 1 consistent PR + 1 warning local): %+v", got)
+	}
+}

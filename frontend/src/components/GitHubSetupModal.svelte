@@ -15,7 +15,6 @@
     type HealthInfo,
   } from '../lib/api';
   import { onMount } from 'svelte';
-  import { GLOSSARY } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
   import Icon from './Icon.svelte';
   import AdminAuthSection from './settings/AdminAuthSection.svelte';
@@ -23,9 +22,11 @@
   import GitHubReposSection from './settings/GitHubReposSection.svelte';
   import Modal from './ui/Modal.svelte';
 
+  export type SettingsSection = 'personal-ai' | 'team-ai' | 'github' | 'admin';
+
   interface Props {
     health: HealthInfo | null;
-    initialTab?: 'github' | 'copilot';
+    initialTab?: 'github' | 'copilot' | SettingsSection;
     initialFocusAdmin?: boolean;
     onClose: () => void;
     onRefreshHealth: () => Promise<void>;
@@ -43,7 +44,14 @@
     onNotify,
   }: Props = $props();
 
-  let activeTab = $state<'github' | 'copilot'>('github');
+  function resolveSection(tab: string, focusAdmin: boolean): SettingsSection {
+    if (focusAdmin || tab === 'admin') return 'admin';
+    if (tab === 'copilot' || tab === 'personal-ai') return 'personal-ai';
+    if (tab === 'team-ai') return 'team-ai';
+    return 'github';
+  }
+
+  let activeSection = $state<SettingsSection>('github');
   let rechecking = $state(false);
   let aiMethodInitialized = false;
 
@@ -59,7 +67,6 @@
     auth_method: 'none',
   });
   let adminBusy = $state(false);
-  let showAdminLoginBox = $state(false);
 
   // Watched repositories state
   let repos = $state<GitHubRepo[]>([]);
@@ -93,10 +100,7 @@
   });
 
   $effect(() => {
-    activeTab = initialTab;
-    if (initialFocusAdmin) {
-      showAdminLoginBox = true;
-    }
+    activeSection = resolveSection(initialTab, initialFocusAdmin);
   });
 
   onMount(() => {
@@ -222,139 +226,287 @@
 </script>
 
 <Modal
-  size="lg"
+  size="xl"
+  flushBody={true}
   titleId="gh-setup-title"
   closeTestId="modal-close-btn"
-  footerAlign="between"
   {onClose}
 >
   {#snippet header()}
-    <div class="gh-modal-title-wrap">
-      <Icon name={activeTab === 'copilot' ? 'cpu' : 'git-branch'} size={17} class="ico-warn" />
-      <h3 id="gh-setup-title" class="mt-0 mb-0">
-        {activeTab === 'copilot' ? GLOSSARY.copilotSdkSetup.label : GLOSSARY.githubSetup.label}
-      </h3>
-      <div class="modal-tabs" role="tablist" aria-label="連携設定カテゴリ">
+    <div class="settings-head">
+      <Icon name="sliders" size={15} class="ico-muted" />
+      <h3 id="gh-setup-title" class="settings-head-title">設定</h3>
+    </div>
+  {/snippet}
+
+  <div class="settings-layout">
+    <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="設定カテゴリ">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSection === 'personal-ai'}
+        data-testid="settings-tab-personal-ai"
+        class="settings-nav-item {activeSection === 'personal-ai' ? 'active' : ''}"
+        onclick={() => (activeSection = 'personal-ai')}
+      >
+        <Icon name="users" size={14} />
+        <span class="nav-lbl">個人 AI</span>
+        <span class="nav-dot {aiSession.connected ? 'ok' : ''}"></span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSection === 'team-ai'}
+        data-testid="settings-tab-team-ai"
+        class="settings-nav-item {activeSection === 'team-ai' ? 'active' : ''}"
+        onclick={() => (activeSection = 'team-ai')}
+      >
+        <Icon name="cpu" size={14} />
+        <span class="nav-lbl">チーム共通 AI</span>
+        <span class="nav-dot {aiSession.team_configured ? 'ok' : ''}"></span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSection === 'github'}
+        data-testid="settings-tab-github"
+        class="settings-nav-item {activeSection === 'github' ? 'active' : ''}"
+        onclick={() => (activeSection = 'github')}
+      >
+        <Icon name="git-branch" size={14} />
+        <span class="nav-lbl">GitHub 連携</span>
+        <span class="nav-dot {configured || mockMode ? 'ok' : ''}"></span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSection === 'admin'}
+        data-testid="settings-tab-admin"
+        class="settings-nav-item {activeSection === 'admin' ? 'active' : ''}"
+        onclick={() => (activeSection = 'admin')}
+      >
+        <Icon name="shield-check" size={14} />
+        <span class="nav-lbl">管理者認証</span>
+        {#if adminStatus.can_manage}
+          <span class="nav-tag ok">認証済</span>
+        {/if}
+      </button>
+
+      <div class="settings-nav-foot">
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === 'github'}
-          class="modal-tab {activeTab === 'github' ? 'active' : ''}"
-          onclick={() => (activeTab = 'github')}
+          class="btn ghost small full nav-recheck"
+          onclick={handleRecheck}
+          disabled={rechecking}
         >
-          GitHub 連携
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'copilot'}
-          class="modal-tab {activeTab === 'copilot' ? 'active' : ''}"
-          onclick={() => (activeTab = 'copilot')}
-        >
-          AI / GitHub Copilot SDK
+          <Icon name="refresh" size={13} class={rechecking ? 'spin' : ''} />
+          <span>{rechecking ? '確認中...' : '設定状態を再確認'}</span>
         </button>
       </div>
     </div>
-  {/snippet}
 
-  <AdminAuthSection
-    {adminStatus}
-    {adminBusy}
-    {activeTab}
-    bind:showLoginBox={showAdminLoginBox}
-    onLogin={loginAdmin}
-    onLogout={logoutAdmin}
-  />
-
-  {#if activeTab === 'github'}
-    <GitHubReposSection
-      {adminStatus}
-      {repos}
-      {loadingRepos}
-      {mockMode}
-      {tokenSet}
-      {repoCount}
-      {configured}
-      onReloadRepos={loadRepos}
-      {onRefreshHealth}
-      {onNotify}
-    />
-  {:else}
-    <AiCopilotSection
-      {adminStatus}
-      {adminBusy}
-      {aiSession}
-      bind:aiConfig
-      bind:personalMethod
-      {availableModels}
-      {loadingModels}
-      {modelsError}
-      onSessionUpdated={(sess) => (aiSession = sess)}
-      onConfigUpdated={(cfg) => (aiConfig = cfg)}
-      onModelsCleared={() => {
-        availableModels = [];
-        modelsError = '';
-      }}
-      onReloadModels={loadAvailableModels}
-      onReloadAIState={loadAIState}
-      {onRefreshHealth}
-      onRequestAdminLogin={() => (showAdminLoginBox = true)}
-      {onNotify}
-    />
-  {/if}
-
-  {#snippet footer()}
-    <div class="gh-footer-left">
-      <button type="button" class="btn secondary small" onclick={handleRecheck} disabled={rechecking}>
-        <Icon name="refresh" size={13} />
-        {rechecking ? '確認中...' : '設定状態を再確認'}
-      </button>
-      {#if activeTab === 'github' && configured && onSyncNow}
-        <button type="button" class="btn small" onclick={onSyncNow}>
-          <Icon name="refresh" size={13} />
-          今すぐ GitHub 同期
-        </button>
+    <div class="gh-modal-body settings-pane" role="tabpanel">
+      {#if activeSection === 'personal-ai'}
+        <AiCopilotSection
+          pane="personal"
+          {adminStatus}
+          {adminBusy}
+          {aiSession}
+          bind:aiConfig
+          bind:personalMethod
+          {availableModels}
+          {loadingModels}
+          {modelsError}
+          onSessionUpdated={(sess) => (aiSession = sess)}
+          onConfigUpdated={(cfg) => (aiConfig = cfg)}
+          onModelsCleared={() => {
+            availableModels = [];
+            modelsError = '';
+          }}
+          onReloadModels={loadAvailableModels}
+          onReloadAIState={loadAIState}
+          {onRefreshHealth}
+          onRequestAdminLogin={() => (activeSection = 'admin')}
+          {onNotify}
+        />
+      {:else if activeSection === 'team-ai'}
+        <AiCopilotSection
+          pane="team"
+          {adminStatus}
+          {adminBusy}
+          {aiSession}
+          bind:aiConfig
+          bind:personalMethod
+          {availableModels}
+          {loadingModels}
+          {modelsError}
+          onSessionUpdated={(sess) => (aiSession = sess)}
+          onConfigUpdated={(cfg) => (aiConfig = cfg)}
+          onModelsCleared={() => {
+            availableModels = [];
+            modelsError = '';
+          }}
+          onReloadModels={loadAvailableModels}
+          onReloadAIState={loadAIState}
+          {onRefreshHealth}
+          onRequestAdminLogin={() => (activeSection = 'admin')}
+          {onNotify}
+        />
+      {:else if activeSection === 'github'}
+        <GitHubReposSection
+          {adminStatus}
+          {repos}
+          {loadingRepos}
+          {mockMode}
+          {tokenSet}
+          {repoCount}
+          {configured}
+          onReloadRepos={loadRepos}
+          {onRefreshHealth}
+          onRequestAdminLogin={() => (activeSection = 'admin')}
+          {onSyncNow}
+          {onNotify}
+        />
+      {:else}
+        <AdminAuthSection
+          {adminStatus}
+          {adminBusy}
+          onLogin={loginAdmin}
+          onLogout={logoutAdmin}
+        />
       {/if}
     </div>
-  {/snippet}
+  </div>
 </Modal>
 
 <style>
-  .gh-modal-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .modal-tabs {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 2px;
-    gap: 2px;
-  }
-  .modal-tab {
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    padding: 4px 10px;
-    border-radius: 4px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .modal-tab:hover {
-    color: var(--text);
-  }
-  .modal-tab.active {
-    background: var(--panel-2);
-    color: var(--text);
-  }
-  .gh-footer-left {
+  .settings-head {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
+  }
+  .settings-head-title {
+    margin: 0;
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 196px minmax(0, 1fr);
+    min-height: 440px;
+    max-height: calc(90dvh - 54px);
+  }
+  .settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 8px;
+    background: var(--bg);
+    border-right: 1px solid var(--border);
+  }
+  .settings-nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 140ms var(--ease-out),
+      color 140ms var(--ease-out);
+  }
+  .settings-nav-item:hover {
+    background: rgba(237, 237, 239, 0.05);
+    color: var(--text);
+  }
+  .settings-nav-item.active {
+    background: var(--panel-2);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .settings-nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2px;
+    border-radius: 0 2px 2px 0;
+    background: var(--amber);
+  }
+  .nav-lbl {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(237, 237, 239, 0.18);
+    flex-shrink: 0;
+  }
+  .nav-dot.ok {
+    background: var(--green);
+  }
+  .nav-tag {
+    font-size: var(--text-xs);
+    padding: 1px 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .settings-nav-foot {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .nav-recheck {
+    justify-content: flex-start;
+  }
+  .settings-pane {
+    padding: 20px 24px;
+    overflow-y: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  @media (max-width: 680px) {
+    .settings-layout {
+      grid-template-columns: 1fr;
+      min-height: 0;
+    }
+    .settings-nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+      padding: 8px;
+    }
+    .settings-nav-item {
+      width: auto;
+      padding: 6px 10px;
+    }
+    .settings-nav-foot {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+      margin-left: auto;
+    }
+    .settings-pane {
+      padding: 16px;
+    }
   }
 </style>

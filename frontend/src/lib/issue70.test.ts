@@ -42,6 +42,7 @@ describe('Issue #70: IA consolidation, spec detail sub-tabs, GitOps orphan filte
   it('registers all 7 navigation tabs including discovery in CommandPalette and shares GitOpsSyncModal', () => {
     const cp = svelteFiles['../components/CommandPalette.svelte'] || '';
     for (const id of [
+      'tab-strategy',
       'tab-discovery',
       'tab-assurance',
       'tab-specs',
@@ -54,8 +55,8 @@ describe('Issue #70: IA consolidation, spec detail sub-tabs, GitOps orphan filte
     }
 
     const disc = svelteFiles['../components/DiscoveryTab.svelte'] || '';
-    const assurance = svelteFiles['../components/ProductAssuranceTab.svelte'] || '';
+    const strategy = svelteFiles['../components/discovery/StrategyKpiView.svelte'] || '';
     expect(disc).toContain('GitOpsSyncModal');
-    expect(assurance).toContain('GitOpsSyncModal');
+    expect(strategy).toContain('GitOpsSyncModal');
   });
 });

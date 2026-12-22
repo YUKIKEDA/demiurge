@@ -549,3 +549,103 @@ func TestItemRevisionsListGetAndRollback(t *testing.T) {
 		t.Fatalf("expected ErrNotFound for missing target version, got %v", missingVerErr)
 	}
 }
+
+func TestGetComponentStats_CanonicalBucketsAndAliasFiltering(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+
+	mustCreate := func(it Item) Item {
+		t.Helper()
+		created, err := st.CreateItem(ctx, it)
+		if err != nil {
+			t.Fatalf("CreateItem(%s/%s): %v", it.ItemType, it.Component, err)
+		}
+		return created
+	}
+
+	req1 := mustCreate(Item{ItemType: "req", Title: "運用要件1", Component: "ops", Status: "approved", CreatedBy: "tester"})
+	req2 := mustCreate(Item{ItemType: "req", Title: "設定要件2", Component: "config", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "story", Title: "コアストーリー", Component: "core", Status: "approved", CreatedBy: "tester"})
+	specOps := mustCreate(Item{ItemType: "spec", Title: "運用・設定仕様", Component: "config", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "spec", Title: "検証仕様1", Component: "verify", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "spec", Title: "検証仕様2", Component: "github", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "spec", Title: "UI仕様1", Component: "ui", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "spec", Title: "UI仕様2", Component: "web-ui", Status: "approved", CreatedBy: "tester"})
+	_ = mustCreate(Item{ItemType: "req", Title: "未分類要件", Component: "", Status: "draft", CreatedBy: "tester"})
+
+	// Link specOps to two REQs so GetTraceMatrix emits two rows for the same SPEC.
+	if err := st.CreateLink(ctx, specOps.ID, req1.ID, "derives_from", "tester"); err != nil {
+		t.Fatalf("link req1: %v", err)
+	}
+	if err := st.CreateLink(ctx, specOps.ID, req2.ID, "derives_from", "tester"); err != nil {
+		t.Fatalf("link req2: %v", err)
+	}
+
+	repo, err := st.UpsertGitHubRepo(ctx, "example-org", "stats-repo", "main", "")
+	if err != nil {
+		t.Fatalf("UpsertGitHubRepo: %v", err)
+	}
+	res, err := st.DB.ExecContext(ctx, `
+		INSERT INTO github_pull_requests (repo_id, pr_number, title, body, html_url, state, head_sha, ci_status, updated_at_gh)
+		VALUES (?, 1, 'feat: ops', 'Implements SPEC', 'https://example.com/pr/1', 'open', 'abc123', 'success', CURRENT_TIMESTAMP)`,
+		repo.ID,
+	)
+	if err != nil {
+		t.Fatalf("insert pr: %v", err)
+	}
+	prID, _ := res.LastInsertId()
+	if err = st.LinkItemPR(ctx, specOps.ID, prID, "pr_body"); err != nil {
+		t.Fatalf("LinkItemPR: %v", err)
+	}
+	if _, err = st.SaveConsistencyCheck(ctx, ConsistencyCheck{
+		ItemID:     specOps.ID,
+		PRID:       prID,
+		CheckedSHA: "abc123",
+		Verdict:    "consistent",
+		Summary:    "ok",
+	}); err != nil {
+		t.Fatalf("SaveConsistencyCheck: %v", err)
+	}
+
+	stats, err := st.GetComponentStats(ctx)
+	if err != nil {
+		t.Fatalf("GetComponentStats: %v", err)
+	}
+
+	byComp := make(map[string]ComponentStat, len(stats))
+	for _, s := range stats {
+		if _, dup := byComp[s.Component]; dup {
+			t.Fatalf("duplicate component bucket %q in %+v", s.Component, stats)
+		}
+		byComp[s.Component] = s
+		if s.Consistent+s.Warning+s.Inconsistent+s.Unverified != s.SpecCount {
+			t.Fatalf("verdict sum mismatch for %q: %+v", s.Component, s)
+		}
+	}
+
+	if len(stats) != 4 {
+		t.Fatalf("expected 4 canonical buckets [ops, verify, ui, (未分類)], got %d: %+v", len(stats), stats)
+	}
+	if stats[len(stats)-1].Component != "(未分類)" {
+		t.Fatalf("expected (未分類) last, got %+v", stats)
+	}
+
+	ops := byComp["ops"]
+	if ops.TotalItems != 4 || ops.ReqCount != 2 || ops.SpecCount != 1 || ops.Consistent != 1 {
+		t.Fatalf("unexpected ops bucket: %+v", ops)
+	}
+	if v := byComp["verify"]; v.TotalItems != 2 || v.SpecCount != 2 {
+		t.Fatalf("unexpected verify bucket: %+v", v)
+	}
+	if u := byComp["ui"]; u.TotalItems != 2 || u.SpecCount != 2 {
+		t.Fatalf("unexpected ui bucket: %+v", u)
+	}
+
+	opsItems, err := st.ListItems(ctx, "", "", "ops")
+	if err != nil {
+		t.Fatalf("ListItems(ops): %v", err)
+	}
+	if len(opsItems) != 4 {
+		t.Fatalf("expected ListItems(ops) to match ops+config+core (4 items), got %d", len(opsItems))
+	}
+}

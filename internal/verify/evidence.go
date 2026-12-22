@@ -1543,20 +1543,43 @@ func buildStoryAssurances(stories []db.Item, reqsByStory map[string][]ReqAssuran
 	return storyNodes
 }
 
-// EnrichComponentStats fills in local assurance status for components that have no PR-based checks yet,
-// keeping the Analytics view consistent with Product & Assurance.
+// EnrichComponentStats fills in deduplicated per-SPEC assurance status per canonical component,
+// keeping the Analytics view consistent with Product & Assurance even when SPECs link to multiple REQs.
 func (e *AssuranceEngine) EnrichComponentStats(ctx context.Context, stats []db.ComponentStat) []db.ComponentStat {
 	rep, err := e.BuildReport(ctx)
 	if err != nil {
 		return stats
 	}
+	seenSpec := make(map[string]struct{})
 	byComp := make(map[string][3]int) // [consistent, warning, inconsistent]
 	addSpec := func(sa SpecAssurance) {
-		comp := strings.TrimSpace(sa.Spec.Component)
-		if comp == "" {
-			comp = "(未分類)"
+		dedupKey := sa.Spec.ID
+		if dedupKey == "" {
+			dedupKey = sa.Spec.Key
 		}
+		if _, dup := seenSpec[dedupKey]; dup {
+			return
+		}
+		seenSpec[dedupKey] = struct{}{}
+
+		comp := db.CanonicalComponentBucket(sa.Spec.Component)
 		counts := byComp[comp]
+		if sa.LatestPRCheck != nil {
+			switch sa.LatestPRCheck.Verdict {
+			case "consistent":
+				counts[0]++
+				byComp[comp] = counts
+				return
+			case "warning":
+				counts[1]++
+				byComp[comp] = counts
+				return
+			case "inconsistent":
+				counts[2]++
+				byComp[comp] = counts
+				return
+			}
+		}
 		switch sa.AssuranceStatus {
 		case "verified", "static_ok":
 			counts[0]++
@@ -1579,11 +1602,15 @@ func (e *AssuranceEngine) EnrichComponentStats(ctx context.Context, stats []db.C
 	out := make([]db.ComponentStat, len(stats))
 	for i, s := range stats {
 		out[i] = s
-		if s.Consistent == 0 && s.Warning == 0 && s.Inconsistent == 0 {
-			if c, ok := byComp[s.Component]; ok {
-				out[i].Consistent = c[0]
-				out[i].Warning = c[1]
-				out[i].Inconsistent = c[2]
+		if c, ok := byComp[s.Component]; ok {
+			out[i].Consistent = c[0]
+			out[i].Warning = c[1]
+			out[i].Inconsistent = c[2]
+			checked := c[0] + c[1] + c[2]
+			if out[i].SpecCount >= checked {
+				out[i].Unverified = out[i].SpecCount - checked
+			} else {
+				out[i].Unverified = 0
 			}
 		}
 	}

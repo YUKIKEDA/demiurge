@@ -92,6 +92,21 @@
   let filterType = $state('');
   let filterStatus = $state('');
   let filterComponent = $state('');
+  let searchDebounceTimer: number | undefined;
+  function scheduleSearchLoad() {
+    if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = window.setTimeout(() => {
+      void loadItems();
+    }, 220);
+  }
+  function clearFilters() {
+    searchQuery = '';
+    filterType = '';
+    filterStatus = '';
+    filterComponent = '';
+    if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
+    void loadItems();
+  }
   let hasActiveFilter = $derived(
     Boolean(searchQuery.trim() || filterType || filterStatus || filterComponent.trim()),
   );
@@ -639,7 +654,7 @@
     <div class="specs-header-actions">
       <button
         type="button"
-        class="btn secondary"
+        class="btn ghost small"
         onclick={() => (exportModalOpen = true)}
         data-testid="specs-export-btn"
         title={GLOSSARY.gitopsSync.help}
@@ -648,7 +663,11 @@
         GitOps 同期
       </button>
       <HelpTooltip text={GLOSSARY.gitopsSync.help} label="GitOps同期の説明" align="right" />
-      <button class="btn" onclick={() => onCreateNew?.()} data-testid="specs-new-item-btn">
+      <button
+        class="btn {selectedItem ? 'secondary' : 'primary'}"
+        onclick={() => onCreateNew?.()}
+        data-testid="specs-new-item-btn"
+      >
         <Icon name="plus" size={14} />
         新規作成
       </button>
@@ -662,6 +681,7 @@
         type="text"
         bind:value={searchQuery}
         placeholder="キーワード・IDで検索 (例: リトライ / SPEC-001)"
+        oninput={scheduleSearchLoad}
         onkeydown={(e) => e.key === 'Enter' && loadItems()}
       />
     </div>
@@ -696,10 +716,12 @@
         ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
       ]}
     />
-    <button class="btn secondary" onclick={loadItems}>
-      <Icon name="search" size={14} />
-      検索
-    </button>
+    {#if hasActiveFilter}
+      <button type="button" class="btn ghost small" onclick={clearFilters}>
+        <Icon name="rotate-ccw" size={14} />
+        クリア
+      </button>
+    {/if}
   </div>
 
   <div class="split-layout">
@@ -709,10 +731,10 @@
           {isTreeView ? '仕様ツリー (階層)' : 'アイテム一覧'}
           <span class="badge neutral">{items.length}</span>
         </span>
-        <div class="list-view-toggle" role="group" aria-label="一覧表示形式">
+        <div class="ui-segmented" role="group" aria-label="一覧表示形式">
           <button
             type="button"
-            class="lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
+            class="ui-seg-btn lv-btn {preferTree && !hasActiveFilter ? 'active' : ''}"
             disabled={hasActiveFilter}
             title={hasActiveFilter ? '検索・フィルタ中はフラット表示になります' : 'STORY → REQ → SPEC 階層表示'}
             onclick={() => setPreferTreeMode(true)}
@@ -721,7 +743,7 @@
           </button>
           <button
             type="button"
-            class="lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
+            class="ui-seg-btn lv-btn {!preferTree || hasActiveFilter ? 'active' : ''}"
             onclick={() => setPreferTreeMode(false)}
           >
             フラット
@@ -750,7 +772,7 @@
                 >
                   <Icon name={stCollapsed ? 'chevron-right' : 'chevron-down'} size={13} />
                 </button>
-                <Icon name="users" size={13} class="ico-warn" />
+                <Icon name="users" size={13} class="ico-muted" />
                 <div class="tree-text">
                   <div class="tree-key-line">
                     <span class="item-key">{st.story.key}</span>
@@ -761,7 +783,7 @@
               </div>
 
               {#if !stCollapsed}
-                {#each st.requirements as rq (rq.req.key)}
+                {#each st.requirements as rq (`${st.story.key}:${rq.req.key}`)}
                   {@const rqNodeId = `${st.story.key}:${rq.req.key}`}
                   {@const rqCollapsed = !!collapsedNodes[rqNodeId]}
                   <div
@@ -790,7 +812,7 @@
                   </div>
 
                   {#if !rqCollapsed}
-                    {#each rq.specs as sp (sp.spec.key)}
+                    {#each rq.specs as sp (`${st.story.key}:${rq.req.key}:${sp.spec.key}`)}
                       <button
                         type="button"
                         class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
@@ -826,7 +848,7 @@
                   <div class="tree-title">{rq.req.title}</div>
                 </div>
               </button>
-              {#each rq.specs as sp (sp.spec.key)}
+              {#each rq.specs as sp (`direct:${rq.req.key}:${sp.spec.key}`)}
                 <button
                   type="button"
                   class="tree-row tree-lvl-2 {selectedItem?.key === sp.spec.key ? 'selected' : ''}"
@@ -916,9 +938,34 @@
 
     <div class="card detail-pane">
       {#if !selectedItem}
-        <div class="empty-detail muted">
-          <Icon name="file-code" size={28} class="ico-muted" />
-          <p class="mb-0">左の一覧から要件・仕様・ADR を選択してください。</p>
+        <div class="empty-detail">
+          <div class="empty-detail-inner">
+            <h4 class="mt-0 mb-0">仕様・証跡・実装のワークスペース</h4>
+            <p class="muted mt-0 mb-0">左のツリーからストーリー・要件・仕様を選ぶと、受け入れ条件・依存グラフ・影響範囲・実装ランナーを操作できます。</p>
+            {#if assuranceTree}
+              <div class="empty-stats">
+                <span><strong>{assuranceTree.summary.total_stories}</strong> STORY</span>
+                <span><strong>{assuranceTree.summary.total_reqs}</strong> REQ</span>
+                <span><strong>{assuranceTree.summary.total_specs}</strong> SPEC</span>
+              </div>
+            {/if}
+            <ol class="empty-steps">
+              <li><strong>確認・編集</strong><span>仕様本文・受け入れ条件・記述ルールを検証する</span></li>
+              <li><strong>影響範囲を確認</strong><span>依存グラフと変更影響範囲を事前に検査する</span></li>
+              <li><strong>実装を進める</strong><span>手元の AI エージェントまたは GitHub Issue で実装する</span></li>
+            </ol>
+            <div class="empty-actions">
+              {#if assuranceTree?.stories?.[0]}
+                <button type="button" class="btn secondary small" onclick={() => selectItem(assuranceTree!.stories![0].story.key)}>
+                  {assuranceTree.stories[0].story.key} を開く
+                </button>
+              {/if}
+              <button type="button" class="btn ghost small" onclick={() => onCreateNew?.()}>
+                <Icon name="plus" size={13} />
+                新規作成
+              </button>
+            </div>
+          </div>
         </div>
       {:else}
         <div class="item-row-top">
@@ -958,16 +1005,18 @@
               <Icon name={editMode ? 'eye' : 'pencil'} size={13} />
               {editMode ? 'プレビュー' : '編集'}
             </button>
-            <button
-              class="btn danger small"
-              data-testid="spec-delete-btn"
-              disabled={!canManage}
-              title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
-              onclick={deleteSelected}
-            >
-              <Icon name="trash" size={13} />
-              削除
-            </button>
+            {#if !editMode}
+              <button
+                class="btn ghost small danger-ghost-btn"
+                data-testid="spec-delete-btn"
+                disabled={!canManage}
+                title={canManage ? 'このアイテムを削除します' : 'アイテムの削除には管理者ログインが必要です'}
+                onclick={deleteSelected}
+              >
+                <Icon name="trash" size={13} />
+                削除
+              </button>
+            {/if}
           </div>
         </div>
         <div class="detail-meta-strip" data-testid="detail-meta-strip">
@@ -983,12 +1032,12 @@
           />
         </div>
 
-        <div class="detail-subtabs" role="tablist" aria-label="仕様詳細サブタブ" data-testid="spec-detail-subtabs">
+        <div class="ui-segmented detail-subtabs" role="tablist" aria-label="仕様詳細サブタブ" data-testid="spec-detail-subtabs">
           <button
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'content'}
-            class="detail-subtab {detailSubTab === 'content' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'content' ? 'active' : ''}"
             data-testid="spec-subtab-content"
             onclick={() => selectDetailSubTab('content')}
           >
@@ -999,7 +1048,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'dag'}
-            class="detail-subtab {detailSubTab === 'dag' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'dag' ? 'active' : ''}"
             data-testid="spec-subtab-dag"
             onclick={() => selectDetailSubTab('dag')}
           >
@@ -1010,7 +1059,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'impact'}
-            class="detail-subtab {detailSubTab === 'impact' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'impact' ? 'active' : ''}"
             data-testid="spec-subtab-impact"
             onclick={() => selectDetailSubTab('impact')}
           >
@@ -1021,7 +1070,7 @@
             type="button"
             role="tab"
             aria-selected={detailSubTab === 'history'}
-            class="detail-subtab {detailSubTab === 'history' ? 'active' : ''}"
+            class="ui-seg-btn {detailSubTab === 'history' ? 'active' : ''}"
             data-testid="spec-subtab-history"
             onclick={() => selectDetailSubTab('history')}
           >
@@ -1052,26 +1101,35 @@
           />
         {:else}
           {#if editMode}
-          <div class="grid-3">
-            <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
-            <DarkSelect
-              size="sm"
-              bind:value={editComponent}
-              ariaLabel="機能領域"
-              options={[
-                { value: '', label: '機能領域を選択' },
-                ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
-                ...(editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)
-                  ? [{ value: editComponent, label: featureLabel(editComponent) }]
-                  : []),
-              ]}
-            />
-            <DarkSelect
-              size="sm"
-              bind:value={editStatus}
-              ariaLabel="状態"
-              options={Object.entries(STATUS_JA).map(([val, lbl]) => ({ value: val, label: lbl }))}
-            />
+          <div class="edit-meta-grid">
+            <label class="edit-field-group edit-title-span">
+              <span class="edit-field-label">タイトル</span>
+              <input type="text" bind:value={editTitle} placeholder="タイトル" aria-label="タイトル" />
+            </label>
+            <label class="edit-field-group">
+              <span class="edit-field-label">機能領域</span>
+              <DarkSelect
+                size="sm"
+                bind:value={editComponent}
+                ariaLabel="機能領域"
+                options={[
+                  { value: '', label: '機能領域を選択' },
+                  ...FEATURE_CATALOG.map((fc) => ({ value: fc.id, label: fc.label })),
+                  ...(editComponent && !FEATURE_CATALOG.some((fc) => fc.id === editComponent)
+                    ? [{ value: editComponent, label: featureLabel(editComponent) }]
+                    : []),
+                ]}
+              />
+            </label>
+            <label class="edit-field-group">
+              <span class="edit-field-label">ステータス</span>
+              <DarkSelect
+                size="sm"
+                bind:value={editStatus}
+                ariaLabel="状態"
+                options={Object.entries(STATUS_JA).map(([val, lbl]) => ({ value: val, label: lbl }))}
+              />
+            </label>
           </div>
           <div class="md-split mt-8">
             <textarea bind:value={editBody} oninput={scheduleEditLint} style="min-height:220px;"></textarea>
@@ -1104,7 +1162,7 @@
             <div class="md-rendered">{@html renderMarkdown(selectedItem.body_md)}</div>
           {/if}
 
-          {#if selectedItem.item_type === 'spec'}
+          {#if selectedItem.item_type === 'spec' && !editMode}
           <div class="impl-actions-section">
             <div class="impl-actions-head">
               <strong>この仕様をもとに実装を進める</strong>
@@ -1157,7 +1215,7 @@
                   onclick={onRequestAdminLogin}
                   title="削除や実装ランナーを実行するには管理者ログインが必要です"
                 >
-                  <Icon name="shield-check" size={13} class="ico-warn" />
+                  <Icon name="shield-check" size={13} class="ico-muted" />
                   管理者ログイン
                 </button>
               {/if}
@@ -1321,7 +1379,11 @@
     grid-template-columns: minmax(150px, 1.8fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 8px;
     align-items: center;
-    padding: 10px 12px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 0 0 10px 0;
     margin-bottom: 12px;
     flex-shrink: 0;
     min-width: 0;
@@ -1444,13 +1506,90 @@
   }
   .empty-detail {
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
     flex: 1;
-    padding: 36px 16px;
-    text-align: center;
+    padding: 36px 24px;
+  }
+  .empty-detail-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 480px;
+    width: 100%;
+  }
+  .empty-detail-inner h4 {
+    font-size: var(--text-md);
+    color: var(--text);
+  }
+  .empty-detail-inner p {
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+  .empty-stats {
+    display: flex;
+    gap: 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .empty-stats strong {
+    font-size: var(--text-base);
+    color: var(--text);
+    margin-right: 4px;
+  }
+  .empty-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: var(--text-sm);
+  }
+  .empty-steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .empty-steps li span {
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .edit-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    margin-bottom: 8px;
+  }
+  .edit-title-span {
+    grid-column: 1 / -1;
+  }
+  .danger-ghost-btn {
+    color: var(--red);
+    margin-left: 4px;
+  }
+  .danger-ghost-btn:hover:not(:disabled) {
+    background: rgba(242, 114, 114, 0.12);
+    color: var(--red);
+  }
+  .edit-field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .edit-field-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted);
   }
   .md-split {
     display: grid;
@@ -1525,31 +1664,8 @@
     align-items: center;
     gap: 6px;
   }
-  .list-view-toggle {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 1px;
-    gap: 1px;
-  }
   .lv-btn {
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .lv-btn.active {
-    background: var(--panel-2);
-    color: var(--text);
-  }
-  .lv-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    padding: 3px 8px;
   }
   .tree-body {
     padding: 4px 0;
@@ -1586,10 +1702,14 @@
     padding-left: 8px;
   }
   .tree-lvl-1 {
-    padding-left: 22px;
+    padding-left: 16px;
+    margin-left: 12px;
+    border-left: 1px solid var(--border);
   }
   .tree-lvl-2 {
-    padding-left: 42px;
+    padding-left: 14px;
+    margin-left: 28px;
+    border-left: 1px solid var(--border);
   }
   .tree-chev {
     background: transparent;
@@ -1671,36 +1791,9 @@
     gap: 6px;
   }
   .detail-subtabs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
-    padding: 3px;
     margin-bottom: 10px;
-    border-radius: 7px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-  }
-  .detail-subtab {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .detail-subtab:hover {
-    color: var(--text);
-  }
-  .detail-subtab.active {
-    background: var(--panel-2);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    flex-wrap: wrap;
+    width: fit-content;
   }
   .detail-meta-strip {
     display: flex;

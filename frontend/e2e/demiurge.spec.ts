@@ -29,7 +29,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Demiurge').first()).toBeVisible();
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
     // デバッグ要素がメインナビに存在しないことを確認
     await expect(page.getByRole('button', { name: 'サンプルデータ投入' })).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await spec20Row.locator('td').nth(2).click();
     const drawer = page.getByTestId('matrix-detail-drawer');
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済/);
+    await expect(drawer.getByTestId('drawer-verdict-badge')).toHaveText(/整合済|静的OK/);
     await expect(drawer.getByTestId('meta-feature-label')).toHaveText('UI・操作性');
     await expect(drawer.getByTestId('drawer-stage-structural')).toBeVisible();
     await expect(drawer.getByTestId('drawer-stage-behavioral')).toBeVisible();
@@ -246,22 +246,26 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     const afterMinus = await readViewportState(stage);
     expect(afterMinus.zoom).toBeLessThan(afterPlus.zoom);
 
-    // 4. 通常表示での単独ホイールはズームせずページスクロールを妨げないこと
+    // 4. 通常表示でも修飾キーなしの単独ホイールで直接拡大・縮小できること
     const vp = (await page.locator('.graph-viewport').boundingBox())!;
     await page.mouse.move(vp.x + vp.width / 2, vp.y + vp.height / 2);
+    await page.mouse.wheel(0, -180);
+    await page.waitForTimeout(150);
+    const afterPlainWheelIn = await readViewportState(stage);
+    expect(afterPlainWheelIn.zoom).toBeGreaterThan(afterMinus.zoom);
+
     await page.mouse.wheel(0, 180);
     await page.waitForTimeout(150);
-    const afterPlainWheel = await readViewportState(stage);
-    expect(afterPlainWheel.zoom).toBe(afterMinus.zoom);
-    await expect(page.locator('.wheel-hint')).toBeVisible();
+    const afterPlainWheelOut = await readViewportState(stage);
+    expect(afterPlainWheelOut.zoom).toBeLessThan(afterPlainWheelIn.zoom);
 
-    // 5. 通常表示での Ctrl+ホイールで拡大できること
+    // 5. 通常表示での Ctrl+ホイールでも拡大できること
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, -180);
     await page.keyboard.up('Control');
     await page.waitForTimeout(150);
     const afterCtrlWheel = await readViewportState(stage);
-    expect(afterCtrlWheel.zoom).toBeGreaterThan(afterPlainWheel.zoom);
+    expect(afterCtrlWheel.zoom).toBeGreaterThan(afterPlainWheelOut.zoom);
 
     // 6. 最大化モードでは単独ホイールで拡大縮小でき、元に戻せること
     await page.locator('button[title="グラフを最大化"]').click();
@@ -369,10 +373,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.getByRole('button', { name: 'AIトリアージ開始' }).click();
     await expect(page.getByText(/AI深掘り質問（ターン 1\/3）/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).first().click();
     await expect(page.getByText(/仕様ドラフト確認/)).toBeVisible();
 
-    await page.getByRole('button', { name: '承認して正式採番・保存' }).click();
+    await page.getByRole('button', { name: '承認して正式採番・保存' }).first().click();
     await expect(page.getByText(/正式採番・保存完了/)).toBeVisible();
   });
 
@@ -443,6 +447,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(countBadge).toHaveText(initialBadgeText);
 
     // REQ 絞り込み (REQ-006 は SPEC-011/012/013/015/017 の 5 件)
+    await page.getByTestId('matrix-advanced-filter-btn').click();
     await page.getByLabel('要件絞り込み').click();
     await page.getByRole('option', { name: /^REQ-006\b/ }).click();
     const req6Count = await page.locator('.desktop-table-card tbody tr').count();
@@ -488,9 +493,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog).toContainText('サーバー GitHub 認証');
     await expect(dialog).toContainText('監視リポジトリ一覧');
 
-    // 管理者認証後にモーダル内から監視リポジトリを登録できること
+    // 管理者認証タブへ切り替えて認証後、GitHub 連携タブから監視リポジトリを登録できること
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
     await dialog.getByRole('button', { name: '管理者として認証' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await dialog.getByLabel('GitHub オーナー').fill('YUKIKEDA');
     await dialog.getByLabel('GitHub リポジトリ名').fill('demiurge');
     await dialog.getByRole('button', { name: '追加' }).click();
@@ -608,8 +615,8 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
     expect(modalMetrics).toBeLessThanOrEqual(8);
 
-    // 2. GitHub Copilot SDK タブへ切り替え、2層認証UI・ダークテーマpassword入力・個人セッション接続/解除・管理者設定折りたたみを確認
-    await dialog.getByRole('tab', { name: /GitHub Copilot SDK/ }).click();
+    // 2. 個人 AI タブへ切り替え、ダークテーマpassword入力・個人セッション接続/解除・チーム共通AI分離を確認
+    await dialog.getByRole('tab', { name: /個人 AI/ }).click();
     await expect(dialog.getByTestId('ai-scope-status')).toBeVisible();
     await dialog.getByRole('radio', { name: '個人 PAT' }).click();
 
@@ -639,11 +646,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // 3. サイドバーの AI プロバイダー表示クリックで直接 Copilot SDK タブが開くこと
+    // 3. サイドバーの AI プロバイダー表示クリックで直接「個人 AI」タブが開くこと
     await page.getByTestId('sidebar-copilot-btn').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(
-      page.getByRole('dialog').getByRole('tab', { name: /GitHub Copilot SDK/ }),
+      page.getByRole('dialog').getByRole('tab', { name: /個人 AI/ }),
     ).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
 
@@ -756,8 +763,10 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog.getByTestId('admin-auth-gate')).toBeVisible();
 
     const adminToken = process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret';
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByTestId('admin-token-input').fill(adminToken);
     await dialog.getByRole('button', { name: '管理者として認証' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await expect(dialog.getByTestId('admin-repo-form')).toBeVisible();
     await dialog.getByLabel('GitHub オーナー').fill('e2e-org');
     await dialog.getByLabel('GitHub リポジトリ名').fill('e2e-repo');
@@ -765,7 +774,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(dialog.getByText('e2e-org/e2e-repo')).toBeVisible();
     await dialog.getByRole('button', { name: 'e2e-org/e2e-repo を削除' }).click();
     await expect(dialog.getByText('e2e-org/e2e-repo')).toHaveCount(0);
+    await dialog.getByRole('tab', { name: /管理者認証/ }).click();
     await dialog.getByRole('button', { name: '管理者ログアウト' }).click();
+    await dialog.getByRole('tab', { name: /GitHub 連携/ }).click();
     await expect(dialog.getByTestId('admin-repo-form')).toHaveCount(0);
     await dialog.getByTestId('modal-close-btn').click();
     await expect(dialog).toHaveCount(0);
@@ -804,7 +815,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     }
 
     // ステップ3へ進み、ステップ1/2の不要UIが表示されないこと＋各ドラフトフォームにラベルがあること
-    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).click();
+    await page.getByRole('button', { name: 'ドラフト生成へ進む' }).first().click();
     await expect(page.getByTestId('wizard-panel-3')).toBeVisible();
     await expect(page.getByTestId('start-triage-btn')).toHaveCount(0);
     const firstDraftCard = page.getByTestId('draft-item-card').first();
@@ -986,7 +997,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
       const s = getComputedStyle(el);
       return { color: s.color, deco: s.textDecorationLine };
     });
-    expect(projStyle.color).toBe('rgb(88, 166, 255)');
+    expect(projStyle.color).toBe('rgb(110, 178, 247)');
     expect(projStyle.deco).toContain('underline');
 
     // 1c. プロジェクトボードタブでカンバン表示と未登録 Issue (#106) のボード追加が動作すること
@@ -1170,7 +1181,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. ProductAssuranceTab が onMount で初回ロードを正常完了すること
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
     await expect(page.locator('.assurance-shell')).toBeVisible();
 
     // 2. タスク・リリースで管理者ログイン後に GitHub モックを有効化し、「エラー」を含む名称のマイルストーンを作成しても success トーンになること
@@ -1257,7 +1268,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
     // 1. Ctrl+K でコマンドパレットが開き、日本語キーワードで FTS5 検索 → Enter で該当仕様へ遷移できること
     await page.keyboard.press('Control+k');
@@ -1307,9 +1318,9 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. サイドバーから設定モーダルを開き、Tab / Shift+Tab がモーダル内に閉じ込められ、Escape で元ボタンへフォーカス復帰すること
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/API: ok/)).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
 
-    const triggerBtn = page.locator('.sidebar-footer button.gh-setup-btn').first();
+    const triggerBtn = page.locator('.sidebar-footer button.footer-settings-btn').first();
     await triggerBtn.focus();
     await triggerBtn.click();
     const dialog = page.getByRole('dialog');
@@ -1418,11 +1429,11 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole('tab', { name: '戦略・KPI' }).click();
+    await page.goto('/?tab=strategy', { waitUntil: 'domcontentloaded' });
     await expect(tid('edit-charter-btn')).toHaveCount(0);
     await expect(tid('add-theme-btn')).toHaveCount(0);
     await expect(tid('edit-theme-btn-STRAT-001')).toHaveCount(0);
-    expect(await page.locator('.progress-fill.info').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(88, 166, 255)');
+    expect(await page.locator('.progress-fill.info').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(110, 178, 247)');
 
     const sc = await tid('strategy-view').evaluate((e) => {
       e.scrollTop = e.scrollHeight;
@@ -1530,7 +1541,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.keyboard.press('Control+k');
     const palette = page.getByTestId('command-palette');
     await expect(palette).toBeVisible();
-    expect(await palette.locator('[data-testid^="cp-option-tab-"]').count()).toBe(7);
+    expect(await palette.locator('[data-testid^="cp-option-tab-"]').count()).toBe(8);
     await page.getByTestId('command-palette-input').fill('市場・顧客分析');
     await expect(palette.getByTestId('cp-option-tab-discovery')).toBeVisible();
     await page.keyboard.press('Enter');
@@ -1603,20 +1614,27 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
 
     // 1. サイドバー・AIパネルにサーバ絶対パスや生プロバイダID (mock-copilot-sdk) が露出しないこと
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('API: ok')).toBeVisible();
+    await expect(page.getByText('稼働中')).toBeVisible();
     const sidebarText = (await page.locator('aside.sidebar').textContent()) || '';
-    expect(sidebarText).toContain('仕様定義 読込済');
+    expect(sidebarText).toContain('稼働中');
     expect(sidebarText).toContain('オフライン検証 AI');
     expect(sidebarText).not.toContain('mock-copilot-sdk');
     expect(sidebarText).not.toMatch(/[A-Za-z]:\\|\/tmp\/|\/var\/|\/home\//);
 
-    // 2. 品質ダッシュボードでグラフノード選択・戦略サブビュー切替が URL / 戻る・進むと完全同期し、内部フラグ (-self-check / @relation / EARS) が本文に漏れないこと
+    // 2. 品質ダッシュボードでグラフノード選択が URL / 戻る・進むと同期し、市場・顧客分析 > 方針・戦略 KPI で内部フラグが本文に漏れないこと
     await page.locator('.g-node.layer-spec').first().click();
     await expect(page).toHaveURL(/item=spec%3ASPEC-/);
     await expect(page.locator('.inspector')).toBeVisible();
 
-    await page.getByRole('tab', { name: '戦略・KPI' }).click();
-    await expect(page).toHaveURL(/view=strategy/);
+    await page.getByRole('tab', { name: 'リスト' }).click();
+    await expect(page).toHaveURL(/view=list/);
+    await page.goBack();
+    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
+    await expect(page.locator('.inspector')).toBeVisible();
+
+    await page.goto('/?tab=discovery&view=strategy', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/tab=strategy$/);
+    await expect(page.locator('[data-testid^="theme-card-"]').first()).toBeVisible();
     const strategyUiParts = await page
       .locator('[data-testid="strategy-view"] > :not(.charter-card)')
       .allTextContents();
@@ -1626,10 +1644,6 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     expect(strategyText).not.toContain('go test -json');
     expect(strategyText).not.toContain('@relation');
     expect(strategyText).not.toContain('EARS');
-
-    await page.goBack();
-    await expect(page).toHaveURL(/item=spec%3ASPEC-/);
-    await expect(page.locator('.inspector')).toBeVisible();
 
     // 3. 仕様一覧の詳細サブタブ (依存グラフ・影響範囲・変更履歴) と階層/フラット切替が URL・履歴と連動し、SpecsExportModal に絶対パスが出ないこと
     await page.goto('/?tab=specs&item=SPEC-001', { waitUntil: 'domcontentloaded' });
@@ -1674,7 +1688,7 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(page).toHaveURL(/item=SPEC-020/);
     await expect(page.getByTestId('matrix-detail-drawer')).toBeVisible();
 
-    // 5. 市場・顧客分析、要件・仕様作成、カバレッジ分析のサブビュー直リンクと履歴連動が機能すること
+    // 5. 市場・顧客分析、要件・仕様作成、タスク・リリース開発フロー分析の直リンクと旧URL互換リダイレクトが機能すること
     await page.goto('/?tab=discovery&view=watch_diagnosis', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('discovery-panel')).toBeVisible();
     await page.getByTestId('discovery-subtab-proposals').click();
@@ -1687,8 +1701,32 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await page.goto('/?tab=intake&mode=manual', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('manual-create-form')).toBeVisible();
 
-    await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?tab=tasks&view=flow', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    await page.goto('/?tab=stats&view=flow', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/tab=tasks&view=flow/);
+    await expect(page.getByTestId('flow-bottleneck-section')).toBeVisible();
+
+    await page.goto('/?tab=matrix', { waitUntil: 'domcontentloaded' });
+    const specAlign = await page.locator('.spec-link-btn').first().evaluate((btn) => {
+      const strong = btn.querySelector('strong')!;
+      const btnRect = btn.getBoundingClientRect();
+      const keyRect = strong.getBoundingClientRect();
+      return {
+        justify: getComputedStyle(btn).justifyContent,
+        leftOffset: keyRect.left - btnRect.left,
+      };
+    });
+    expect(specAlign.justify).not.toBe('center');
+    expect(specAlign.leftOffset).toBeLessThan(16);
+
+    // 6. AI チャットパネルのステータスバッジと設定リンクが重複ボタンになっていないこと
+    await page.getByTestId('ai-chat-toggle-btn').click();
+    const pillTag = await page.getByTestId('ai-chat-provider-pill').evaluate((el) => el.tagName);
+    expect(pillTag).toBe('SPAN');
+    await expect(page.getByTestId('ai-chat-settings-link')).toBeVisible();
+    await page.getByTestId('ai-chat-toggle-btn').click();
 
     expect(errs).toEqual([]);
   });
@@ -1823,27 +1861,27 @@ test.describe('Demiurge Commercial Assurance E2E', () => {
     await expect(familyTabs.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true');
     await expect(claudeKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    // Gemini / Antigravity タブで Antigravity CLI・Gemini CLI・Gemini API キーの3方式が表示されること
+    // Gemini / Antigravity タブで Antigravity CLI・Gemini API キーの2方式が表示され、廃止された Gemini CLI が表示されないこと
     await familyTabs.getByRole('radio', { name: 'Gemini / Antigravity' }).click();
     await expect(dlg.getByRole('radio', { name: /Antigravity CLI/ })).toBeVisible();
-    await expect(dlg.getByRole('radio', { name: /Gemini CLI/ })).toBeVisible();
+    await expect(dlg.getByRole('radio', { name: /Gemini CLI/ })).toHaveCount(0);
     const geminiKeyRadio = dlg.getByRole('radio', { name: 'Gemini API キー' });
     await geminiKeyRadio.click();
     await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    // 管理者ログイン時、チーム共通 AI アコーディオンから全11プロバイダを選択でき、ラジオ選択も維持されること
-    await dlg.getByTestId('toggle-admin-login-btn').click();
+    // 管理者ログイン時、チーム共通 AI タブから全10プロバイダを選択できること
+    await dlg.getByRole('tab', { name: /管理者認証/ }).click();
     await dlg.getByTestId('admin-token-input').fill(process.env.DEMI_E2E_ADMIN_TOKEN || 'e2e-admin-secret');
     await dlg.getByRole('button', { name: '管理者として認証' }).click();
-    await expect(geminiKeyRadio).toHaveAttribute('aria-checked', 'true');
 
-    await dlg.getByTestId('admin-ai-toggle').click();
+    await dlg.getByRole('tab', { name: /チーム共通 AI/ }).click();
     const providerCombo = dlg.getByRole('combobox', { name: 'AI プロバイダ' });
     await providerCombo.click();
     const options = dlg.locator('.ds-menu[role="listbox"] [role="option"]');
-    await expect(options).toHaveCount(11);
+    await expect(options).toHaveCount(10);
     await page.keyboard.press('Escape');
 
+    await dlg.getByRole('tab', { name: /管理者認証/ }).click();
     await dlg.getByRole('button', { name: '管理者ログアウト' }).click();
     await dlg.getByTestId('modal-close-btn').click();
 

@@ -31,6 +31,7 @@
   } from './lib/navigation';
   import Icon, { type IconName } from './components/Icon.svelte';
   import DiscoveryTab from './components/DiscoveryTab.svelte';
+  import StrategyKpiView from './components/discovery/StrategyKpiView.svelte';
   import ProductAssuranceTab from './components/ProductAssuranceTab.svelte';
   import SpecsRunnerTab from './components/SpecsRunnerTab.svelte';
   import TraceMatrixTab from './components/TraceMatrixTab.svelte';
@@ -63,14 +64,30 @@
     }
   }
 
-  const navItems: { id: NavTabId; label: string; help: string; icon: IconName }[] = [
-    { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
-    { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
-    { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
-    { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
-    { id: 'tasks', label: GLOSSARY.navTasks.label, help: GLOSSARY.navTasks.help, icon: 'check-square' },
-    { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
-    { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
+  const navGroups: { label: string; items: { id: NavTabId; label: string; help: string; icon: IconName }[] }[] = [
+    {
+      label: '監視・監査',
+      items: [
+        { id: 'assurance', label: GLOSSARY.navAssurance.label, help: GLOSSARY.navAssurance.help, icon: 'shield-check' },
+        { id: 'matrix', label: GLOSSARY.navMatrix.label, help: GLOSSARY.navMatrix.help, icon: 'git-branch' },
+        { id: 'stats', label: GLOSSARY.navStats.label, help: GLOSSARY.navStats.help, icon: 'bar-chart' },
+      ],
+    },
+    {
+      label: '発見・仕様定義',
+      items: [
+        { id: 'strategy', label: GLOSSARY.navStrategy.label, help: GLOSSARY.navStrategy.help, icon: 'target' },
+        { id: 'discovery', label: GLOSSARY.navDiscovery.label, help: GLOSSARY.navDiscovery.help, icon: 'compass' },
+        { id: 'intake', label: GLOSSARY.navIntake.label, help: GLOSSARY.navIntake.help, icon: 'sparkles' },
+        { id: 'specs', label: GLOSSARY.navSpecs.label, help: GLOSSARY.navSpecs.help, icon: 'file-code' },
+      ],
+    },
+    {
+      label: '開発・出荷',
+      items: [
+        { id: 'tasks', label: GLOSSARY.navTasks.label, help: GLOSSARY.navTasks.help, icon: 'check-square' },
+      ],
+    },
   ];
 
   const initialRoute = parseRouteFromSearch(window.location.search);
@@ -86,7 +103,7 @@
   let toast = $state('');
   let logModal = $state<{ title: string; text: string } | null>(null);
   let showGitHubModal = $state(false);
-  let githubModalTab = $state<'github' | 'copilot'>('github');
+  let githubModalTab = $state<'github' | 'copilot' | 'personal-ai' | 'team-ai' | 'admin'>('github');
   let focusAdminLogin = $state(false);
   let adminStatus = $state<AdminStatus | null>(null);
   let showAiChat = $state(false);
@@ -139,9 +156,12 @@
     prefillIssueSpecKey = key;
   }
 
-  function openSettingsModal(tab: 'github' | 'copilot' = 'github', openAdmin = false) {
+  function openSettingsModal(
+    tab: 'github' | 'copilot' | 'personal-ai' | 'team-ai' | 'admin' = 'github',
+    openAdmin = false,
+  ) {
     mobileSidebarOpen = false;
-    githubModalTab = tab;
+    githubModalTab = openAdmin ? 'admin' : tab === 'copilot' ? 'personal-ai' : tab;
     focusAdminLogin = openAdmin;
     showGitHubModal = true;
   }
@@ -535,22 +555,29 @@
   </div>
 
   <nav class="nav">
-    {#each navItems as item (item.id)}
-      <button
-        type="button"
-        class="nav-btn {activeTab === item.id ? 'active' : ''}"
-        title={effectiveSidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
-        aria-label={item.label}
-        onclick={() => {
-          mobileSidebarOpen = false;
-          navigate({ tab: item.id, item: '', component: '', view: '', mode: '' });
-        }}
-      >
-        <Icon name={item.icon} size={16} />
+    {#each navGroups as group (group.label)}
+      <div class="nav-group">
         {#if !effectiveSidebarCollapsed}
-          <span class="nav-label">{item.label}</span>
+          <div class="nav-group-label">{group.label}</div>
         {/if}
-      </button>
+        {#each group.items as item (item.id)}
+          <button
+            type="button"
+            class="nav-btn {activeTab === item.id ? 'active' : ''}"
+            title={effectiveSidebarCollapsed ? `${item.label}: ${item.help}` : item.help}
+            aria-label={item.label}
+            onclick={() => {
+              mobileSidebarOpen = false;
+              navigate({ tab: item.id, item: '', component: '', view: '', mode: '' });
+            }}
+          >
+            <Icon name={item.icon} size={16} />
+            {#if !effectiveSidebarCollapsed}
+              <span class="nav-label">{item.label}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
     {/each}
   </nav>
 
@@ -611,74 +638,57 @@
         <Icon name="shield-check" size={14} class={adminStatus?.can_manage ? 'ico-ok' : 'ico-muted'} />
       </button>
     {:else}
-      <div class="sys-card">
-        <div class="sys-row">
+      <div class="footer-status-strip">
+        <span class="footer-health" title={health ? `API: ${health.status}` : 'API オフライン'}>
           <span class="dot {health?.status === 'ok' ? 'online' : 'offline'}"></span>
-          <Icon name="server" size={13} class="ico-muted" />
-          <span>API: {health ? health.status : 'offline'}</span>
-        </div>
-        <div class="sys-meta">
-          <span class="sys-meta-line">
-            <Icon name="folder" size={12} />
-            {health?.specs_loaded ? '仕様定義 読込済' : '仕様定義 未読込'}
-          </span>
-          <button
-            type="button"
-            class="sys-meta-btn"
-            onclick={() => openSettingsModal('copilot')}
-            title={health?.ai_reason || GLOSSARY.copilotSdkSetup.help}
-            data-testid="sidebar-copilot-btn"
-          >
-            <Icon name="cpu" size={12} />
-            <span class="sys-meta-text">{health ? aiProviderJa(health.ai_provider) : '未設定'}</span>
-            <span class="ai-dot {health?.ai_configured ? 'online' : 'warn'}"></span>
-          </button>
-        </div>
-      </div>
-      {#if health?.github_configured}
-        <div class="gh-action-row">
-          <button
-            type="button"
-            class="btn secondary full"
-            onclick={syncGithub}
-            title="GitHub PR 状態を即時同期"
-          >
-            <Icon name={health?.github_mock_mode ? 'flask' : 'refresh'} size={14} />
-            <span>{health?.github_mock_mode ? 'GitHub モック中' : 'GitHub 同期'}</span>
-          </button>
-          <button
-            type="button"
-            class="btn secondary icon-only"
-            onclick={() => openSettingsModal('github')}
-            title="GitHub 連携設定・監視リポジトリを確認"
-            aria-label="GitHub 連携設定を開く"
-          >
-            <Icon name="sliders" size={14} />
-          </button>
-        </div>
-      {:else}
+          <span>{health?.status === 'ok' ? '稼働中' : 'オフライン'}</span>
+        </span>
         <button
           type="button"
-          class="btn secondary full gh-setup-btn"
+          class="footer-ai-pill"
+          onclick={() => openSettingsModal('personal-ai')}
+          title={health?.ai_reason || GLOSSARY.copilotSdkSetup.help}
+          data-testid="sidebar-copilot-btn"
+        >
+          <span class="ai-dot {health?.ai_configured ? 'online' : 'warn'}"></span>
+          <span class="footer-ai-text">{health ? aiProviderJa(health.ai_provider) : '未設定'}</span>
+        </button>
+      </div>
+      <div class="footer-action-row">
+        <button
+          type="button"
+          class="btn ghost small footer-settings-btn"
           onclick={() => openSettingsModal('github')}
           title={health?.github_reason || GLOSSARY.githubSetup.help}
+          aria-label={health?.github_configured ? 'ワークスペース設定' : GLOSSARY.githubSetup.label}
         >
-          <Icon name="sliders" size={14} />
-          <span>{GLOSSARY.githubSetup.label}</span>
+          <Icon name="sliders" size={13} />
+          <span>設定</span>
         </button>
-      {/if}
-      <button
-        type="button"
-        class="btn {adminStatus?.can_manage ? 'secondary admin-active-btn' : 'ghost'} full admin-entry-btn"
-        onclick={() => openSettingsModal('github', true)}
-        title={adminStatus?.can_manage
-          ? '管理者モードでログイン中です（クリックして設定・ログアウト）'
-          : '監視リポジトリ・チーム共通AIを設定するには管理者ログインを行ってください'}
-        data-testid="sidebar-admin-btn"
-      >
-        <Icon name="shield-check" size={14} class={adminStatus?.can_manage ? 'ico-ok' : 'ico-muted'} />
-        <span>{adminStatus?.can_manage ? '管理者モード（認証済）' : '管理者ログイン'}</span>
-      </button>
+        {#if health?.github_configured}
+          <button
+            type="button"
+            class="btn ghost icon-only"
+            onclick={syncGithub}
+            title="GitHub PR 状態を即時同期"
+            aria-label="GitHub 同期"
+          >
+            <Icon name={health?.github_mock_mode ? 'flask' : 'refresh'} size={13} />
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="btn ghost icon-only {adminStatus?.can_manage ? 'admin-authed-icon' : ''}"
+          onclick={() => openSettingsModal('admin')}
+          title={adminStatus?.can_manage
+            ? '管理者モードでログイン中（クリックして認証管理）'
+            : '管理者認証'}
+          aria-label={adminStatus?.can_manage ? '管理者モード（認証済）' : '管理者ログイン'}
+          data-testid="sidebar-admin-btn"
+        >
+          <Icon name="shield-check" size={13} class={adminStatus?.can_manage ? 'ico-ok' : 'ico-muted'} />
+        </button>
+      </div>
     {/if}
   </div>
 </aside>
@@ -788,7 +798,14 @@
   </div>
 
   <div class="tab-stage">
-    {#if activeTab === 'discovery'}
+    {#if activeTab === 'strategy'}
+      <StrategyKpiView
+        canManage={adminStatus?.can_manage ?? false}
+        onRequestAdminLogin={() => openSettingsModal('github', true)}
+        onNotify={notify}
+        onOpenSpec={openSpecFromAssurance}
+      />
+    {:else if activeTab === 'discovery'}
       <DiscoveryTab
         initialView={activeView}
         initialItem={selectedItemKey}
@@ -827,6 +844,8 @@
           )}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
+        onOpenStrategy={() =>
+          navigate({ tab: 'strategy', item: '', component: '', view: '', mode: '' })}
         canManage={adminStatus?.can_manage ?? false}
         onRequestAdminLogin={() => openSettingsModal('github', true)}
         onDetailOpenChange={(open) => (rightDetailOpen = open)}
@@ -876,6 +895,7 @@
           navigate({ tab: 'tasks', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onOpenSpec={openSpecFromAssurance}
+        onSelectComponent={handleSelectComponent}
         onOpenGitHubSetup={() => openSettingsModal('github')}
         githubMockMode={health?.github_mock_mode ?? false}
         onHealthChanged={loadHealth}
@@ -903,13 +923,8 @@
       />
     {:else}
       <StatsTreemapTab
-        initialView={activeView}
-        onRouteChange={(patch, replace) =>
-          navigate({ tab: 'stats', view: patch.view ?? activeView }, replace)}
         onNotify={notify}
         onSelectComponent={handleSelectComponent}
-        onOpenDiscovery={() =>
-          navigate({ tab: 'discovery', item: '', component: '', view: 'watch_diagnosis', mode: '' })}
       />
     {/if}
   </div>
@@ -1060,8 +1075,23 @@
   .nav {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 12px;
     width: 100%;
+  }
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+  }
+  .nav-group-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-dim);
+    padding: 0 10px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nav-btn {
     position: relative;
@@ -1103,29 +1133,28 @@
     outline-offset: -2px;
   }
   .nav-btn.active {
-    background: var(--panel);
+    background: var(--panel-2);
     color: var(--text);
-    border-color: var(--border);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border-color: transparent;
     font-weight: 600;
   }
   .nav-btn.active::before {
     content: '';
     position: absolute;
     left: 0;
-    top: 6px;
-    bottom: 6px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: 0 2px 2px 0;
     background: var(--amber);
   }
   .sidebar-footer {
     margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
     border-top: 1px solid var(--border);
-    padding-top: 12px;
+    padding: 10px 2px 2px;
     width: 100%;
   }
   aside.sidebar.collapsed .sidebar-footer {
@@ -1142,44 +1171,65 @@
     border: 1px solid var(--border);
     border-radius: 6px;
   }
-  .gh-action-row {
+  .footer-status-strip {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 6px;
-    width: 100%;
-  }
-  .gh-setup-btn {
-    border-color: rgba(245, 158, 11, 0.4);
-    color: #fcd34d;
-  }
-  .gh-setup-btn:hover {
-    border-color: rgba(245, 158, 11, 0.7);
-    background: rgba(245, 158, 11, 0.08);
-  }
-  .icon-only {
-    width: 34px;
-    height: 32px;
-    padding: 0;
-  }
-  .sys-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    padding: 8px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    padding: 2px 6px;
     min-width: 0;
   }
-  .sys-row {
-    display: flex;
+  .footer-health {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: var(--text-xs);
-    font-weight: 500;
+    color: var(--muted);
     white-space: nowrap;
+  }
+  .footer-ai-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 132px;
+    padding: 2px 7px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+    min-width: 0;
+  }
+  .footer-ai-pill:hover {
+    background: rgba(237, 237, 239, 0.06);
+    color: var(--text);
+  }
+  .footer-ai-text {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .footer-action-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+  .footer-settings-btn {
+    flex: 1;
+    justify-content: flex-start;
+    padding: 6px 8px;
+    color: var(--text-sec);
+  }
+  .admin-authed-icon {
+    background: rgba(76, 195, 138, 0.08);
+  }
+  .icon-only {
+    width: 28px;
+    height: 28px;
+    padding: 0;
   }
   .dot {
     width: 7px;
@@ -1193,22 +1243,6 @@
   }
   .dot.offline {
     background: var(--red);
-  }
-  .sys-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    font-size: var(--text-xs);
-    color: var(--muted);
-    font-family: var(--mono);
-  }
-  .sys-meta-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .sidebar-resizer {
     position: relative;
@@ -1255,33 +1289,6 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .sys-meta-btn {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding: 3px 5px;
-    margin: 0 -5px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    color: var(--muted);
-    font: inherit;
-    cursor: pointer;
-    text-align: left;
-  }
-  .sys-meta-btn:hover {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: var(--border);
-    color: var(--text);
-  }
-  .sys-meta-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .ai-dot {
     width: 6px;
     height: 6px;
@@ -1307,7 +1314,8 @@
     gap: 6px;
   }
   .ai-btn-active {
-    border-color: rgba(245, 158, 11, 0.55);
+    background: var(--panel-2);
+    border-color: var(--border-strong);
     color: var(--text);
   }
   .kbd-hint {

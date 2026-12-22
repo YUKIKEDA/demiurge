@@ -11,7 +11,8 @@
     type TriageResponse,
   } from '../lib/api';
   import { confirmDiscardIfDirty, handleBeforeUnloadGuard } from '../lib/editGuard';
-  import { FEATURE_CATALOG, ITEM_TYPE_JA, STATUS_JA, featureLabel } from '../lib/features';
+  import { FEATURE_CATALOG, ITEM_TYPE_JA, STATUS_JA, canonicalFeatureId, featureLabel } from '../lib/features';
+  import { renderMarkdown } from '../lib/markdown';
   import { onMount } from 'svelte';
   import { GLOSSARY, linkTypeJa } from '../lib/glossary';
   import type { NotifyFn } from '../lib/toast';
@@ -65,6 +66,7 @@
   let selectedOptions = $state<Record<string, string>>({});
   let customNote = $state('');
   let draft = $state<DraftOutput | null>(null);
+  let editingDraftBody = $state<Record<string, boolean>>({});
 
   let viewStep = $state<WizardStep>(1);
   let expandedSimilarKey = $state<string | null>(null);
@@ -296,7 +298,13 @@
     loading = true;
     try {
       const res = await apiFetch<{ draft: DraftOutput }>(`/api/grill/sessions/${sessionId}/draft`, { method: 'POST' });
-      draft = res.draft;
+      const nextDraft = res.draft;
+      for (const item of nextDraft.items) {
+        const norm = canonicalFeatureId(item.component);
+        if (norm) item.component = norm;
+      }
+      draft = nextDraft;
+      editingDraftBody = {};
       viewStep = 3;
     } catch (e) {
       onNotify('ドラフト生成失敗: ' + (e as Error).message, 'error');
@@ -359,23 +367,12 @@
       {/if}
     </h2>
     <div class="intake-header-right">
-      {#if onOpenDiscovery}
-        <button
-          type="button"
-          class="btn ghost small"
-          data-testid="intake-open-discovery-btn"
-          onclick={onOpenDiscovery}
-        >
-          <Icon name="compass" size={13} />
-          市場分析・提案キューから起票
-        </button>
-      {/if}
-      <div class="mode-segmented" role="radiogroup" aria-label="作成方式" data-testid="create-mode-tabs">
+      <div class="ui-segmented" role="radiogroup" aria-label="作成方式" data-testid="create-mode-tabs">
         <button
           type="button"
           role="radio"
           aria-checked={creationMode === 'ai'}
-          class="mode-seg-btn {creationMode === 'ai' ? 'active' : ''}"
+          class="ui-seg-btn {creationMode === 'ai' ? 'active' : ''}"
           onclick={() => switchCreationMode('ai')}
         >
           <Icon name="sparkles" size={13} />
@@ -385,7 +382,7 @@
           type="button"
           role="radio"
           aria-checked={creationMode === 'manual'}
-          class="mode-seg-btn {creationMode === 'manual' ? 'active' : ''}"
+          class="ui-seg-btn {creationMode === 'manual' ? 'active' : ''}"
           onclick={() => switchCreationMode('manual')}
         >
           <Icon name="pencil" size={13} />
@@ -450,7 +447,7 @@
       {#if viewStep === 1}
         <div class="card" data-testid="wizard-panel-1">
           <h3 class="mt-0 section-h3">
-            <Icon name="file-plus" size={15} class="ico-warn" />
+            <Icon name="file-plus" size={15} class="ico-muted" />
             ステップ 1: 要望・議事録の入力
           </h3>
           <p class="muted mt-0">
@@ -477,6 +474,16 @@
               <button type="button" class="btn ghost" onclick={reset}>
                 <Icon name="rotate-ccw" size={14} />
                 クリア
+              </button>
+            {/if}
+            {#if onOpenDiscovery}
+              <button
+                type="button"
+                class="btn ghost small"
+                data-testid="intake-open-discovery-btn"
+                onclick={onOpenDiscovery}
+              >
+                市場分析の提案キューを開く
               </button>
             {/if}
           </div>
@@ -586,11 +593,24 @@
         {/if}
 
         <div class="card">
-          <h3 class="mt-0 section-h3">
-            <Icon name="sparkles" size={15} class="ico-warn" />
-            ステップ 2: AI深掘り質問（ターン {turnCount}/3）
-          </h3>
-          <p>{summary}</p>
+          <div class="step-decision-head">
+            <h3 class="mt-0 mb-0 section-h3">
+              <Icon name="sparkles" size={15} class="ico-muted" />
+              ステップ 2: AI深掘り質問（ターン {turnCount}/3）
+            </h3>
+            {#if !readyToDraft && questions.length > 0}
+              <div class="step-head-actions">
+                <button type="button" class="btn small" disabled={loading} onclick={() => submitAnswer(false)}>
+                  <Icon name={loading ? 'loader' : 'send'} size={13} class={loading ? 'spin' : ''} />
+                  {loading ? '送信中...' : '回答して次へ'}
+                </button>
+                <button type="button" class="btn secondary small" disabled={loading} onclick={generateDraft}>
+                  ドラフト生成へ進む
+                </button>
+              </div>
+            {/if}
+          </div>
+          <p class="mt-8">{summary}</p>
 
           {#if !readyToDraft && questions.length > 0}
             {#each questions as q (q.id)}
@@ -713,19 +733,33 @@
         {/if}
 
         <div class="card">
-          <h3 class="mt-0 section-h3">
-            <Icon name="check-circle" size={15} class="ico-ok" />
-            ステップ 3: 仕様ドラフト確認・編集（一時ID）
-          </h3>
-          <p class="muted mt-0">
-            各カードのタイトル・機能領域・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
-          </p>
+          <div class="step-decision-head">
+            <div>
+              <h3 class="mt-0 mb-0 section-h3">
+                <Icon name="check-circle" size={15} class="ico-ok" />
+                ステップ 3: 仕様ドラフト確認・編集（一時ID）
+              </h3>
+              <p class="muted mt-4 mb-0" style="font-size:var(--text-xs);">
+                各カードのタイトル・機能領域・本文（受け入れ条件）を確認・編集できます。承認すると正式キーを採番し、作成された仕様画面へ移動します。
+              </p>
+            </div>
+            <div class="step-head-actions">
+              <button type="button" class="btn ghost small" onclick={() => goToStep(2)}>
+                <Icon name="arrow-left" size={13} />
+                深掘り質問に戻る
+              </button>
+              <button type="button" class="btn small" disabled={loading} onclick={approveDraft} data-testid="approve-draft-btn">
+                <Icon name="check-circle" size={13} />
+                承認して正式採番・保存
+              </button>
+            </div>
+          </div>
 
-          {#each draft.items as item (item.temp_id)}
+          {#each draft.items as item, idx (item.temp_id)}
             <div class="draft-item-card" data-testid="draft-item-card">
               <div class="draft-card-banner">
-                <span class="badge warn">{item.temp_id}</span>
-                <strong class="draft-type-heading">{itemTypeLabel(item.item_type)}</strong>
+                <strong class="draft-type-heading">ドラフト {idx + 1}: {itemTypeLabel(item.item_type)}</strong>
+                <code class="muted" style="font-size:var(--text-xs);">{item.temp_id}</code>
               </div>
 
               <div class="draft-meta-grid">
@@ -753,13 +787,30 @@
               </div>
 
               <div class="field-group mt-8">
-                <label class="field-label" for={`draft-body-${item.temp_id}`}>{bodyFieldLabel(item.item_type)}</label>
-                <textarea
-                  id={`draft-body-${item.temp_id}`}
-                  bind:value={item.body_md}
-                  rows={5}
-                  placeholder="Markdown 形式で内容を記述"
-                ></textarea>
+                <div class="draft-body-head">
+                  <label class="field-label" for={`draft-body-${item.temp_id}`}>{bodyFieldLabel(item.item_type)}</label>
+                  <button
+                    type="button"
+                    class="btn ghost small"
+                    onclick={() => (editingDraftBody = { ...editingDraftBody, [item.temp_id]: !editingDraftBody[item.temp_id] })}
+                  >
+                    <Icon name={editingDraftBody[item.temp_id] ? 'eye' : 'pencil'} size={12} />
+                    {editingDraftBody[item.temp_id] ? 'プレビュー' : 'Markdown編集'}
+                  </button>
+                </div>
+                {#if editingDraftBody[item.temp_id]}
+                  <textarea
+                    id={`draft-body-${item.temp_id}`}
+                    bind:value={item.body_md}
+                    rows={5}
+                    placeholder="Markdown 形式で内容を記述"
+                  ></textarea>
+                {:else}
+                  <div class="draft-md-preview md-rendered">
+                    <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+                    {@html renderMarkdown(item.body_md || '（本文なし）')}
+                  </div>
+                {/if}
               </div>
             </div>
           {/each}
@@ -780,7 +831,7 @@
               <Icon name="arrow-left" size={14} />
               深掘り質問に戻る
             </button>
-            <button type="button" class="btn" disabled={loading} onclick={approveDraft} data-testid="approve-draft-btn">
+            <button type="button" class="btn" disabled={loading} onclick={approveDraft}>
               <Icon name="check-circle" size={14} />
               承認して正式採番・保存
             </button>
@@ -889,37 +940,6 @@
     margin-bottom: 10px;
     padding-bottom: 8px;
     flex-shrink: 0;
-  }
-  .mode-segmented {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-  }
-  .mode-seg-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.12s, color 0.12s;
-  }
-  .mode-seg-btn:hover {
-    color: var(--text);
-  }
-  .mode-seg-btn.active {
-    background: var(--panel-2);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   .pane-scroll {
     flex: 1;
@@ -1030,6 +1050,39 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .step-decision-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .step-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .draft-body-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .draft-md-preview {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    max-height: 220px;
+    overflow-y: auto;
   }
   .similar-card {
     border-color: rgba(88, 166, 255, 0.28);

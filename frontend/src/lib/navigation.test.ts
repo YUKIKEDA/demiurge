@@ -94,9 +94,37 @@ describe('Browser-history navigation helpers (SPEC-012 / Issue #71)', () => {
       item: '',
       component: '',
     });
-    expect(parseRouteFromSearch(buildSearchFromRoute({ tab: 'stats', view: 'flow' }))).toEqual({
-      tab: 'stats',
+    expect(parseRouteFromSearch(buildSearchFromRoute({ tab: 'tasks', view: 'flow' }))).toEqual({
+      tab: 'tasks',
       view: 'flow',
+      mode: '',
+      item: '',
+      component: '',
+    });
+    expect(parseRouteFromSearch('?tab=stats&view=flow')).toEqual({
+      tab: 'tasks',
+      view: 'flow',
+      mode: '',
+      item: '',
+      component: '',
+    });
+    expect(parseRouteFromSearch('?tab=strategy')).toEqual({
+      tab: 'strategy',
+      mode: '',
+      view: '',
+      item: '',
+      component: '',
+    });
+    expect(parseRouteFromSearch('?tab=assurance&view=strategy')).toEqual({
+      tab: 'strategy',
+      view: '',
+      mode: '',
+      item: '',
+      component: '',
+    });
+    expect(parseRouteFromSearch('?tab=discovery&view=strategy')).toEqual({
+      tab: 'strategy',
+      view: '',
       mode: '',
       item: '',
       component: '',
@@ -124,5 +152,7 @@ describe('Browser-history navigation helpers (SPEC-012 / Issue #71)', () => {
       '変更履歴',
     );
     expect(subViewBreadcrumbLabel({ tab: 'tasks', view: 'releases' })).toBe('リリース計画');
+    expect(subViewBreadcrumbLabel({ tab: 'tasks', view: 'flow' })).toBe('開発フロー分析');
+    expect(subViewBreadcrumbLabel({ tab: 'strategy' })).toBe('');
   });
 });

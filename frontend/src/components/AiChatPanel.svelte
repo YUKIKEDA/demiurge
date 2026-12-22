@@ -194,19 +194,17 @@
 <aside class="ai-dock" class:overlay={overlay} data-testid="ai-chat-panel" aria-label={GLOSSARY.aiChat.label} use:focusTrap={{ onEscape: onClose, trapTab: false, restoreFocus: true }}>
   <div class="ai-dock-header">
     <div class="ai-dock-title">
-      <Icon name="sparkles" size={16} class="ico-warn" />
+      <Icon name="sparkles" size={15} class="ico-muted" />
       <span>{GLOSSARY.aiChat.label}</span>
     </div>
     <div class="ai-dock-actions">
-      <button
-        type="button"
+      <span
         class="provider-pill {health?.ai_configured ? 'live' : 'mock'}"
-        onclick={onOpenCopilotSettings}
         title={health?.ai_scope === 'personal'
-          ? `個人 AI (${aiProviderJa(health.ai_provider)} · ${health.ai_login || '接続済'}) — クリックして設定を開く`
+          ? `個人 AI (${aiProviderJa(health.ai_provider)} · ${health.ai_login || '接続済'})`
           : health?.ai_scope === 'team'
-            ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）— クリックして設定を開く`
-            : `${aiProviderJa(health?.ai_provider)} — クリックして設定を開く`}
+            ? `チーム共通 AI（${aiProviderJa(health.ai_provider)}）`
+            : aiProviderJa(health?.ai_provider)}
         data-testid="ai-chat-provider-pill"
       >
         <Icon name="cpu" size={12} class="pill-ico" />
@@ -215,9 +213,9 @@
             ? `個人 (${health.ai_login || aiProviderJa(health.ai_provider)})`
             : health?.ai_scope === 'team'
               ? 'チーム共通 AI'
-              : aiProviderJa(health?.ai_provider)}
+              : 'オフライン検証'}
         </span>
-      </button>
+      </span>
       {#if messages.length > 0}
         <button
           type="button"
@@ -246,11 +244,14 @@
       <Icon name="compass" size={12} />
       文脈: {contextSummary}
     </span>
-    {#if !health?.ai_configured}
-      <button type="button" class="ctx-link" onclick={onOpenCopilotSettings}>
-        AI プロバイダを有効化 →
-      </button>
-    {/if}
+    <button
+      type="button"
+      class="ctx-link"
+      data-testid="ai-chat-settings-link"
+      onclick={onOpenCopilotSettings}
+    >
+      {health?.ai_configured ? 'AI 設定 →' : 'AI プロバイダを設定 →'}
+    </button>
   </div>
 
   <div class="ai-messages" bind:this={scrollEl}>
@@ -274,7 +275,7 @@
           <div class="chat-meta">
             <span>{m.role === 'user' ? 'あなた' : GLOSSARY.aiChat.label}</span>
             {#if m.provider}
-              <code>{m.provider}</code>
+              <span class="chat-provider-tag">{aiProviderJa(m.provider)}</span>
             {/if}
           </div>
           {#if m.role === 'assistant'}
@@ -396,20 +397,16 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border-radius: var(--r-sm);
     font-family: var(--sans);
     font-size: var(--text-xs);
-    cursor: pointer;
     border: 1px solid var(--border);
     background: var(--panel);
     color: var(--muted);
     min-width: 0;
     max-width: 128px;
     overflow: hidden;
-    transition:
-      border-color 140ms var(--ease-out),
-      color 140ms var(--ease-out);
     font-variant-numeric: tabular-nums;
   }
   .provider-pill :global(.pill-ico) {
@@ -425,11 +422,6 @@
     border-color: rgba(63, 185, 80, 0.45);
     color: #56d364;
     background: rgba(63, 185, 80, 0.1);
-  }
-  .provider-pill.mock:hover,
-  .provider-pill.live:hover {
-    border-color: var(--amber);
-    color: var(--text);
   }
   .icon-only {
     padding: 4px 6px;
@@ -525,15 +517,17 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  .chat-meta code {
+  .chat-provider-tag {
     font-size: var(--text-xs);
+    color: var(--muted);
   }
   .chat-bubble {
     padding: 9px 11px;
     border-radius: 8px;
     font-size: var(--text-sm);
     line-height: 1.55;
-    word-break: break-word;
+    word-break: normal;
+    overflow-wrap: anywhere;
   }
   .chat-msg.user .chat-bubble {
     background: rgba(245, 158, 11, 0.14);
@@ -546,6 +540,7 @@
   }
   .user-text {
     white-space: pre-wrap;
+    text-wrap: pretty;
   }
   .chat-bubble.is-streaming {
     border-color: rgba(245, 158, 11, 0.45);
