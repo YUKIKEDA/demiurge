@@ -1,6 +1,6 @@
 # Phase 1 で確かめる操作体験
 
-[Q88〜102](decisions.md#dec-08) は暫定合意。[Q144〜145](decisions.md#dec-11) に従い、次はSvelte 5・TypeScriptで操作できるモックを作り、本人が触った後に再度Grillingする。この文書は検証計画で、画面はまだ作成していない。
+[Q88〜102](decisions.md#dec-08) は暫定合意。[Q144〜145](decisions.md#dec-11) に従い、[操作できるモック](../../prototype/README.md) を本人が触った後に再度Grillingする。以下は検証計画。Phase 1では判断待ちをホームと受信トレイの両方からたどれる構成を試す。
 
 ## 情報設計
 

@@ -1,0 +1,23 @@
+{
+  "name": "demiurge-prototype",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig tsconfig.json",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@lucide/svelte": "^1.96.0",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
