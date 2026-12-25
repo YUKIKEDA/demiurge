@@ -40,6 +40,8 @@
   import Landscape from "./Landscape.svelte";
   import Status from "./Status.svelte";
   import Workspace from "./Workspace.svelte";
+  import Studio from "./Studio.svelte";
+  import { studio, search, sheets } from "./library";
   const nav = [
     ["ホーム", House],
     ["受信トレイ", Inbox],
@@ -50,10 +52,15 @@
   const icons = [ShieldCheck, GitBranch, ScanSearch];
   const pages = ["home", "inbox", "activities", "product", "quality", "work"];
   const key = "demiurge-ux-v2";
-  const initial = { items: samples(), notes: [] as string[], dark: false };
+  const initial = {
+    studio: studio(),
+    items: samples(),
+    notes: [] as string[],
+    dark: false,
+  };
   function load(): typeof initial {
     try {
-      return JSON.parse(localStorage.getItem(key) || "null") || initial;
+      return { ...initial, ...JSON.parse(localStorage.getItem(key) || "null") };
     } catch {
       return initial;
     }
@@ -112,7 +119,11 @@
       0,
       data.items.findIndex((a) => a.id === id),
     );
-    page = pages.includes(p) ? p : "home";
+    page = pages.includes(p)
+      ? p
+      : !p && data.studio.sessions[data.studio.id]
+        ? "product"
+        : "home";
     if (page === "work") data.items[idx].visited = Date.now();
     tab = ["変更内容", "実装", "検証", "履歴"].includes(t) ? t : "概要";
     menu = false;
@@ -121,6 +132,11 @@
     tick().then(() => document.querySelector("main")?.scrollTo(0, 0));
   }
   route();
+  function showDoc(id: string) {
+    data.studio.id = id;
+    if (!data.studio.tabs.includes(id)) data.studio.tabs.push(id);
+    go("product");
+  }
   function go(p: string, a?: Activity, t = "概要") {
     location.hash = p + (a ? "/" + a.id + "/" + t : "");
     route();
@@ -305,7 +321,15 @@
   </section>
 {/snippet}
 <div
-  class={["shell", { dark: data.dark, collapsed: collapsed, mobile: mobile }]}
+  class={[
+    "shell",
+    {
+      dark: data.dark,
+      compact: page === "product" && !mobile,
+      collapsed: collapsed,
+      mobile: mobile,
+    },
+  ]}
 >
   {#if menu && mobile}<button
       class="shade"
@@ -343,6 +367,8 @@
             "",
             { active: page === pages[i] || (page === "work" && i === 2) },
           ]}
+          title={label}
+          aria-label={label}
           onclick={() => go(pages[i])}
         >
           <Icon />{label}{#if i === 1 && inbox.length}<span class="count">
@@ -421,7 +447,9 @@
         このブラウザでは更新すると作業が失われます。
       </small>{/if}
     <main>
-      {#if page === "work"}
+      {#if page === "product"}
+        <Studio state={data.studio} items={data.items} {work} />
+      {:else if page === "work"}
         {#key current.id}<Workspace
             a={current}
             {tab}
@@ -472,6 +500,12 @@
               </div>
             </section>
             <div class="suggestions">
+              <button
+                onclick={() => go("product")}
+                style="color:var(--teal);font-weight:700"
+              >
+                <BookOpen />プロダクトを開く
+              </button>
               {#each ["検証済みの判定を見直したい", "新機能の要件を整理したい", "仕様変更の影響を調べたい"] as example}
                 <button
                   onclick={() => {
@@ -554,19 +588,6 @@
                   </small>
                 </span>目標未達 <ChevronRight />
               </button>
-            {:else if page === "product"}
-              {#each ["Demiurge", "Support Desk"] as name}
-                <h2 class="space"><FolderOpen />{name}</h2>
-                <p>
-                  {name === "Demiurge"
-                    ? "人間の意図を、検証可能なソフトウェアとして実現する。"
-                    : "サポート担当者が必要な事例を短時間で見つけられるようにする。"}
-                </p>
-                {@render list(
-                  data.items.filter((a) => a.product === name),
-                  page,
-                )}
-              {/each}
             {:else}
               <p>
                 {page === "inbox"
@@ -589,13 +610,32 @@
     </div>
     {#if modal === "検索"}
       <input placeholder="活動名・仕様・IDを検索" bind:value={query} />
+      {#if query.trim()}
+        {#each sheets.filter((s) => (s.id + s.title + s.rule)
+            .toLowerCase()
+            .includes(query.trim().toLowerCase())) as sheet}
+          <button class="item" onclick={() => showDoc(sheet.id)}>
+            <BookOpen />{sheet.id}　{sheet.title}
+          </button>
+        {/each}
+        {#each search(query) as d}
+          <button class="item" onclick={() => showDoc(d.id)}>
+            <b>{d.id}</b>{d.title}
+          </button>
+        {/each}
+      {/if}
       {#each findings as a}<button class="item" onclick={() => work(a)}>
           {@render tile(a)}<span class="grow">
             {a.title}<small>{a.id} · {a.product}</small>
           </span>
-        </button>{:else}<p>一致する活動がありません。</p>{/each}
+        </button>{/each}
+      {#if !findings.length && !search(query).length && !sheets.some( (s) => (s.id + s.title + s.rule)
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()) )}<p>
+          一致する項目がありません。
+        </p>{/if}
     {:else if modal === "設定"}
-      <p>Phase 1 · UXプロトタイプ</p>
+      <p>Phase 1.1 · UXプロトタイプ</p>
       <p>
         AIの応答、承認、実装、検証結果はすべてモックです。入力はこのブラウザ内にのみ保存し、外部には送信しません。
       </p>
@@ -613,6 +653,7 @@
         onclick={() => {
           idx = 0;
           data.items = samples();
+          data.studio = studio();
           prompt = "";
           go("home");
         }}

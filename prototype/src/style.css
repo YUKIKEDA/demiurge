@@ -1102,3 +1102,30 @@ article .actions {
     padding-bottom: 16px;
   }
 }
+.compact aside {
+  width: 62px;
+  padding: 0 8px;
+}
+.compact .brand,
+.compact aside button {
+  font-size: 0;
+  gap: 0;
+  justify-content: center;
+  padding-inline: 0;
+}
+.compact .brand {
+  padding-block: 16px;
+}
+.compact aside .count,
+.compact .recent,
+.compact .profile,
+.compact .new {
+  display: none;
+}
+.compact aside button svg {
+  width: 20px;
+  height: 20px;
+}
+.compact .bottom {
+  margin-top: auto;
+}
