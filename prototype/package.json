@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig tsconfig.json",
-    "test": "playwright test"
+    "test": "playwright test",
+    "pretest": "vite build --mode legacy --outDir dist/legacy"
   },
   "devDependencies": {
     "@lucide/svelte": "^1.96.0",
