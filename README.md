@@ -2,7 +2,7 @@
 
 > **[Phase 1 操作プロトタイプ](prototype/README.md)** は `prototype/` で `npm ci` → `npm run dev`。AI・実装・検証は模擬動作で、旧版のDBや外部サービスは使いません。
 
-> **次期版の設計と引き継ぎ** は [Phase 0](docs/phase-0/README.md) にまとめています。[Grilling 全147問の判断と背景](docs/phase-0/decisions.md) と [最初の自己利用課題](docs/phase-0/change-001.md) を参照してください。以下は現行プロトタイプの説明です。
+> **次期版の設計と引き継ぎ** は [Phase 0](docs/phase-0/README.md) にまとめています。[製品定義案とQ1〜165の逆引き](docs/product/definition.md)、[更新方法](docs/product/README.md)、[最初の自己利用課題](docs/phase-0/change-001.md) を参照してください。以下は現行プロトタイプの説明です。
 
 プロダクト方針・ユーザーストーリー・要件・仕様・実装証跡・テスト保証の **ハイブリッド 6 層品質保証モデル** を軸に、要件起票から EARS 仕様確定、実装連携、3 段階整合性検証、GitHub タスク・リリース管理までを単一バイナリ（`demi` / `demi.exe`）で完結させるチーム運用向け品質保証・ALM プラットフォームです。
 

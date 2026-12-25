@@ -1,0 +1,7 @@
+# ID|対象|種別|対象版|検査箇所|観測|根拠
+E01|AC-19c|比較版で不一致|Demiurge-Trace.html f088fde0・人工データv3|prototype/trace/trace.js の issue・showEvidence|S-011のD-004を外すと失敗59→58。設計未接続40→41。詳細にはT-011の不一致が残る。|feedback.md のE01。Chromiumで再現、過去の観察ログと一致
+E02|AC-28a|資料の構造のみ確認|製品定義 v0.1|scripts/product_catalog.py の inputs|全Qの参照先、FR・NFRの参照、通し試験の手順IDを照合。分類内容の妥当性、製品での自動整理は未判定。|python3 scripts/product_catalog.py
+E03|AC-19a|旧版の反例・静的読解|旧版 751877c|internal/verify/evidence.go L1756、internal/verify/ac_trace_test.go L101|仕様単位の成功を全条件に適用する互換動作がある。次期版の合否には流用しない。|docs/phase-0/change-001.md の旧版での根拠
+E04|N05|本人の観察|Phase 1.1|prototype/src/Studio.svelte|何ができ、何がどこにあるかが分からず、検索する手掛かりを得られなかった。|第13ラウンド前の自由回答 Q156・157
+E05|N07|本人の観察|Phase 1.2|prototype/src/atlas/Atlas.svelte|本人は初見で一覧性と情報の強弱が足りず、大量の要望を扱う前提が見えないと指摘。実操作の効率は未測定。|feedback.md のPhase 1.2レビュー
+E06|N28|本人の観察|Trace比較案|prototype/trace/index.html|本人は、一画面だけではこれまでの回答が要望や仕様にどう反映されたか判断できないと指摘。|feedback.md のTraceレビューと今回の依頼
