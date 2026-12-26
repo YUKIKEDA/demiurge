@@ -3,11 +3,12 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "python3 -B catalog.py && vite --mode integrated",
+    "build": "python3 -B catalog.py && vite build --mode integrated",
     "check": "svelte-check --tsconfig tsconfig.json",
     "test": "playwright test",
-    "pretest": "vite build --mode legacy --outDir dist/legacy"
+    "pretest": "npm run build && vite build --outDir dist/atlas && vite build --mode legacy --outDir dist/legacy",
+    "precheck": "python3 -B catalog.py"
   },
   "devDependencies": {
     "@lucide/svelte": "^1.96.0",

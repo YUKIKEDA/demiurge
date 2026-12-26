@@ -11,11 +11,15 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          return mode === "legacy"
+          return mode === "integrated"
             ? html
-                .replace("/src/main.ts", "/src/legacy.ts")
-                .replace("プロダクトマップ", "Phase 1.1")
-            : html;
+                .replace("/src/main.ts", "/src/integrated/main.js")
+                .replace("プロダクトマップ", "製品定義と開発活動")
+            : mode === "legacy"
+              ? html
+                  .replace("/src/main.ts", "/src/legacy.ts")
+                  .replace("プロダクトマップ", "Phase 1.1")
+              : html;
         },
       },
     },
