@@ -1,0 +1,54 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Round 22-B｜Demiurge</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 "Noto Sans CJK JP",sans-serif;color:#16293c;--line:#ced7df;--blue:#0059bc}
+button{color:inherit;font:inherit;background:none;cursor:pointer;border:0;text-align:left;padding:9px 14px}
+button:hover{background:#e5f0fe;color:var(--blue)}
+header{background:#13263b;color:white;padding:0 20px;display:flex;align-items:center;gap:10px;height:54px;font-size:13px}
+header b{font:bold 20px Arial;letter-spacing:-.6px}header i{border:5px solid #5daeff;border-bottom-color:white;transform:rotate(45deg);width:18px;height:18px}
+header span{margin-left:auto;color:#b9cadd}
+header button{padding:4px 12px;border:1px solid #708196;border-radius:3px}header .active{background:white;color:#142638}
+main{display:grid;grid-template-columns:220px minmax(370px,1fr) 345px;min-height:520px}
+nav{background:#f3f6fa;border-right:1px solid var(--line);padding-top:20px}
+nav button{width:100%;border-left:4px solid transparent;font-size:14px;font-weight:bold}
+nav .active{color:#0456ac;background:#dcecff;border-color:#0666d5}
+small{font:13px monospace;color:#556779}nav small{margin-right:12px}
+label{font-size:13px;font-weight:bold;color:#516578}nav label{display:block;margin:0 18px 12px}
+section,aside{padding:25px 26px}aside{border-left:1px solid var(--line)}
+h1{font-size:23px;letter-spacing:-.6px;margin:6px 0 24px}h2{font-size:19px;margin:0 0 16px}
+.path{border-left:2px solid #8bb3df;margin:10px 7px 0;padding-left:23px}
+.path div{position:relative;padding-bottom:19px}.path div:before{content:'';position:absolute;background:white;border:3px solid #156aca;width:10px;height:10px;border-radius:50%;left:-32px;top:4px}
+.path div:last-child{padding:0;box-shadow:-25px 0 white}.path div:last-child:before{border-color:#bd4a00;border-radius:0;transform:rotate(45deg)}
+strong{display:block;font-size:17px;margin-top:3px}
+summary{cursor:pointer;color:var(--blue);font-size:14px;padding:8px 0}
+details{font-size:14px;margin-top:18px;border-top:1px solid var(--line)}
+.bar{display:flex;border-bottom:1px solid var(--line);margin-bottom:20px}.bar button{font-weight:bold;font-size:14px}.bar .active{color:var(--blue);box-shadow:inset 0 -3px}
+.warn{color:#a23e00}blockquote{border-left:3px solid #acbdcd;padding-left:14px;margin:8px 0 21px}p{margin:6px 0 14px}
+.focus{display:block;max-width:970px;margin:auto}.focus nav{display:flex;align-items:center;padding:0;background:white;border:0;border-bottom:1px solid var(--line)}.focus nav button{width:auto}.focus nav label{margin:0 14px}.focus section{padding:18px}.focus aside{padding:0 18px 18px;border:0}.focus h1{margin-bottom:14px}.focus .path{display:grid;grid-template-columns:repeat(3,1fr);border:0;padding:0;margin:0;gap:32px}.focus .path div{border-top:3px solid #156aca;padding:8px 0}.focus .path div:last-child{box-shadow:none;border-color:#bd4a00}.focus .path div:before{content:'→';background:none;left:-28px;top:30px;border:0;color:#7289a0;font-size:20px;transform:none}.focus .path div:first-child:before{display:none}.focus details{margin-top:4px}.focus .evidence{display:grid;grid-template-columns:1fr 1fr;gap:36px}
+@media(max-width:950px){main:not(.focus){grid-template-columns:190px 1fr}main:not(.focus) aside{grid-column:2}header span{font-size:0}}
+@media(max-width:680px){header b,header i,nav label{display:none}main:not(.focus),.focus .path,.focus .evidence,.focus nav{display:block}.focus nav button{width:100%}.focus .path div:before{display:none}}
+</style>
+<header><i></i><b>Demiurge</b>　 /　 UX評価　 /　 試作の比較<span>画面構成</span><button onclick="layout(0)">A　左右に固定</button><button onclick="layout(1)">B　上下に集約</button></header>
+<main><nav></nav><section></section><aside></aside></main>
+<script>
+const cases=[
+['N05','初見での理解','初参加の人に、製品の狙いが伝わるか？','製品を初めて開く','ゴールから機能を辿る','機能の目的と未実現の点を説明できる','E04　Phase 1.1','何がどこにあるか分からず、検索の手掛かりもなかった。','初参加者に「引き継ぎの課題はどう解決する？」と尋ね、説明なしで辿れるか観察する。','SP-05b','ゴールから機能・フロー・仕様・実装・検証を辿れる。'],
+['N07','変更範囲の特定','設計を変えたら、どの仕様を見直す？','共有設計を選ぶ','表と関係図で参照元を辿る','見直す仕様を漏れなく特定できる','E05　Phase 1.2','一覧性と情報の強弱が不足。大量の要望を扱う想定が見えなかった。','正解を伏せて参照元を探してもらい、漏れと余分な行を記録する。','SP-07b','共有設計の参照元を表示し、調査後に元の場所へ戻る。'],
+['N28','合意の反映','Grillingの回答はどこに反映されたか？','過去の回答を選ぶ','要望から仕様と検証へ辿る','反映済みの範囲と抜けを説明できる','E06　Trace比較案','回答が要望や仕様にどう反映されたか判断できなかった。','別の担当者にQ11・Q25・Q43・Q152を渡し、会話なしで対応先と不明点を説明してもらう。','N28 要件','出所から要望と検証へ、実装から当初の目的へ辿れる。']]
+let idx=0,tab=0
+const $=s=>document.querySelector(s)
+function layout(v){
+ $('main').className=v?'focus':''
+ document.querySelectorAll('header button').forEach((x,i)=>x.className=i==v?'active':'')
+}
+function draw(){
+ const [id,title,question,start,flow,goal,source,issue,test,spec,req]=cases[idx]
+ $('nav').innerHTML='<label>評価する体験</label>'+cases.map(([key,name],i)=>`<button class="${i==idx?'active':''}" onclick="idx=${i};draw()"><small>${key}</small>${name}</button>`).join('')
+ $('section').innerHTML=`<label>製品定義 v0.1　 /　 ${id}</label><h1>${question}</h1>
+ <div class="path"><div><label>きっかけ</label><strong>${start}</strong></div><div><label>利用者の行動</label><strong>${flow}</strong></div><div><label>期待する成果</label><strong>${goal}</strong></div></div>
+ <details><summary>関連する仕様・要件　 ${spec}</summary>${req}</details>`
+ $('aside').innerHTML=`<div class="bar"><button onclick="tab=0;draw()" class="${tab?'':'active'}">成果の根拠</button><button onclick="tab=1;draw()" class="${tab?'active':''}">仕様の確認</button></div>`+(tab?
+ `<h2>仕様適合は未判定</h2><label>${spec}　確認対象</label><p>${req}</p>旧試作への指摘だけでは、現行案の仕様適合は判断できません。`:
+ `<h2 class="warn">◇　現行案の成果は未確認</h2><div class="evidence"><div><label>${source}　本人の指摘（要約）</label><blockquote>${issue}</blockquote></div><div><label>次に確かめること</label><p>${test}</p></div></div>`)
+}
+layout(0);draw()
+</script></html>

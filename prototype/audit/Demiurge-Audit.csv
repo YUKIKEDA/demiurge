@@ -1,0 +1,166 @@
+﻿番号,領域,合意・問い,背景・補足,比較版の判定,確認できたことと不足,旧試作の関連箇所（部分的・模擬を含む）,合意の出所,照合箇所
+Q1,Round 1　誰の何を解決するか,意図から価値の確認まで追跡,AI の実装量が増えても、狙って実現したか偶然かが分からない,一部,要件から試験例まで追える。課題の原文、変更の経緯、実測した利用者価値に届かない。,,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q2,Round 1　誰の何を解決するか,数人〜十数人のチームから始める,引き継ぎと合意の負担を小さな現場で検証できる,方針・工程,想定利用者の選択。複数人が共同で判断できるかは未評価。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q3,Round 1　誰の何を解決するか,長期はソフトウェア全般。まず自分たちの開発,全業界を仮定すると業務に合う粒度が分からない,方針・工程,題材はDemiurge。実際の開発履歴を運用した記録はない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q4,Round 1　誰の何を解決するか,人が重要判断を担う自律開発を目指す。AIなしでも利用可能,AIの契約や障害に開発記録の寿命を左右させない,一部,手で検索・接続できる。AIの自律実行と人の判断境界は試せない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q5,Round 1　誰の何を解決するか,既存ツールと共存し、段階的に開発全体を統括,既存の作業習慣を捨てる導入負担を避ける,未搭載,既存ツールとの共通ID・受け渡し・段階移行がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q6,Round 1　誰の何を解決するか,自身とチームで実用性を検証,「商用」は完成度の目安。販売・SaaS化は要件外,未検証,単独操作のテストはあるが、本人とチームの実作業で負担を比較していない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q7,Round 1　誰の何を解決するか,AIと人間が協働し開発工程全体を体系化,仕様を書くだけでは実現と価値の間に空白が残る,未搭載,人とAIが共有する活動も、提案から検証へ続く記録もない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q8,Round 2　理想の開発体験,漠然とした課題から既存仕様まで受け付ける,登録前の整理を人に要求すると壁打ちの価値が薄い,未搭載,入口は生成済みの行だけ。自然文・資料・既存仕様から開始できない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q9,Round 2　理想の開発体験,目的を問い、代替案・実装見送りも提案,依頼された解決策が最適とは限らない,未搭載,目的を聞き返し、代案や見送りを比べる対話がない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q10,Round 2　理想の開発体験,価値を狙う変更は対象者・成功条件・評価方法を原則明示,定性的な成果、バグ修正や技術改善にも固有の目的がある,未搭載,成果は一律に未評価。対象者・成功条件・測定法を変更に設定できない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q11,Round 2　理想の開発体験,仕様適合と価値の達成を別に追跡,高速な検索を作っても業務時間は短くならないことがある,一部,試験の期待一致と成果未評価を併記。達成・未達の根拠を独立に更新できない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q12,Round 2　理想の開発体験,AIは全工程で提案可能。決定と実行の権限を別に委任,提案機会を狭めず、人間が責任を負う判断を守る,未搭載,提案・意思決定・実行の主体や委任範囲を分けられない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q13,Round 2　理想の開発体験,承認済み仕様の変更は理由・代替案・影響を示して再合意,実装に合わせた合格基準の引き下げを防ぐ。独立作業は続行可,未搭載,線を変更案と表示するだけ。理由・代案・影響の提示、再承認がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q14,Round 2　理想の開発体験,既存コードから候補を復元し段階導入,現状の不具合まで正しい仕様として追認しない,未搭載,ファイル名は生成値。既存コードを調査して候補を確認する操作がない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q15,Round 2　理想の開発体験,Web・IDE・CLI・MCP・Git・CIから共通情報へ,職種やツールごとの二重入力を防ぐ,未搭載,ブラウザ内で完結し、他の入口と同じ情報を読み書きできない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q16,Round 2　理想の開発体験,実装、適合、妥当性、受入、提供、成果を独立管理,変更種別で完了条件が異なり、成果は提供後に判明し得る,矛盾,試験失敗と設計の欠落が単一列で競合。設計を外すと失敗が一覧から消える。受入や提供も独立管理されない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 192, 251–364, 696–734 ＋ observed.txt S-011"
+Q17,Round 3　情報のモデル,Product中心。Workspace・Project・Component・Repositoryを区別,モノレポや製品横断の活動に対応する,未搭載,単一の例のみ。製品・案件・部品・リポジトリの所属を切り分けられない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q18,Round 3　情報のモデル,要求・要件・仕様を概念上分離。全階層の新規記述は不要,解決手段が変わっても上位の必要性は残る,一部,要望・要件・仕様に別IDはある。要望はFRを基に生成され、任意の粒度で記録できない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q19,Round 3　情報のモデル,ユーザーストーリーは要求の表現形式,人物・要求・価値の二重管理を防ぐ,未搭載,要望は固定文型。誰が何のために使うかを物語として保存できない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q20,Round 3　情報のモデル,振る舞い単位の仕様と識別可能な受け入れ条件（AC）,機能単位では粗く、全部を別仕様にすると読みづらい,一部,振る舞いと条件文を読める。仕様1件に条件1件で、独立した条件IDや複数条件がない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q21,Round 3　情報のモデル,共通の検証情報と複数の表現形式,EARSだけでは決定表・状態遷移・API契約等の表現に無理がある,一部,表・図・詳細に試験例を表示。手動観察と自動試験などの異なる検証方法を扱えない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q22,Round 3　情報のモデル,横断的制約を適用範囲・例外・検証方法と一緒に管理,機能ごとの転記漏れを防ぐ,未搭載,設計名に権限などがあるだけ。制約の適用先・例外・検証法を管理できない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q23,Round 3　情報のモデル,設計意図や実装を拘束する契約を管理。内部構造はコードから射影,手で保守する複製は変更時に乖離する,一部,設計名と実装候補に移れる。契約本文・設計理由・コード解析の裏付けがない。,,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q24,Round 3　情報のモデル,全工程の重要判断に代案・理由・前提・再検討条件を記録,却下した案の再提案を防ぎ、前提が変われば再評価できる,一部,判断147件の選択と背景は読める。新しい判断の代案・前提・再検討条件の登録がない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,"Trace build.py, trace.js 795–815 ＋ observed.txt"
+Q25,Round 3　情報のモデル,型を持つ多対多の関係。接続・循環規則は種類別,固定6層の木だけでは共有仕様や横断制約を表せない,一部,仕様と設計は多対多で追加・解除・逆引き可。任意の関係種別や接続規則を検証できない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q26,Round 3　情報のモデル,関係に出所・対象版・確認状況・根拠を持つ,推定、意図的な実装、後からの追認を区別する,一部,未承認の編集とサンプル定義は区別する。関係ごとの対象版、出所、確認者、証拠はない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q27,Round 3　情報のモデル,方法・実行・結果・証跡を分離,手動確認と自動試験がそれぞれ何を示すか保持する,未搭載,試験IDと表示結果を生成するだけ。方法・実行・結果・証跡の独立した履歴がない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q28,Round 3　情報のモデル,タスク・Issue・PR・コミットを製品定義から独立管理,作業を閉じても製品の仕様は継続する,未搭載,製品定義から独立したタスク・Issue・PR・コミットを扱えない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q29,Round 3　情報のモデル,標準モデル＋拡張属性から開始。独自型は将来,初期設定を一つの開発案件にしない,未搭載,項目は固定配列。標準モデルへの属性追加ができない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q30,Round 4　変更と時間,承認後は複数成果物を束ねた変更提案を経由,目的を一度説明すれば影響をまとめて判断できる,一部,設計参照に未承認の印が付く。複数成果物を束ねた提案・承認版への反映がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q31,Round 4　変更と時間,提案・合意した目標・実装・提供を別に参照,承認後に本番が即座に変わるわけではない,未搭載,提案の印と試験版のみ。目標・実装・提供の各時点を選択比較できない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q32,Round 4　変更と時間,永続IDと不変リビジョン。変更の意味を分類,誤字修正と振る舞い変更では根拠の引継ぎ可否が違う,未搭載,連番と版の文字列だけ。並べ替えを越える永続ID、不変の版、意味の記録がない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q33,Round 4　変更と時間,ベースラインで版の組合せを固定。正式リリース時に作成,過去の構成・承認・根拠を再現する,未搭載,リリース時の仕様・実装・試験の組合せを固定できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q34,Round 4　変更と時間,並行提案と競合検出を先行。保守系列は後続,日常操作で仕様ブランチの管理を要求しない,未搭載,単一の一時編集のみ。複数案の競合を検出できない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q35,Round 4　変更と時間,過去の結果は保存し適用性を再評価,昨日のPASSは今日の変更を証明しない,一部,旧版のみを抽出できる。実変更前の結果を保存し、新版への適用性を再評価できない。,1・1.1　Evidence / model の比較例,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q36,Round 4　変更と時間,関係・契約・コード等から影響を自動分析,確認済みの影響、AI推定、影響不明を分ける,一部,共有設計・実装の参照元は調べられる。変更の影響判定、推定と不明の区別はない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q37,Round 4　変更と時間,変更リスクに応じた承認ポリシーと簡易設定,単独利用でも履歴を残し、対象変更後の承認流用を防ぐ,未搭載,すべて一時変更。リスクによる承認者・承認手順の切替はない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q38,Round 4　変更と時間,会話からドラフトを随時整理し合意した内容を正式化,途中の仮説を確定扱いせず、検討経緯も失わない,未搭載,会話からの起案、手編集、採用、正式化がない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q39,Round 4　変更と時間,仕様先行が標準。探索・緊急修正・復元も許容,現実の例外を記録し、残った仕様整理や検証を追跡する,未搭載,通常の仕様先行も探索・緊急修正・事後復元も開始できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q40,Round 4　変更と時間,分割・統合・廃止・復帰の系譜を保持,古いリリースを調査できる。復帰も新しい版にする,未搭載,参照の解除と取り消しだけ。分割・統合・廃止・復帰の系譜は残らない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q41,Round 4　変更と時間,正本の違う事実の衝突は原因と解消案を提示。派生物は再生成,最新更新を機械的に採用すると無承認変更を正当化し得る,未搭載,取り込みはビルド時のみ。外部の正本との相違を調停できない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q42,Round 5　何を信用できるか,根拠・未知・残存リスクを示して判断を支援,不具合ゼロは証明できない,一部,旧版・未実施・不一致を提示。未知の範囲と残存リスクを説明できず、失敗の隠蔽もある。,1・1.1　Evidence / model の比較例,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q43,Round 5　何を信用できるか,ACごとに適合を判定。必要なら検証観点を細分化,一つの成功例で境界や例外まで検証できない,未搭載,仕様番号の剰余から結果を生成。条件ごとの実行証拠を照合せず、部分合格を判定できない。,1・1.1　Evidence / model の比較例,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q44,Round 5　何を信用できるか,明確性・完全性・矛盾・実現性・必要性・検証可能性等を上流から評価,不適切な仕様への忠実な実装を避ける,未搭載,明確性・矛盾・必要性等を評価する操作がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q45,Round 5　何を信用できるか,期待結果を実装前に定めテスト変更を重点確認。重要時に独立レビュー,実装とテストで同じ誤読を共有し得る,未搭載,条件は例文。実装前の期待値固定やテスト差分の独立レビューがない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q46,Round 5　何を信用できるか,アサーション・境界・再現性・モック等のテスト品質も見る,関数を呼ぶだけでもテストは成功し得る,未搭載,試験コード、アサーション、境界、再現性の確認ができない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q47,Round 5　何を信用できるか,外部挙動・データ・通信・権限変更から意図を逆引き,依頼されていない変更を内部リファクタと区別する,一部,ファイル名から仕様へ戻れる。実際の挙動・通信・権限の変更から意図を逆引きできない。,,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q48,Round 5　何を信用できるか,注釈は任意。差分・計画・履歴・解析・実行から候補を収集,手入力を抑え、後付け推定の限界も残す,未搭載,関係は生成規則のみ。差分・履歴・解析からの収集がない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q49,Round 5　何を信用できるか,分子・分母・対象版付きの個別指標とゲート,総合点が重大な未検証を隠し得る,矛盾,選択件数は表示するが、接続変更だけで失敗59件が58件になる。版別の独立指標とゲートがない。,,docs/phase-0/decisions.md,"Trace trace.js 192, 251–364, 696–734 ＋ observed.txt S-011"
+Q50,Round 5　何を信用できるか,リスク別の保証ポリシー。AI単独の格下げは禁止,軽微な変更と重要処理に同じ検証負担を課さない,未搭載,保証レベルを設定できず、格下げの防止も試せない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q51,Round 5　何を信用できるか,工程境界で条件を評価し、必須条件を強制,進行可能な作業を止めず正式判断を守る,未搭載,承認・検証・提供の遷移と必須条件の強制がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q52,Round 5　何を信用できるか,許可された例外は理由・責任者・期限・代替策・後続作業を記録,リスクを引き受けた事実と成功を区別する,未搭載,期限・責任者・代替策付きの例外記録がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q53,Round 5　何を信用できるか,対象版・依存・環境・時刻で証拠の適用性を再評価,仕様以外の変更でも再検証が必要になる,一部,v2の合格をv3の合格と区別する例のみ。依存・環境・時刻や変更による再判定がない。,1・1.1　Evidence / model の比較例,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q54,Round 5　何を信用できるか,手動の成果評価から計測・分析・次の改善へ,改善幅と因果関係には異なる根拠が要る,未搭載,成果未評価は固定値。評価を記入して改善につなげられない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q55,Round 5　何を信用できるか,適合状況と成立経緯の二軸で説明,意図した実現、追認、偶然、無承認の後付けを見分ける,一部,静的関連と試験結果は別に表示。意図的実装・偶然の充足・事後追認の区別がない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q56,Round 6　AIの交代と権限,内蔵AIと外部エージェントの両方から操作,会話の入口を変えても同じ活動を続けられる,未搭載,内蔵相談も外部エージェント操作もない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q57,Round 6　AIの交代と権限,プロバイダーを交換可能にし役割ごとに選択,能力・費用・送信制限が異なる。一つの設定から開始,未搭載,プロバイダー設定や交換がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q58,Round 6　AIの交代と権限,役割を論理的に分け、重要時に独立実行,毎回多数のAIを起動せず専門的な視点を得る,未搭載,役割別の実行や独立評価がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q59,Round 6　AIの交代と権限,チャットを越えた永続的な開発活動,担当者・端末・セッションが変わっても作業を再開する,未搭載,開発活動IDがなく再読込で編集が消える。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q60,Round 6　AIの交代と権限,正式知識・事実・仮説・作業状態・個人設定を分離,要約による正本の上書きや過去の却下理由の消失を防ぐ,一部,原文、人工データ、一時変更を区別。仮説・正式知識・個人設定の分離保存はできない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q61,Round 6　AIの交代と権限,権限、対象版、関係と必須制約から文脈を構築し追加取得,類似度検索による必須情報の取りこぼしを防ぐ,未搭載,選択行の描画のみ。版・権限・制約を使うAI文脈がない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q62,Round 6　AIの交代と権限,既存情報と慣習を先に調査。人にしか決められない点を質問,質問疲れと暗黙の重大判断を避ける,未搭載,自動調査からの質問がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q63,Round 6　AIの交代と権限,リスクに応じて対話の深さを調整。人が変更可能,表記修正と認証刷新では必要な議論量が異なる,未搭載,リスクごとの深掘りや対話量を選べない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q64,Round 6　AIの交代と権限,操作ごとの委任権限とプリセット。システム側で強制,指示文だけに安全性を依存させない,未搭載,委任権限の設定と強制がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q65,Round 6　AIの交代と権限,永続的な非同期開発、中断・再開・予算上限,長時間作業や人の回答待ちに対応する,未搭載,バックグラウンド作業、再開、予算制御がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q66,Round 6　AIの交代と権限,イベント起点の能動的分析・通知を集約,変化を見逃さず通知過多も防ぐ,未搭載,事象を受けた調査、通知の集約がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q67,Round 6　AIの交代と権限,価値・仕様・技術・工程の改善案を根拠付きで管理,採否と理由がないと同じ提案が繰り返される,未搭載,改善候補の根拠や採否を蓄積できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q68,Round 6　AIの交代と権限,確定・観測・導出・推定・仮説・提案・不明を識別,誤った主張を訂正し、依存した判断を再確認する,一部,実要件・サンプル・未承認は明示。観測・推定・仮説等を個々の事実に付与できない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q69,Round 6　AIの交代と権限,入力参照・実行主体・操作・判断理由の要約・結果を記録,秘密情報や内部思考に依存せず監査する,未搭載,取り消し履歴に主体、入力版、判断理由、実行結果はない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q70,Round 6　AIの交代と権限,時間・試行・同時数・費用に制限,暴走や無限修正を防ぐ。個人査定には使わない,未搭載,時間、再試行、同時実行、費用の制御がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q71,Round 6　AIの交代と権限,記録・承認・機械判定はAIから独立,AI停止中も作業を継続し、必須AI評価の欠落は明示する,未搭載,手操作は可能。AIから独立した承認と機械判定の仕組みはない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q72,Round 7　連携と正本,情報種別ごとに正本を一つにする,Git管理自体へのこだわりはない。合意と機械可読契約で異なる適所を選べる,一部,判断・要件は原文から取り込み、表と図でデータを共有。各試作の変更や検証は別々で同期しない。,,docs/phase-0/decisions.md,"Trace build.py, trace.js 795–815 ＋ observed.txt"
+Q73,Round 7　連携と正本,Gitには接続案内と必要な範囲の版付き出力,アプリ外からも閲覧でき、古い複製を見分けられる,未搭載,Git接続の案内と範囲指定した版付き出力がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q74,Round 7　連携と正本,活動単位で複数PRを束ね仕様と実装の承認を分離,コードと合格条件の同時変更を検出する,未搭載,活動に複数PRを結べず、仕様承認とコード承認を分離できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q75,Round 7　連携と正本,Gitとホスティングを分離。ローカルGit・GitHub優先,特定サービスがなくても検証を続けられる,未搭載,ビルド時のGit識別子取得のみ。利用者のローカルGit・GitHub接続がない。,,docs/phase-0/decisions.md,"Trace build.py, trace.js 795–815 ＋ observed.txt"
+Q76,Round 7　連携と正本,内部は軽量な作業管理。高度な計画は外部連携,タスク管理製品の再開発を避ける,未搭載,軽量な作業管理も外部計画との接続もない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q77,Round 7　連携と正本,項目別に同期し操作結果を照合,Issue完了と検証完了は意味が異なる,未搭載,項目別の同期方向、再試行、外部結果の照合がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q78,Round 7　連携と正本,通常は判定根拠、正式リリースは必要な証跡の実体も保存,URLやCIログの失効を想定する,未搭載,判定例の文言のみ。リリース証跡の保存・再取得がない。,,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q79,Round 7　連携と正本,CLIを正式な操作経路とし機械可読出力を提供,ローカル作業と自動化で同じ判断を使う,未搭載,HTMLのビルド手順はあるが、製品操作用CLIと機械可読応答がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q80,Round 7　連携と正本,MCPに目的単位の操作を公開,低水準の更新によるルール迂回を防ぐ,未搭載,開発活動を扱うMCP操作がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q81,Round 7　連携と正本,IDE専用拡張は後続,CLI・MCPで先に使い勝手を検証できる,方針・工程,IDE拡張は後続。未提供であることは今回のUX欠陥には数えない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q82,Round 7　連携と正本,CIの結果を取り込み、仕様に基づくゲートを返す,ビルドの重複を避け、ローカルと同基準で判断する,未搭載,実際のCI結果を取り込めず、ゲートを返さない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q83,Round 7　連携と正本,言語共通のGit・テスト形式を優先し固有解析は拡張,全言語用の独自解析を先行投資しない,未搭載,言語共通のGit・テスト形式の取込や解析拡張がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q84,Round 7　連携と正本,共有サーバー＋ローカルや専用環境で実行。単一PCも可,ソースや認証情報の集中保管を強制しない,一部,単一PCでHTMLを閲覧可能。共有サーバーや隔離された実行環境との連携はない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q85,Round 7　連携と正本,閉域・外部着信なしでの運用を考慮,完全オフラインと切断端末の分散マージは別要件,一部,外部通信を遮断して操作できる。閉域での更新・同期・実行環境は未検証。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q86,Round 7　連携と正本,公開API・CLI・標準形式・外部プロセスで拡張,初期から汎用プラグイン基盤を抱えない,未搭載,操作用API・CLI・外部プロセス連携がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q87,Round 7　連携と正本,人が読める出力と履歴・関係を含む移行手段,契約や製品寿命を越えて情報を保持する,一部,単一HTMLを持ち出せる。変更後のデータ・履歴・関係を移行できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q88,Round 8　操作体験（暫定）,相談・判断待ち・再開・状況をまとめた個人ホーム,初回と日常作業の両方で次の一手が分かる,未搭載,個人ホームとそこから相談・保留判断・作業再開へ進む経路がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q89,Round 8　操作体験（暫定）,会話・分割・成果物中心の表示を切替,発散と精読で必要な面積が違う,一部,表・分割・図の切替は可能。会話と成果物の表示切替がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q90,Round 8　操作体験（暫定）,会話からドラフトを随時更新し差分表示,認識違いを早く訂正し手編集を守る,未搭載,会話の下書き反映、変更差分の表示がない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q91,Round 8　操作体験（暫定）,文書を基本に表・フォーム・グラフにも射影,通読性と個別条件の追跡を両立する,一部,同じ仕様を表と周辺図、詳細に表示。通読できる文書・入力フォームがない。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q92,Round 8　操作体験（暫定）,機能・業務領域から情報をたどる,成果物の内部分類を覚えなくてもよい,操作可,8つの業務領域から仕様を絞り、関係と条件に進める。実データでの発見しやすさは未評価。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q93,Round 8　操作体験（暫定）,目的・影響から意味の差分と詳細へ,一括レビューで重大変更を埋もれさせない,未搭載,接続変更の印だけ。目的・影響・変更前後の意味を比較できない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q94,Round 8　操作体験（暫定）,意図から実現への経路、周辺グラフ、表、影響ビュー,全ノードを一度に見せると調査が難しい,一部,要望から設計・実装・試験を一覧、逆引き可。ゴールからの経路と変更影響の判定はない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q95,Round 8　操作体験（暫定）,問題・未確認・次の行動と個別根拠を優先,見栄えのよい集計値だけでは判断できない,矛盾,未実施・旧版を抽出できるが、失敗が設計未接続で隠れる。再検証の次の行動も示さない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 192, 251–364, 696–734 ＋ observed.txt S-011"
+Q96,Round 8　操作体験（暫定）,計画と進捗を表示し、追加指示・一時停止・中止を提供,長時間実行中も介入して並行作業できる,未搭載,実装計画、進捗、追加指示、停止・再開の操作がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q97,Round 8　操作体験（暫定）,判断依頼を集約し通知と区別,回答待ちがチャットに埋もれない,未搭載,判断依頼の集約と通知の分離がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q98,Round 8　操作体験（暫定）,直接編集とAI操作に同じルール,軽微な修正のたびに対話を必要としない,一部,仕様と設計の線は直接編集できる。AI操作と共通の変更規則を通さない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q99,Round 8　操作体験（暫定）,統合検索・コマンドパレット。検索結果とAI回答を区別,IDを知らなくても過去の根拠を調べられる,一部,仕様等の文字検索と判断検索は別。横断コマンド、AI回答と区別した検索結果がない。,1.2　Atlas（atlas.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q100,Round 8　操作体験（暫定）,新規・既存Git・資料・サンプルから段階導入,整備完了を待たず次の変更から利用する,一部,用意されたサンプルだけ。新規・Git・資料取り込みから開始できない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q101,Round 8　操作体験（暫定）,落ち着いた高密度UI、文書・差分・分割表示・会話を統一,毎日使う道具として読みやすさと一貫性を重視,一部,密な表と分割操作を試せる。文書・差分・対話との統一と本人の使いやすさは未確認。,1.1　Studio（studio.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q102,Round 8　操作体験（暫定）,PC優先、日本語、明暗両対応、キーボードとアクセシビリティ,長時間の作業を支え、小画面でも状況確認・判断ができる,一部,日本語、PC、検索キーと行移動あり。暗色、包括的キーボード操作・支援技術の検証がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q103,Round 9　信頼性と運用,個人・チームのセルフホスト優先,SaaS運営を前提にせず小さく始める,方針・工程,セルフホスト優先は配備方針。共有可能なサーバーを今回配備していない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q104,Round 9　信頼性と運用,Windows・Linuxと閉域対応を目指す,外部着信や常時インターネットを要求しない,未検証,Linux Chromiumの通信遮断下だけ確認。Windows・閉域運用の組合せは未評価。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q105,Round 9　信頼性と運用,少人数の長期蓄積を負荷試験,利用者が少なくても履歴と試験結果は増え続ける,未検証,人工720仕様の表示試験。通常想定の成果物5千・関係3万や長期履歴での負荷は未測定。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q106,Round 9　信頼性と運用,通常操作の高速化と重い処理の非同期化,AIの待ち時間に閲覧や編集を止めない,未検証,一覧・絞り込みの操作は通る。目標遅延の分位点や重い処理との同時利用は未測定。,,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q107,Round 9　信頼性と運用,ローカル限定と認証必須の共有を区別,個人の導入負担を減らし共有時は主体を識別する,未搭載,配布ファイルだけ。共有時の認証境界がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q108,Round 9　信頼性と運用,標準ロール＋対象範囲・承認権限の拡張,小規模運用と権限分離を両立する,未搭載,主体・役割・対象範囲・承認権限を設定できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q109,Round 9　信頼性と運用,情報区分と送信先でAI利用を制御,自動切替による許可外へのデータ送信を防ぐ,未搭載,外部送信しないが、情報区分やAI送信先のポリシーはない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q110,Round 9　信頼性と運用,管理と実行環境を分離し最小権限で動作,Worktree単体では任意コード実行を隔離できない,未搭載,管理と実行の権限分離を実装していない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q111,Round 9　信頼性と運用,変更範囲・復旧方法・不可逆性を明示,人の未コミット作業や外部への影響を守る,一部,一時変更の警告と取り消しはある。影響範囲、復旧手順、不可逆性の事前提示はない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q112,Round 9　信頼性と運用,定期バックアップ・世代管理・復元検証,判断や証跡はソースから復元できない,未搭載,保存・世代管理・別環境復元を行えない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q113,Round 9　信頼性と運用,局所障害時も継続し最終確認時点を表示,結果不明の成功扱いと外部操作の二重実行を防ぐ,未搭載,外部依存がない試作。障害時の部分継続と最終確認時刻の表示はない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q114,Round 9　信頼性と運用,追加常設インフラ不要の導入・更新を目標,専任の運用担当がいないチームでも使える,一部,ブラウザだけで起動可。実運用版の導入・更新・ロールバックは未評価。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q115,Round 9　信頼性と運用,情報種別ごとに保持・削除を設定,会話を削除しても正式な判断理由を失わない,未搭載,情報別の保持期間と削除方針を設定できない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q116,Round 9　信頼性と運用,組み込み診断と外部監視連携,AI停止中でも障害を切り分けられる,未搭載,組み込み診断・運用監視との接続がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q117,Round 9　信頼性と運用,Demiurge自身で開発し独立検証を併用,実際の負担を発見し自己判定の盲点を補う,未検証,自分の要件を読み込んだだけ。実変更をDemiurgeで管理し独立検証した記録はない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q118,Round 10　技術選定,モジュラーモノリス。実行環境は分離可能,分散運用の負荷を避け、変更範囲を限定する,方針・工程,構成方針。HTML単体ではモジュール境界や実行分離を検証できない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q119,Round 10　技術選定,Go継続,配布性、常駐処理、CLI、Git・プロセス連携に適合,方針・工程,Goの採用決定。今回のHTMLにはGoの処理は含まれない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q120,Round 10　技術選定,SQLite WALから開始し負荷でPostgreSQL再評価,同時書込を検証し、当初の二重保守を避ける,方針・工程,SQLite WALの選定。今回の試作はメモリのみ。負荷比較も未実施。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q121,Round 10　技術選定,RDB上の型付き関係と探索,専用グラフDBの導入は性能で判断する,未搭載,関係を配列で保持。RDB上の型付き探索、整合性制約はない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q122,Round 10　技術選定,共通の識別・履歴と型固有の内容,全項目JSONの制約不足と個別実装の重複を避ける,未搭載,種別ごとに生成したラベルだけ。共通履歴を持つ永続レコードがない。,,docs/phase-0/decisions.md,Trace trace.js 1–192（生成データと状態）
+Q123,Round 10　技術選定,不変リビジョン＋業務イベント,全イベント再生に頼らず履歴を再現する,未搭載,一時的な取り消し配列だけ。不変の版と業務イベントを保持しない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q124,Round 10　技術選定,ドメインルールを共通化し外部依存を分離,UI・CLI・MCPで承認条件を変えない,未搭載,画面のスクリプトで表示と状態を処理。共通の業務規則層がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q125,Round 10　技術選定,AIの構造化評価を検査し正式遷移は決定的ルールで管理,モデル出力で権限や合格基準が揺れないようにする,未搭載,AI出力の構造検査と正式遷移の規則がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q126,Round 10　技術選定,活動制御は自前、推論と実行手段は交換可能,特定のAI基盤と製品知識の寿命を切り離す,未搭載,活動の制御と交換可能な推論・実行アダプターがない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q127,Round 10　技術選定,DB永続ジョブと再開時の照合,長時間処理の再起動・回答待ちに追加サービスなしで対応,未搭載,ジョブ保存・再開時の照合がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q128,Round 10　技術選定,Svelte 5・TypeScript・Viteの埋め込みSPA,軽量配布を保ち、既存UIの構成は再検討できる,方針・工程,採用方針。1.1・1.2はSvelte。比較版はPythonで素のJSを埋め込む独立実験で統合されていない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q129,Round 10　技術選定,構造化リッチテキストとMarkdown入出力,直接編集を支えつつエディタ固有形式への固定を避ける,未搭載,構造化エディタ、Markdownの編集・往復出力はない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q130,Round 10　技術選定,REST・OpenAPI、MCP、更新配信はSSEを基本に評価,契約と生成型を共有して入口間の乖離を防ぐ,方針・工程,通信方式の候補。比較版はAPI、MCP、SSEを利用しない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q131,Round 10　技術選定,ID・版と関係探索、FTS5を優先。意味検索は評価後,類似度で必須制約を脱落させない,一部,IDと関連からの探索は可能。版の探索やFTS5はなく、文字列の部分一致のみ。,,docs/phase-0/decisions.md,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q132,Round 10　技術選定,DBメタデータと大容量実体を分離,容量・保持・復元を管理しやすくする,未搭載,証跡実体とメタデータの保管先がない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q133,Round 10　技術選定,楽観的排他と並行提案,人とAIの競合を検出し、文字単位の分散同期は後回し,未搭載,更新時の版照合・競合処理がない。,,docs/phase-0/decisions.md,Trace trace.js 735–794（編集・取り消し）＋ observed.txt
+Q134,Round 10　技術選定,不変条件のテストと利用シナリオを併用,コードカバレッジだけでは履歴や権限の破綻を検出できない,一部,操作試験はある。関係変更で失敗を隠さない等の不変条件試験が足りない。,,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q135,Round 10　技術選定,AI評価シナリオで変更前後を比較,モデルや検索が変わっても意図・制約の保持を確認する,未検証,AIモデル変更前後を比べる固定シナリオの測定は未実施。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q136,Round 11　最初の価値検証,意図から検証・受入まで一巡するMVP,断片的な機能だけでは当初の課題を評価できない,未搭載,相談、合意、実装、検証、受入の一巡を同じ活動で行えない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"docs/phase-0/acceptance.md ＋ Trace index.html, trace.js"
+Q137,Round 11　最初の価値検証,Personal AlphaからTeam Alpha、実運用へ,早く利用しながら作成者・承認者・製品境界は保持する,方針・工程,段階計画は文書化済み。Personal Alphaの合格を意味しない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q138,Round 11　最初の価値検証,MCP・CLIで外部エージェントに接続。文書出力も提供,完全自律Runnerを待たず引き継ぎを試せる,未搭載,外部AIへの作業委任と引き継ぎ用の代替文書出力がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q139,Round 11　最初の価値検証,目的・仕様・変更・判断・検証の中核を優先,概念ごとに入力画面を強制しない,一部,要件、仕様例、判断、試験例は閲覧可。同じ目的・変更の履歴として連動しない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q140,Round 11　最初の価値検証,開発活動を中心にホーム・製品・品質を作る,初期導線の完成度を優先し空の機能を並べない,未搭載,開発活動にホーム・製品・品質を結ぶナビゲーションがない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,Trace index.html + trace.js 全体（画面・操作の有無）
+Q141,Round 11　最初の価値検証,同一リポジトリで旧版を保存し新実装を独立構築,履歴・再利用資産を保ち旧設計への依存を減らす,方針・工程,同一作業ツリーに旧試作と独立案が共存。監査時点のtraceは未追跡で、HEADだけからは復元不可。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q142,Round 11　最初の価値検証,旧仕様を維持・改訂・置換・廃止・保留で再評価,過去の承認や互換テストを新しい合意と混同しない,方針・工程,legacy.mdに旧仕様の分類案あり。移行や廃止を実施した証明ではない。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q143,Round 11　最初の価値検証,判断理由と質問番号を含む正式な設計記録、AGENTS.mdを先行,会話を持たない次のAIが判断を引き継げるようにする,方針・工程,Phase 0の台帳とAGENTS.mdは存在。後続合意はREADMEと会話に分散し、配布版の台帳はQ147止まり。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q144,Round 11　最初の価値検証,操作可能なSvelteモックでUXを先に評価,バックエンドに固定される前に操作の無駄を発見する,方針・工程,Svelte試作と本人レビューは実施。最新の比較案は別技術で、一連のUXの受入は未完。,,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q145,Round 11　最初の価値検証,自己利用を主題に別業務でも試す,ALM固有の開発への過適合を防ぐ,未検証,自己利用を題材にし、旧試作にサポート業務の例あり。実業務の比較評価がない。,1・1.1　App / Workspace（ux.spec.ts）,docs/phase-0/decisions.md,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q146,Round 11　最初の価値検証,最初の変更は根拠のない検証済み判定の防止,旧版との差を観測でき、意図と検証を結び付けられる,一部,旧版のみ・未実施の表示例はある。CHANGE-001の同一入力での旧新比較、複数条件の判定がない。,1・1.1　Evidence / model の比較例,docs/phase-0/decisions.md,docs/phase-0/change-001.md ＋ Trace trace.js 95–170
+Q147,Round 11　最初の価値検証,実開発一巡と利用者による振り返りを受入条件にする,機能が存在しても再説明や管理負担が減るとは限らない,未検証,開いた感想はあるが、実変更一巡後の再説明量・意思決定の改善は未測定。,,docs/phase-0/decisions.md,"docs/phase-0/acceptance.md ＋ Trace index.html, trace.js"
+Q148,Round 12　製品と壁打ち,ホームを残し、日常はプロダクトから再開する。チャット中心では対象の仕様に戻りづらい。,方針と理由は左記の要約を参照,未搭載,プロダクトでの再開、個人ホーム、常駐する相談経路がない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,Trace index.html + trace.js 全体（画面・操作の有無）
+Q149,Round 12　製品と壁打ち,機能ツリーを全体ナビから独立させ、選択範囲を相談の文脈にする。,方針と理由は左記の要約を参照,一部,要件の一覧から絞れる。ゴールからの階層ツリーと選択範囲での相談がない。,1.2　Atlas（atlas.spec.ts）,prototype/README.md 第12ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q150,Round 12　製品と壁打ち,合意版を読む場所と変更を進める場所を分ける。選択した一節を相談に引用できる。,方針と理由は左記の要約を参照,未搭載,詳細は受入条件などの短い表示のみ。合意版の仕様書、選択引用、変更提案の独立画面がない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q151,Round 12　製品と壁打ち,複数タブで判断と仕様を比較し、戻ったときに入力や読んでいた位置を保つ。,方針と理由は左記の要約を参照,未搭載,複数資料を開いて版・入力・閲覧位置を保持するタブがない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,Trace index.html + trace.js 全体（画面・操作の有無）
+Q152,Round 12　製品と壁打ち,Grilling では選択肢と推奨理由を示し、保留や再考を許す。回答から仕様案を組み立て、手編集を守る。,方針と理由は左記の要約を参照,未搭載,専用の質問、推奨、深掘り、保留、再考、回答からの仕様案生成がない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,Trace index.html + trace.js 全体（画面・操作の有無）
+Q153,Round 12　製品と壁打ち,読む、構造を把握する、比較する、関連をたどる目的に合わせ、同じ情報の表示方法を変える。,方針と理由は左記の要約を参照,一部,同じ行の表とノードを切替可能。文書・構造の表示が統合されていない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q154,Round 12　製品と壁打ち,局所的な関係図で出所と影響を確認する。関連だけから合格とは推論しない。,方針と理由は左記の要約を参照,一部,周辺の選択と逆引きは可能。関係自体の根拠、影響表示、選択対象のAI相談はない。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q155,Round 12　製品と壁打ち,作業中の余白と操作密度を見直し、イラストはホームに限定する。,方針と理由は左記の要約を参照,一部,余白を詰めた分割画面はある。複数タブ・状態保持との統合、本人の評価が残る。,1.1　Studio（studio.spec.ts）,prototype/README.md 第12ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q156,自由回答,何も頭に入らない理由を聞く,利用者の自由回答,自由回答,「何も頭に入らない」の診断。本人は階層・つながり・何をどこでできるかが不明と説明。選択肢には換算しない。,,会話 Q156・157,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q157,自由回答,開きたくなる瞬間を聞く,利用者の自由回答,自由回答,使う瞬間を尋ねた探索質問。ゴールから機能・フロー・検証を一覧したいという自由回答を後続Qに反映。,,会話 Q156・157,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"
+Q158,Round 13　構造と探索,最初にツリー、全体マップ、概要を見せる,全体像から詳細まで連続してたどる,未搭載,初期表示は表と局所図。製品目的・ゴール・機能・フローの全体構成が見えない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q159,Round 13　構造と探索,目的・機能・フロー・仕様・条件・実装・検証を結ぶ,利用者向けに階層表示し、多対多の関係を保持する,一部,要件、要望、仕様、設計、実装、試験の経路はある。ゴール、機能、フロー、条件が独立ノードとしてつながらない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q160,Round 13　構造と探索,各階層から実現状況を把握する,条件の合格と目的達成を分ける,一部,問題件数と成果未評価は表示。各階層の条件別分子・分母、ゴール別の成果と評価方法がない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"Trace trace.js 507–546, 696–734（詳細と根拠）"
+Q161,Round 13　構造と探索,ユーザーフローを独立して扱う,操作・応答・例外と検証結果の関係を調べる,未搭載,flowは結合した名称のみ。利用者の操作・応答・分岐・例外と条件の対応がない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,Trace trace.js 1–192（生成データと状態）
+Q162,Round 13　構造と探索,同じ情報を目的・機能・利用者・フロー・実装・検証から探索する,複製せずに見方を変える,一部,要件・状態・共有ファイルからたどれる。目的別、利用者別、フロー別に同じ情報を探索できない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q163,Round 13　構造と探索,構造・範囲・状態・経路を使って検索する,名前が分からなくても到達する,一部,文字・要件・状態や逆引きで絞れる。経路付きの横断検索、自然文での検索はない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"Trace trace.js 193–691, 816–末尾（表・図・探索）"
+Q164,Round 13　構造と探索,選択中の対象を文脈としてAIに相談する,対象を毎回説明し直す負担を減らす,未搭載,選択中の資料や関連情報を引き継ぐAI相談がない。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,Trace index.html + trace.js 全体（画面・操作の有無）
+Q165,Round 13　構造と探索,画面を再構成し、全体把握・詳細・検証・逆引き・相談に集中する,会話をしなくても製品が理解できることを試す,一部,別画面の構築は実施。全体把握から詳細、逆引き、相談の5体験が別ファイルに分断された。,1.2　Atlas（atlas.spec.ts）,会話＋prototype/README.md 第13ラウンド,"docs/phase-0/roadmap.md, architecture.md, legacy.md ＋ prototype/README.md"

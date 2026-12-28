@@ -1,0 +1,25 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Demiurge / トレーサビリティ</title>
+<style>/*CSS*/</style>
+<header><strong><svg width="23" height="22" viewBox="0 0 23 22"><path fill="#61dfc0" d="M1 1H12L22 11L12 21H1L11 11Z"/><path fill="white" d="M1 5L7 11L1 17Z"/></svg>Demiurge</strong><b>トレーサビリティ</b><span>Phase 0 の要件 × 規模試験用データ v3</span><button id="sources">出所と判断台帳</button></header>
+<main>
+<aside><h3>要件から絞る</h3><div id="tree"></div>
+<h3>確認すべき箇所</h3><div id="issues"></div>
+<div class="help">数値は該当する仕様数<br>要件と判断は原文を参照<br>要望以下は試験用の例<br>利用者の成果は全件未評価</div>
+</aside>
+<article>
+<div class="toolbar"><input type="search" id="search" placeholder="要望・仕様・設計・コード・試験を検索　 /" aria-label="全文検索"><select id="state" aria-label="検証状態"></select><button id="clear">解除</button><span id="count"></span><div id="layouts"><button data-mode="matrix">表</button><button data-mode="both" class="on">上下分割</button><button data-mode="network">ノード</button></div></div>
+<div id="scope"></div>
+<div id="split">
+<div id="sheet" tabindex="0" aria-label="仕様一覧"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div id="divider" title="ドラッグして高さを変更"></div>
+<section>
+<div class="tools"><b>関連ノード</b><span id="sel"></span><button id="back">← 戻る</button><button id="prev">前</button><button id="next">次</button><button id="edit">関係を編集</button><button id="undo">取り消す</button><button id="minus">−</button><button id="fit">全体表示</button><button id="plus">＋</button></div>
+<div id="canvas"><div id="world"></div></div>
+<footer id="detail"></footer>
+</section>
+</div>
+</article></main>
+<dialog id="modal"><button id="close" aria-label="閉じる">×</button><div id="content"></div></dialog>
+<noscript>HTMLをダウンロードして、JavaScriptを有効にしたブラウザで開いてください。</noscript>
+<script>const data=/*DATA*/;
+/*JS*/</script></html>

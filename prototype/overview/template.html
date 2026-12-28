@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Demiurge｜総合ビュー 22-C</title>
+  <style>
+    INLINE_CSS
+  </style>
+  <header>
+    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+      <path fill="#62c8fc" d="M2 2h11l12 12-12 12H2l12-12z" />
+      <path fill="#fff" d="M2 8l6 6-6 6z" /></svg
+    ><b>Demiurge</b><span class="version">UX試作 22-C</span
+    ><span id="scope"></span
+    ><select class="push" id="scale" aria-label="データ範囲">
+      <option>規模試験 ｜ 模擬データを含む</option>
+      <option selected>製品定義 v0.1 のみ</option></select
+    ><button id="recent">閲覧履歴</button><button id="journal"></button>
+  </header>
+  <div id="intro">
+    <h1>製品の全体像</h1>
+    <span
+      >人とAIで開発の意図を共有し、仕様への適合と利用者の成果を別々に確かめる。</span
+    >
+  </div>
+  <nav>
+    <div class="switch">
+      <button id="a">ゴール別</button><button id="b">仕様一覧</button>
+    </div>
+    <select id="group" aria-label="ゴール">
+      <option value="">全ゴール</option>
+    </select>
+    <select id="filter" aria-label="絞り込み">
+      <option>全状態</option>
+      <option>仕様不適合</option>
+      <option>仕様未判定</option>
+      <option>適合・成果未達</option>
+      <option>過去の指摘</option>
+      <option>再確認に登録済み</option>
+      <option>記録あり</option>
+      <option>成果未達</option>
+    </select>
+    <input
+      type="search"
+      id="query"
+      placeholder="検索　ID・語句・Q1〜165"
+      aria-label="検索"
+    /><button id="clear">条件クリア</button
+    ><small id="hits" aria-live="polite" class="push"></small>
+  </nav>
+  <div class="context">
+    <button id="home">← 全体に戻る</button><b id="path"></b
+    ><button id="release">機能の指定を解除</button
+    ><span id="status" role="status" class="push"></span
+    ><button id="resume" hidden>調査を再開 →</button>
+  </div>
+  <div id="app">
+    <main aria-label="調査対象"></main>
+    <aside aria-label="仕様の詳細" tabindex="-1"></aside>
+  </div>
+  <footer></footer>
+  <dialog></dialog>
+  <script>
+    const [G, N, E, sources, constraints] = CATALOG_DATA,
+      $ = (s) => document.querySelector(s),
+      main = $("main"),
+      side = $("aside"),
+      dlg = $("dialog");
+    const esc = (s) =>
+      String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    const variants = [
+      "",
+      "権限変更後",
+      "複数人で同時操作",
+      "旧版から移行",
+      "通信復帰後",
+      "大量データ",
+      "別端末で再開",
+      "共有範囲を変更",
+    ];
+    const states = ["適合", "不適合", "未判定"],
+      outcomes = ["達成", "未達", "未評価"],
+      colors = ["ok", "bad", "muted"];
+    const notes = {},
+      rows = [],
+      key = "demiurge-22c-review-1";
+    let saved = {},
+      storage = true,
+      mode = 0,
+      current = null,
+      section = 0,
+      anchor = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) || "{}");
+    } catch {
+      storage = false;
+    }
+    for (let [k, [title]] of Object.entries(G))
+      $("#group").add(new Option(k + "　" + title, k));
+    const readLocal = (name, fallback) => {
+      try {
+        return JSON.parse(localStorage.getItem(key + name)) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const writeLocal = (name, value) => {
+      try {
+        localStorage.setItem(key + name, JSON.stringify(value));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let historyItems = readLocal("-history", []).filter((x) => bySafe(x.id)),
+      lastSaved = readLocal("-saved", {});
+    function bySafe(id) {
+      return typeof id === "string" && /^(SP-\d{2}[abc]|SIM-\d{3})$/.test(id);
+    }
+    function snapshot() {
+      return {
+        feature,
+        g: $("#group").value,
+        q: $("#query").value,
+        f: $("#filter").selectedIndex,
+        y: main.scrollTop,
+        id: current?.id,
+        t: section,
+        scale: $("#scale").selectedIndex,
+      };
+    }
+    function remember() {
+      if (!current) return;
+      historyItems = [
+        snapshot(),
+        ...historyItems.filter((x) => x.id !== current.id),
+      ].slice(0, 20);
+      writeLocal("-history", historyItems);
+    }
+    let feature = "",
+      message = "";
+    variants.forEach((v, j) =>
+      N.forEach((n, i) => {
+        const num = j * 28 + i + 1,
+          nid = j ? "X" + num : n.id,
+          outcome = j ? ((num * 7) % 11 < 2 ? 1 : num % 3 ? 2 : 0) : 2;
+        n.flow.forEach((s, l) => {
+          const m = rows.length + 1,
+            st = j ? (m % 13 === 0 ? 1 : m % 4 === 0 ? 2 : 0) : 2;
+          const id = j ? "SIM-" + String(m).padStart(3, "0") : s.id;
+          const ev = j
+            ? []
+            : E.filter((x) => x[1] === n.id || x[1] === "AC-" + s.id.slice(3));
+          const r = {
+            n,
+            s,
+            id,
+            nid,
+            v,
+            st,
+            outcome,
+            ev,
+            l,
+            act: v ? v + "・" + s.act : s.act,
+          };
+          const keywords = {
+            N05: "初参加者 初見 初心者 新規参加者 新メンバー 初めて 何ができる 全体像",
+            N15: "担当者交代 AI交代 引継ぎ 引き継ぐ 引継ぐ 担当変更",
+            N07: "一覧性 関係図 ノードグラフ マトリクス",
+            N28: "未反映 合意事項 自己利用",
+          };
+          r.search = [
+            keywords[n.id] || "",
+            n.g,
+            G[n.g][0],
+            n.name,
+            n.who,
+            n.want,
+            n.req,
+            n.win,
+            n.start,
+            n.measure,
+            nid,
+            id,
+            r.act,
+            s.spec,
+            s.test,
+            ...(j ? [] : [s.q, ...ev.flat()]),
+          ]
+            .join(" ")
+            .toLowerCase();
+          rows.push(r);
+        });
+      }),
+    );
+    const by = (id) => rows.find((r) => r.id === id),
+      uniq = (rs) => new Set(rs.map((r) => r.nid)).size;
+    historyItems = historyItems.filter((x) => by(x.id));
+    const all = () => rows.filter((r) => !$("#scale").selectedIndex || !r.v);
+    const normalize = (s) =>
+      s
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/引き?継ぎ?|引きつぎ/g, "引継");
+    const query = () => normalize($("#query").value.trim()).split(/\s+/);
+    function match(r) {
+      let f = $("#filter").selectedIndex,
+        g = $("#group").value;
+      return (
+        (!feature || feature === r.n.id) &&
+        (!g || g === r.n.g) &&
+        [
+          true,
+          r.st === 1,
+          r.st === 2,
+          r.st === 0 && r.outcome === 1,
+          r.ev.some((e) => e[2] === "本人の観察"),
+          saved[r.id],
+          r.ev.length,
+          r.outcome === 1,
+        ][f] &&
+        query().every((w) =>
+          /^q\d+$/.test(w)
+            ? !r.v &&
+              (r.s.q.toLowerCase().split(" ").includes(w) ||
+                r.n.links[w.toUpperCase()])
+            : normalize(r.search).includes(w),
+        )
+      );
+    }
+    function reset() {
+      feature = "";
+      $("#group").value = $("#query").value = "";
+      $("#filter").selectedIndex = 0;
+    }
+    function go(g = "", q = "", f = 0, feat = "") {
+      reset();
+      feature = feat;
+      $("#group").value = g;
+      $("#query").value = q;
+      $("#filter").selectedIndex = f;
+      show(1);
+    }
+    function drill(g, name = "") {
+      $("#group").value = g;
+      feature = name;
+      show(1);
+    }
+    function show(v, keep = false) {
+      mode = v;
+      $("#a").className = v ? "" : "sel";
+      $("#b").className = v ? "sel" : "";
+      let base = all(),
+        rs = base.filter(match);
+      $("#a").setAttribute("aria-pressed", !v);
+      $("#b").setAttribute("aria-pressed", !!v);
+      const goal = $("#group").value;
+      document.querySelector("h1").textContent = v
+        ? "仕様一覧"
+        : "製品の全体像";
+      $("#path").textContent =
+        [goal && G[goal][0], feature && N.find((n) => n.id === feature).name]
+          .filter(Boolean)
+          .join("　/　") || (v ? "すべての機能" : "");
+      $("#release").hidden = !feature;
+      $("#home").hidden =
+        !v &&
+        !goal &&
+        !feature &&
+        !$("#filter").selectedIndex &&
+        !$("#query").value;
+      $("#clear").disabled =
+        !goal && !feature && !$("#filter").selectedIndex && !$("#query").value;
+      $("#resume").hidden = !anchor || !!v;
+      $("#status").textContent = message;
+      $("#status").className = "push " + (storage ? "ok" : "bad");
+      message = "";
+      $("#group").title = $("#group").selectedOptions[0].textContent;
+      $("#scale").classList.toggle("sim", base.length > 65);
+      const registered = base.filter((r) => saved[r.id]);
+
+      $("#scope").textContent =
+        "全6ゴール　" + uniq(base) + " 要望　" + base.length + " 仕様";
+      $("#hits").textContent =
+        rs.length === base.length
+          ? ""
+          : uniq(rs) + " 要望 / " + rs.length + " 仕様";
+      $("#journal").textContent =
+        "再確認リスト　" +
+        registered.length +
+        (Object.keys(saved).length > registered.length
+          ? "（別範囲 " + (Object.keys(saved).length - registered.length) + "）"
+          : "");
+      $("#journal").title = "表示中のデータ範囲で保存した確認事項";
+      $("#recent").title = "最近開いた仕様と検索条件を復元";
+
+      $("footer").innerHTML =
+        (base.length > 65
+          ? "製品定義 28要望・65仕様　＋　規模試験 196要望・455仕様（X・SIM は架空の条件と判定）"
+          : "製品定義 v0.1　旧版の記録は現行案の合否に含めません") +
+        '<span class="push">' +
+        (storage ? "再確認はブラウザに保存" : "保存制限あり・この画面のみ") +
+        "</span>";
+      if (v)
+        main.innerHTML =
+          '<div class="list head"><span>目的</span><span>仕様</span><span>機能</span><span>利用手順・条件</span><span>仕様適合</span><span>利用成果</span></div>' +
+          rs
+            .map(
+              (r) =>
+                `<button class="list" data-id="${r.id}" title="${esc(r.n.name + " ／ " + r.act)}" onclick="openRow('${r.id}',current && section===1 ? 1 : 0)"><code>${r.n.g}</code><code>${saved[r.id] ? "★" : ""}${r.id}</code><b>${r.n.name}${r.ev.length ? "<em>" + r.ev.map((e) => e[0] + " " + e[2]).join("・") + "</em>" : ""}</b><span>${r.act}${[4, 6].includes($("#filter").selectedIndex) ? r.ev.map((e) => `<small>${e[5]}</small>`).join("") : ""}</span><span class="${colors[r.st]}">${states[r.st]}</span><span class="${colors[r.outcome]}">${outcomes[r.outcome]}</span></button>`,
+            )
+            .join("");
+      else
+        main.innerHTML =
+          '<div class="grid head"><span>ゴール</span><span>機能から仕様を調べる</span><span>仕様への適合</span><span>利用者の成果</span><span>過去の評価記録</span></div>' +
+          Object.entries(G)
+            .map(([g, [name]]) => {
+              let sub = rs.filter((r) => r.n.g === g),
+                counts = states.map(
+                  (_, i) => sub.filter((r) => r.st === i).length,
+                ),
+                gap = uniq(sub.filter((r) => r.outcome === 1)),
+                unknown = uniq(sub.filter((r) => r.outcome === 2));
+              if (!sub.length) return "";
+              const evidence = [
+                ...new Set(sub.flatMap((r) => r.ev.map((e) => e[0]))),
+              ];
+              const hasFeedback = sub.some((r) =>
+                r.ev.some((e) => e[2] === "本人の観察"),
+              );
+              const full = uniq(sub),
+                results = [full - gap - unknown, gap, unknown];
+              function totals(titles, values) {
+                if (values[0] + values[1] === 0)
+                  return (
+                    '<span class="pending">' +
+                    titles[2] +
+                    "　" +
+                    values[2] +
+                    "件</span>"
+                  );
+                return (
+                  '<span class="meter" aria-hidden="true">' +
+                  values.map((c) => '<i style="flex:' + c + '"></i>').join("") +
+                  '</span><span class="nums">' +
+                  values
+                    .map(
+                      (c, i) =>
+                        '<span class="' +
+                        colors[i] +
+                        '">' +
+                        titles[i] +
+                        " " +
+                        c +
+                        "</span>",
+                    )
+                    .join("") +
+                  "</span>"
+                );
+              }
+              return `<div class="grid band">
+<button class="goal" onclick="drill('${g}')"><code>${g}　${full} 要望　/　${sub.length} 仕様</code><strong>${name}</strong></button>
+<div class="nodes">${[...new Set(sub.map((r) => r.n))].map((n) => `<button onclick="drill('${g}','${n.id}')"><span>${n.name}</span></button>`).join("")}</div>
+<div>${totals(states, counts)}</div>
+<div>${totals(outcomes, results)}</div>
+<div>${evidence.length ? `<button class="link" onclick="records('${g}')">${evidence.length} 件を見る ›</button>${hasFeedback ? "<small>本人の指摘あり</small>" : ""}` : "<small>評価記録なし</small>"}</div></div>`;
+            })
+            .join("");
+      if (!rs.length)
+        main.innerHTML = `<div class="empty"><h2>該当する仕様がありません</h2><p>短い語句で検索するか、ゴールや状態の指定を外してください。</p>
+ <p>検索例　<button onclick="go('','初参加者')">初参加者</button> <button onclick="go('','引き継ぎ')">引き継ぎ</button> <button onclick="go('','Q156')">Q156</button></p>
+ <button onclick="go()">絞り込み解除</button></div>`;
+      if (!keep) main.scrollTop = 0;
+      if (current && (!v || !rs.includes(current))) closeRow();
+      mark();
+    }
+    function records(g) {
+      $("#group").value = g;
+      if ($("#filter").selectedIndex !== 4) $("#filter").selectedIndex = 6;
+      show(1);
+      const first = main.querySelector("[data-id]");
+      if (first) openRow(first.dataset.id, 1);
+    }
+    function mark() {
+      main
+        .querySelectorAll("[data-id]")
+        .forEach((b) =>
+          b.classList.toggle("sel", b.dataset.id === current?.id),
+        );
+    }
+    function closeRow() {
+      const restoreFocus = side.contains(document.activeElement),
+        target = main.querySelector(".list.sel");
+      current = null;
+      side.innerHTML = "";
+      mark();
+      if (restoreFocus) (target || $("#b")).focus();
+    }
+    function openRow(id, t = 0) {
+      const next = by(id);
+      if (!next) return;
+      if (!main.querySelector('[data-id="' + id + '"]')) {
+        go(next.n.g, "", 0, next.n.id);
+        message = "";
+        $("#status").textContent = "同じ機能の手順をすべて表示しました";
+      }
+      current = next;
+      section = t;
+      mark();
+      detail();
+      side.scrollTop = 0;
+      const more = document.createElement("button");
+      more.className = "more";
+      more.textContent = "続きを表示 ↓";
+      more.onclick = () =>
+        side.scrollBy(
+          0,
+          Math.max(
+            100,
+            side.clientHeight - side.querySelector(".top").offsetHeight - 50,
+          ),
+        );
+      side.querySelector(".top .flex:last-child").append(more);
+      updateMore();
+      remember();
+      side.querySelector(".tab.sel").focus({ preventScroll: true });
+      main.querySelector(".list.sel")?.scrollIntoView({ block: "nearest" });
+    }
+    function updateMore() {
+      const more = side.querySelector(".more");
+      if (!more) return;
+      const detail = $("#detail");
+      const remain =
+        detail.getBoundingClientRect().bottom -
+        side.getBoundingClientRect().bottom;
+      more.style.visibility = remain <= 1 ? "hidden" : "visible";
+    }
+    side.addEventListener("scroll", updateMore);
+    new ResizeObserver(updateMore).observe(side);
+    function openSources() {
+      const { n, s } = current;
+      const records = [
+        ...new Set([...s.q.split(" "), ...Object.keys(n.links)]),
+      ];
+      const q = query().map((x) => x.toUpperCase());
+      popup(
+        "判断と出典　" + s.id,
+        records
+          .sort((a, b) => Number(q.includes(b)) - Number(q.includes(a)))
+          .map((id) => {
+            const [title, why, file] = sources[id.slice(1)],
+              c = n.links[id];
+            return `<div class="box"><b>${id}　${esc(title)}</b><p>${esc(why)}</p><small>${esc(file)}　${c ? c + " " + constraints[c][0] + "（要望に関連）" : "仕様に直接関連"}</small></div>`;
+          }),
+        "",
+      );
+    }
+    function example(r) {
+      if (!r.v || r.outcome !== 1) return "";
+      const observation = {
+        X30: "権限変更後、担当者は採用案を開けたが、見送った案の理由と再検討条件を説明できなかった。どの情報を参照したか確認する。",
+        X33: "権限変更後、初参加者は機能名を見つけたが、上位のゴールに戻れず、目的を説明できなかった。",
+      }[r.nid];
+      return observation
+        ? '<div class="box"><b>模擬の観察例（要望全体）</b><p>' +
+            observation +
+            "</p></div>"
+        : "<p>この模擬評価には操作の経緯がありません。未達の原因は未特定です。</p>";
+    }
+    function detail() {
+      let r = current,
+        { n, s, id, nid, v, st, outcome, ev } = r;
+      const chain = rows.filter((x) => x.nid === nid);
+      const related = Object.keys(n.links);
+      const found = query()
+        .map((x) => x.toUpperCase())
+        .filter((x) => related.includes(x));
+      const additional = related.length > found.length ? " ほか" : "";
+      const sourceIds = [...found, s.q].join(" ") + additional;
+      side.innerHTML = `<div class="pad top"><div class="flex"><button onclick="closeRow()">× 閉じる</button><code>${n.g} / ${nid} / ${id}</code><button class="push" onclick="openRow('${id}',2)">${saved[id] ? "メモを編集" : "再確認に登録"}</button></div><h2>${n.name}</h2><small>${v ? "模擬シナリオ　" + v + "（製品定義を基に生成）" : `<button class="sources" onclick="openSources()">判断と理由を見る　${sourceIds} ›</button>`}</small>
+ <div class="flex">${["目的とフロー", "仕様と根拠", "次の確認メモ"].map((x, i) => `<button aria-pressed="${i === section}" class="tab ${i === section ? "sel" : ""}" onclick="openRow('${id}',${i})">${x}</button>`).join("")}</div></div><div class="pad" id="detail"></div>`;
+      $("#detail").innerHTML =
+        section === 0
+          ? `${ev.length ? `<button class="record" onclick="openRow('${id}',1)">過去の評価記録を見る　${ev.map((e) => e[0]).join("・")} ›</button>` : ""}<b>${G[n.g][0]}</b><label>${n.who} の要望</label>${n.want}<label>達成条件</label>${n.win}<label>開始　／　${n.start}</label>${chain.map((x, i) => `<button class="flow ${r === x ? "sel" : ""}" onclick="openRow('${x.id}',1)"><code>0${i + 1}</code>${x.s.act}<span class="${colors[x.st]}">${states[x.st]} ›</span></button>`).join("")}<label>要件</label>${n.req}<p><button class="primary" onclick="openRow('${id}',1)">${id} の根拠を見る →</button></p>`
+          : section === 1
+            ? `<div class="flex"><b class="${colors[st]}">仕様　${states[st]}</b>　<b class="${colors[outcome]}">成果　${outcomes[outcome]}</b></div>${v ? "" : '<p class="muted">現行案の適合と成果を判断できる記録はありません。</p>'}<label>${id}　${r.act}</label>${s.spec}<label>確認方法（実行結果は含みません）</label>${s.test}
+ ${v ? `<div class="box">模擬版 v3 ／ TEST-${id}　${["期待値に一致", "期待値と不一致", "未実施"][st]}<br>模擬評価 ／ ${nid}　${["利用課題を完遂", "利用課題を完遂できず", "観察なし"][outcome]}</div>` : ev.map((e) => `<div class="box"><b>${e[0]}　${e[2]}（${e[1]}）</b><br>${e[3]}<p>${e[5]}</p><small>${e[4]} ／ ${e[6]}</small></div>`).join("")}
+ ${example(r)}<label>利用者の成果を確かめる方法</label>${n.measure}<p><button class="primary" onclick="openRow('${id}',2)">次の確認内容を記録 →</button></p>`
+            : `<b>${r.act}</b><p>仕様 ${states[st]}　／　成果 ${outcomes[outcome]}</p><label for="memo">次に調べること</label><small>${saved[id] ? "前回の保存内容" : "確認方法を下書きとして入力済み"}</small><textarea id="memo" aria-label="次に調べること" aria-describedby="error" oninput="$('#error').textContent='';notes[current.id]=this.value">${esc(notes[id] ?? saved[id] ?? n.measure)}</textarea><p id="error" class="bad" role="alert"></p><div class="flex"><button class="primary" onclick="save()">保存して全体に戻る</button>${saved[id] ? '<button onclick="removeNote()">登録解除</button>' : ""}</div><p><small>製品定義や合否は変更しません。</small></p>`;
+      if (saved[id] && section !== 2)
+        $("#detail").insertAdjacentHTML(
+          "afterbegin",
+          `<button class="record" onclick="openRow('${id}',2)"><b>保存した確認事項　›</b><br>${esc(saved[id])}</button>`,
+        );
+    }
+    function removeNote() {
+      popup(
+        "再確認リストから外しますか？",
+        [
+          `<p>${current.id}　${esc(saved[current.id])}</p><button onclick="dlg.close()">キャンセル</button> <button class="bad" onclick="dlg.close();save(true)">メモを削除</button>`,
+        ],
+        "",
+      );
+    }
+    function save(remove = false) {
+      const id = current.id;
+      if (remove) delete saved[id];
+      else if ($("#memo").value.trim()) saved[id] = $("#memo").value.trim();
+      else {
+        $("#error").textContent = "次に調べることを入力してください。";
+        $("#memo").focus();
+        return;
+      }
+      delete notes[id];
+      if (remove) delete lastSaved[id];
+      else lastSaved[id] = snapshot();
+      writeLocal("-saved", lastSaved);
+      try {
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch {
+        storage = false;
+      }
+      message = remove
+        ? "登録を解除しました"
+        : storage
+          ? "再確認リストに保存しました"
+          : "保存できません。この画面を閉じると消えます。";
+      backHome();
+    }
+    function backHome() {
+      if (mode) anchor = snapshot();
+      reset();
+      show(0);
+    }
+    function restore(x) {
+      if (!x || (x.id && !by(x.id))) return;
+      $("#scale").selectedIndex = x.scale ?? $("#scale").selectedIndex;
+      go(x.g, x.q, x.f, x.feature);
+      main.scrollTop = x.y;
+      if (x.id) openRow(x.id, x.t);
+    }
+    function resume() {
+      restore(anchor);
+    }
+    function openSaved(id) {
+      dlg.close();
+      const x = lastSaved[id] || { id, g: "", q: id, f: 0, feature: "", y: 0 };
+      restore({ ...x, id, scale: $("#scale").selectedIndex, t: 1 });
+    }
+    function popup(title, items, empty) {
+      dlg.innerHTML =
+        '<div class="dialogHead"><button style="float:right" onclick="dlg.close()">閉じる</button><h2 id="dialogTitle">' +
+        title +
+        "</h2></div>" +
+        items.join("") +
+        (items.length ? "" : "<p>" + empty + "</p>");
+      dlg.setAttribute("aria-labelledby", "dialogTitle");
+      dlg.showModal();
+    }
+    $("#recent").onclick = () =>
+      popup(
+        "閲覧履歴",
+        historyItems.map(
+          (x, i) =>
+            `<button class="flow" onclick="dlg.close();restore(historyItems[${i}])"><b>${x.id}　${by(x.id).n.name}</b>${by(x.id).act}　<small>${x.scale ? "製品定義" : "規模試験"}</small></button>`,
+        ),
+        "仕様を開くと、ここから調査を再開できます。",
+      );
+    $("#journal").onclick = () => {
+      const visible = all().filter((r) => saved[r.id]);
+      const hidden = Object.keys(saved).length - visible.length;
+      popup(
+        "再確認リスト",
+        visible.map(
+          (r) =>
+            `<button class="flow" onclick="openSaved('${r.id}')"><b>${r.id}　${r.n.name}</b>${esc(saved[r.id])}</button>`,
+        ),
+        "この範囲に登録はありません。仕様の詳細から登録できます。",
+      );
+      if (hidden > 0)
+        dlg.insertAdjacentHTML(
+          "beforeend",
+          `<p>規模試験のメモが別に ${hidden} 件あります。</p><button onclick="dlg.close();$('#scale').selectedIndex=0;$('#scale').onchange();$('#journal').click()">規模試験に切り替えて見る</button>`,
+        );
+    };
+    $("#home").onclick = backHome;
+    $("#a").onclick = () => {
+      if (mode) anchor = snapshot();
+      show(0);
+    };
+    $("#b").onclick = () => show(1);
+    $("#scale").onchange = () => {
+      anchor = null;
+      $("#resume").hidden = true;
+      reset();
+      closeRow();
+      show(mode);
+    };
+    $("#query").oninput = (e) => {
+      if (!e.isComposing) show(1);
+    };
+    $("#query").oncompositionend = () => show(1);
+    $("#group").onchange = () => {
+      feature = "";
+      show(mode);
+    };
+    $("#filter").onchange = () => show(mode);
+    $("#clear").onclick = () => {
+      reset();
+      show(mode);
+    };
+    $("#release").onclick = () => {
+      feature = "";
+      show(mode);
+    };
+    document.addEventListener("keydown", (e) => {
+      if (
+        e.key === "Escape" &&
+        current &&
+        !dlg.open &&
+        e.target !== $("#query")
+      )
+        closeRow();
+    });
+    $("#resume").onclick = resume;
+    dlg.addEventListener("cancel", (e) => e.stopPropagation());
+    show(0);
+  </script>
+</html>

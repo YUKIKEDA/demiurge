@@ -1,0 +1,1299 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Demiurge｜総合ビュー 22-C</title>
+  <style>
+    * {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #162940;
+  --muted: #4c6279;
+  --rule: #d4dee9;
+  --wash: #f2f6fb;
+  --blue: #124eab;
+  --selected: #e4efff;
+  --danger: #a8341c;
+  --success: #086858;
+}
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  font:
+    14px/1.55 "Noto Sans CJK JP",
+    "Yu Gothic UI",
+    sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+header,
+nav,
+#intro,
+.context,
+footer,
+.flex,
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header,
+nav,
+#intro,
+.context,
+footer {
+  padding: 9px 20px;
+  flex-wrap: wrap;
+}
+header {
+  background: #11263f;
+  color: white;
+  min-height: 52px;
+  font-size: 13px;
+}
+header b {
+  font: bold 20px Arial;
+  letter-spacing: -0.5px;
+}
+.version,
+#scope {
+  color: #cedcee;
+}
+.version {
+  padding: 0 15px;
+  border-right: 1px solid #526681;
+}
+.push {
+  margin-left: auto;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid #98abbd;
+  border-radius: 5px;
+  padding: 6px 11px;
+  min-width: 0;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+.nodes button:hover {
+  background: var(--selected);
+  color: var(--blue);
+  border-color: #5687c8;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+button:active:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+:focus-visible {
+  outline: 3px solid #0c66c6;
+  outline-offset: -3px;
+}
+header button,
+header select {
+  color: white;
+  background: #1c3653;
+  border-color: #7088a1;
+}
+header :focus-visible,
+.switch :focus-visible,
+.primary:focus-visible {
+  outline-color: #55bfff;
+}
+#scale.sim {
+  color: #6f390b;
+  background: #ffecc6;
+}
+#intro {
+  padding-block: 14px;
+  gap: 18px;
+}
+#intro span {
+  color: var(--muted);
+  font-size: 13px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+h2 {
+  font-size: 19px;
+  margin: 8px 0;
+}
+nav {
+  padding-top: 0;
+  font-size: 13px;
+}
+.switch {
+  gap: 0;
+}
+.switch button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.switch button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.switch .sel,
+.primary {
+  background: var(--blue);
+  color: white;
+  border-color: var(--blue);
+}
+#group {
+  width: 175px;
+  text-overflow: ellipsis;
+}
+#query {
+  width: clamp(190px, 23vw, 380px);
+}
+input::placeholder {
+  color: #536881;
+}
+#hits {
+  white-space: nowrap;
+}
+.context {
+  background: var(--wash);
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  padding-block: 5px;
+}
+.context:not(:has(button:not([hidden]))):has(#status:empty) {
+  display: none;
+}
+.context button,
+.link,
+.sources {
+  color: var(--blue);
+  padding: 4px 8px;
+}
+#app {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--rule);
+}
+main,
+aside {
+  overflow: auto;
+  min-width: 0;
+  scroll-padding-top: 40px;
+}
+main {
+  flex: 1;
+}
+aside {
+  width: clamp(420px, 39vw, 710px);
+  border-left: 1px solid #afc1d3;
+  background: #f7f9fc;
+  scroll-padding-top: 160px;
+}
+aside:empty {
+  display: none;
+}
+main:has(.list:nth-child(2)):not(:has(.list:nth-child(8))) + aside {
+  width: min(49vw, 790px);
+}
+footer {
+  background: var(--wash);
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  color: var(--muted);
+  padding-block: 6px;
+}
+.grid,
+.list {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.grid {
+  grid-template-columns: minmax(208px, 1.55fr) minmax(300px, 3.25fr) minmax(
+      165px,
+      1fr
+    ) minmax(162px, 1fr) 105px;
+}
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: #415774;
+  background: #eaf0f7;
+  min-height: 36px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.band {
+  padding-block: 9px;
+  min-height: clamp(88px, calc((100% - 36px) / 6), 140px);
+}
+.band:hover {
+  background: #f8fafd;
+}
+.goal {
+  padding: 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  text-wrap: balance;
+}
+code {
+  font:
+    13px ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.goal code {
+  display: block;
+  font-size: 12px;
+  color: var(--blue);
+  margin-bottom: 5px;
+}
+.goal strong {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.nodes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+.nodes button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: space-between;
+  padding: 5px 9px;
+  font-size: 13px;
+  min-height: 33px;
+  border-color: #c3d1df;
+  background: #f8fafd;
+  text-wrap: balance;
+}
+.nodes button:after {
+  content: "›";
+  font: 16px Arial;
+  color: #48698c;
+}
+small,
+.muted,
+.pending {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pending {
+  display: inline-block;
+  padding-left: 14px;
+  position: relative;
+}
+.pending:before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid #72869b;
+}
+.ok {
+  color: var(--success);
+}
+.bad,
+.warn {
+  color: var(--danger);
+}
+.nums,
+.meter {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.meter {
+  height: 6px;
+  margin-bottom: 7px;
+}
+.meter i {
+  background: #127768;
+}
+.meter i + i {
+  background: #b73722;
+}
+.meter i + i + i {
+  background: #c5d1df;
+}
+.link {
+  padding: 5px 9px;
+  background: white;
+  border-color: #a7bdd6;
+  font-size: 13px;
+}
+.grid small {
+  display: block;
+  margin: 4px 0;
+}
+.list {
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  min-height: 36px;
+  font-size: 13px;
+  grid-template-columns: 38px 86px minmax(110px, 1fr) minmax(
+      118px,
+      1.55fr
+    ) 66px 66px;
+  gap: 9px;
+  padding: 6px 14px;
+}
+.list.sel,
+.flow.sel {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--blue);
+}
+.list em,
+.list small {
+  display: block;
+  font-size: 12px;
+  font-style: normal;
+  color: var(--blue);
+  font-weight: normal;
+}
+.empty {
+  padding: 30px;
+}
+.pad {
+  padding: 14px 18px;
+}
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: white;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0;
+}
+.top .flex {
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.top button {
+  padding: 4px 7px;
+}
+.top h2 {
+  margin: 7px 0;
+}
+.top .tab {
+  font-weight: bold;
+  border-radius: 0;
+  border: 0;
+  padding: 9px 8px 11px;
+}
+.tab.sel {
+  color: var(--blue);
+  box-shadow: inset 0 -3px var(--blue);
+}
+.top .sources {
+  border: 0;
+  padding: 3px 0;
+}
+#detail {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#detail p {
+  margin: 10px 0;
+}
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--muted);
+  margin: 12px 0 4px;
+}
+.flow,
+.record {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  margin-bottom: 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.flow span {
+  float: right;
+}
+.flow code {
+  margin-right: 7px;
+}
+.record {
+  margin-bottom: 12px;
+  border-color: #aac1df;
+  color: #124f99;
+}
+.box {
+  padding: 10px 13px;
+  margin: 12px 0;
+  background: white;
+  border-left: 3px solid #5b82b2;
+}
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  margin-top: 6px;
+}
+dialog {
+  width: 620px;
+  max-width: 94vw;
+  max-height: 80dvh;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #10263f70;
+}
+dialog .flow b {
+  display: block;
+}
+dialog p {
+  margin: 12px 0;
+}
+@media (min-width: 1400px) {
+  .nodes {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 1180px) {
+  .grid {
+    grid-template-columns: 1.25fr 2.1fr 165px 161px 92px;
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  .list {
+    padding-inline: 7px;
+    gap: 6px;
+    grid-template-columns: 31px 81px 1fr 1.25fr 58px 58px;
+  }
+  .version {
+    display: none;
+  }
+  #scope {
+    font-size: 12px;
+  }
+  .nodes button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1020px) {
+  #scope {
+    display: none;
+  }
+  #app:has(aside:not(:empty)) main {
+    display: none;
+  }
+  #app aside:not(:empty) {
+    width: 100%;
+  }
+  .grid {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  .grid.head {
+    display: none;
+  }
+  .nodes {
+    grid-column: 2/-1;
+  }
+  .nums {
+    max-width: 195px;
+  }
+  .meter {
+    max-width: 195px;
+  }
+  .band {
+    padding-block: 12px;
+  }
+}
+@media (max-width: 800px) {
+  header,
+  nav,
+  #intro,
+  .context,
+  footer {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  #intro span {
+    display: none;
+  }
+  #intro {
+    padding-block: 4px;
+  }
+  h1 {
+    font-size: 17px;
+  }
+  #group {
+    width: 125px;
+  }
+  header b {
+    font-size: 17px;
+  }
+  #scale {
+    order: 3;
+    width: 100%;
+  }
+  #recent {
+    margin-left: auto;
+  }
+  #query {
+    flex: 1;
+    min-width: 144px;
+  }
+  #hits {
+    margin-left: 0;
+  }
+  body:has(aside:not(:empty)) :is(nav, #intro, footer) {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .nodes {
+    grid-column: auto;
+    grid-template-columns: 1fr 1fr;
+  }
+  .list.head {
+    display: none;
+  }
+  .list {
+    grid-template-columns: 30px 75px 1fr;
+    padding: 8px;
+  }
+  .list > *:nth-child(4) {
+    grid-column: 1/-1;
+  }
+  .list > *:nth-child(5) {
+    grid-column: 1/3;
+  }
+  .list > *:nth-child(5):before {
+    content: "仕様 ";
+  }
+  .list > *:nth-child(6):before {
+    content: "成果 ";
+  }
+  footer .push {
+    display: none;
+  }
+  .top {
+    position: static;
+  }
+  .flex {
+    flex-wrap: wrap;
+  }
+  header button {
+    padding: 6px;
+  }
+  #detail {
+    padding: 12px;
+  }
+}
+@media (max-height: 600px) {
+  .top,
+  .head {
+    position: static;
+  }
+  body {
+    height: auto;
+    min-height: 100dvh;
+  }
+  #app {
+    min-height: 60vh;
+  }
+  main,
+  aside {
+    max-height: 85dvh;
+  }
+}
+.top .more {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--blue);
+  border: 0;
+  padding: 4px 2px;
+}
+.dialogHead {
+  position: sticky;
+  top: -16px;
+  padding: 14px 0;
+  background: white;
+  border-bottom: 1px solid var(--rule);
+  margin: -14px 0 12px;
+}
+.dialogHead h2 {
+  margin: 0;
+}
+dialog {
+  scroll-padding-top: 70px;
+}
+.empty p {
+  margin-bottom: 12px;
+}
+@media (max-width: 1200px) {
+  .top .tab {
+    padding-inline: 4px;
+  }
+}
+
+  </style>
+  <header>
+    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+      <path fill="#62c8fc" d="M2 2h11l12 12-12 12H2l12-12z" />
+      <path fill="#fff" d="M2 8l6 6-6 6z" /></svg
+    ><b>Demiurge</b><span class="version">UX試作 22-C</span
+    ><span id="scope"></span
+    ><select class="push" id="scale" aria-label="データ範囲">
+      <option>規模試験 ｜ 模擬データを含む</option>
+      <option selected>製品定義 v0.1 のみ</option></select
+    ><button id="recent">閲覧履歴</button><button id="journal"></button>
+  </header>
+  <div id="intro">
+    <h1>製品の全体像</h1>
+    <span
+      >人とAIで開発の意図を共有し、仕様への適合と利用者の成果を別々に確かめる。</span
+    >
+  </div>
+  <nav>
+    <div class="switch">
+      <button id="a">ゴール別</button><button id="b">仕様一覧</button>
+    </div>
+    <select id="group" aria-label="ゴール">
+      <option value="">全ゴール</option>
+    </select>
+    <select id="filter" aria-label="絞り込み">
+      <option>全状態</option>
+      <option>仕様不適合</option>
+      <option>仕様未判定</option>
+      <option>適合・成果未達</option>
+      <option>過去の指摘</option>
+      <option>再確認に登録済み</option>
+      <option>記録あり</option>
+      <option>成果未達</option>
+    </select>
+    <input
+      type="search"
+      id="query"
+      placeholder="検索　ID・語句・Q1〜165"
+      aria-label="検索"
+    /><button id="clear">条件クリア</button
+    ><small id="hits" aria-live="polite" class="push"></small>
+  </nav>
+  <div class="context">
+    <button id="home">← 全体に戻る</button><b id="path"></b
+    ><button id="release">機能の指定を解除</button
+    ><span id="status" role="status" class="push"></span
+    ><button id="resume" hidden>調査を再開 →</button>
+  </div>
+  <div id="app">
+    <main aria-label="調査対象"></main>
+    <aside aria-label="仕様の詳細" tabindex="-1"></aside>
+  </div>
+  <footer></footer>
+  <dialog></dialog>
+  <script>
+    const [G, N, E, sources, constraints] = [{"G1": ["意図を共有し、着手前に誤解を正す", "依頼者が自分の目的と見送りを含む選択肢を説明し、誤った案を実装前に止められるか"], "G2": ["規模が増えても、目的と実現状況を見失わない", "名前を知らない利用者が、目的から不足へ、実装から理由へ自力で往復できるか"], "G3": ["合意の変化を管理し、意図しない変更を防ぐ", "承認者が何を変え、何を守り、なぜ再検証するのかを対象版付きで説明できるか"], "G4": ["AIや担当者が交代しても、許可した範囲で開発を続ける", "別の担当者が会話を読まずに制約を復元し、依頼範囲を越えずに作業を再開できるか"], "G5": ["仕様適合と利用者の成果を別々に確かめる", "試験の成功と課題の解決を取り違えず、未確認の範囲を示して次の行動を決められるか"], "G6": ["製品の記憶を安全に長く使う", "障害・環境変更・サービス停止後も、権限を守りながら同じ判断と作業を復元できるか"]}, [{"id": "N01", "g": "G1", "who": "依頼者", "want": "困りごとから相談し、管理項目を一つずつ埋めずに済ませたい", "win": "背景を一度伝えるだけで、誰の何を解決したいかが下書きに残り、誤読を訂正できる", "measure": "初見の依頼者に「検証済みを信用できない」と伝えてもらい、再入力した事実と未修正の誤読を記録する", "name": "相談の開始", "start": "解決策も分類先も決まっていない", "req": "入力の由来を保ち、既知の制約と確認の必要な前提を分離して活動を作れること", "flow": [{"id": "SP-01a", "q": "Q8 Q18 Q19", "act": "自然文や既存資料を渡す", "spec": "原文と出所を残し、対象者・痛み・期待を要求の候補として整理する", "test": "分類欄を空にして依頼。原文から候補、候補から原文に戻れ、別のストーリーを再入力しない"}, {"id": "SP-01b", "q": "Q22 Q61 Q62", "act": "既存の制約を調べさせる", "spec": "権限内の現行版、適用範囲、例外、確認方法を先に調べ、不明な点だけ質問する", "test": "既存SSOと独自パスワード禁止を与え、対象利用者のみ未定にする。禁止案を採用せず対象者を質問する"}, {"id": "SP-01c", "q": "Q38 Q68", "act": "誤読を訂正し、結論を保留する", "spec": "候補と合意を区別し、訂正内容を下書きへ反映する", "test": "保留した案を正式仕様と実装計画から除き、再開時に未決として表示する"}], "links": {}}, {"id": "N02", "g": "G1", "who": "企画担当", "want": "AIの提案を比較し、作らない選択も含めて決めたい", "win": "採用理由と却下理由を後から説明でき、自分の手直しを失わずに再考できる", "measure": "翌日に別担当者が、案を見送った理由と再検討条件を原文から説明できるか照合する", "name": "Grilling", "start": "解決策が一つ提示されたが本当に必要か分からない", "req": "推奨・代案・保留を並べ、回答から更新した案を人が制御できること", "flow": [{"id": "SP-02a", "q": "Q9 Q63 Q152", "act": "論点を選び深掘りする", "spec": "推奨根拠、代替策、見送りの影響を示し、対話の深さを変更できる", "test": "「検索を高速化したい」に対し、検索語を改善する案と実装見送りの不利益を比較できる"}, {"id": "SP-02b", "q": "Q38 Q90 Q152", "act": "手で案を修正し、一部を保留して残りの推奨を採用する", "spec": "採否・保留と差分を更新し、手編集との競合は確認を待つ", "test": "手で書いた成功条件と保留回答を一括操作の前後で比較し、どちらも勝手に変わらない"}, {"id": "SP-02c", "q": "Q24 Q143 Q152", "act": "決定を再考する", "spec": "旧案・代案・理由・前提・再検討条件・出所を残し、新判断を関連付ける", "test": "前提を変更しても以前の却下理由を旧版から読め、採用に転じた理由へ進める"}], "links": {}}, {"id": "N03", "g": "G1", "who": "依頼者と評価者", "want": "実装に着手する前に、何をもって成功と言えるかを揃えたい", "win": "依頼者と評価者が、仕様は満たすが目的は未達という例を同じ基準で判別できる", "measure": "問い合わせ検索を題材に、応答だけ速く業務時間は変わらない例を独立に判定し理由を比較する", "name": "ゴールと評価計画", "start": "要望を機能案に変える前", "req": "対象者の成果と仕様の合否に異なる評価方法を持たせること", "flow": [{"id": "SP-03a", "q": "Q1 Q10 Q11", "act": "対象者と期待する変化を入力する", "spec": "現状、目標、観測方法、担当、評価時点を記録し、未定は未定のまま示す", "test": "応答速度と事例発見までの所要時間を別々に保存でき、片方の達成で他方が更新されない"}, {"id": "SP-03b", "q": "Q20 Q44 Q45", "act": "仕様案と成功条件を照合する", "spec": "曖昧さ、矛盾、実現可能性、不要な条件、検証不能な箇所を出所とともに指摘する", "test": "「速い」だけでは期待値未確定と示す。定性評価では観察場面と判断者を指定できる"}], "links": {}}, {"id": "N04", "g": "G1", "who": "既存製品の開発者", "want": "手元のコードや資料から少しずつ導入したい", "win": "現状の不具合を合意済みの仕様にせず、最初の変更に必要な範囲だけを整理できる", "measure": "旧版の検証判定を渡し、担当者が現状と望ましい挙動を区別して変更を起こせるか見る", "name": "既存資産の取り込み", "start": "既存Gitに古い仕様と互換テストがある", "req": "観測された現状と正式な仕様を別に保持し、対象を選んで移行できること", "flow": [{"id": "SP-04a", "q": "Q5 Q14 Q100", "act": "新規・資料・Git・例から入口と範囲を選ぶ", "spec": "選択範囲の現状を候補として提示し、未解析部分を明記する", "test": "一つのディレクトリだけ調査しても全製品の網羅済み表示にならず、元データを書き換えない"}, {"id": "SP-04b", "q": "Q39 Q68 Q142 Q146", "act": "旧互換テストと新方針を比較する", "spec": "維持・改訂・置換・廃止・保留の判断と理由を残し、探索・緊急修正後の追認を明示する", "test": "仕様単位の成功を全条件に流用する旧挙動を観測しても、新版の正しい挙動として自動承認しない"}], "links": {"Q5": "C02", "Q100": "C02", "Q141": "C02", "Q142": "C02"}}, {"id": "N05", "g": "G2", "who": "製品を初めて見る開発者", "want": "説明なしで、何のために何ができる製品かをつかみたい", "win": "任意の機能の上位目的と利用者の行動、まだ実現できない点を、チャットなしで説明できる", "measure": "機能名を教えず「引き継ぎの課題はどう解決するか」を調べてもらい、選んだ経路と誤答を記録する", "name": "製品の全体像", "start": "対象製品を初めて開く", "req": "製品境界を保ち、目的・機能・利用経路・実現状況を一続きに探索できること", "flow": [{"id": "SP-05a", "q": "Q17 Q92 Q149 Q158 Q165", "act": "製品を開く", "spec": "製品の目的、ゴール、機能と主要フローを全体図と階層ツリーで同期表示する", "test": "異なる製品に同名機能を置き、選択先の目的と所属だけが表示される。AIなしでも展開できる"}, {"id": "SP-05b", "q": "Q25 Q159 Q160", "act": "ゴールを展開する", "spec": "機能・フロー・仕様・条件・実装・検証をたどれ、共有先も示す。成果は独立表示する", "test": "同じ条件が2機能に現れても同一対象版の集計で二重計上しない。条件ゼロは分母ゼロと示し合格にしない"}, {"id": "SP-05c", "q": "Q47 Q94 Q165", "act": "実装から目的へ戻る", "spec": "同じ実装を使う経路を列挙し、なぜ作ったかを判断記録までたどる", "test": "目的の異なる2経路を示せる。紐付かない実装には目的不明と表示する"}], "links": {"Q91": "C05", "Q101": "C05", "Q102": "C05", "Q128": "C05", "Q129": "C05", "Q144": "C05", "Q156": "C06", "Q157": "C06"}}, {"id": "N06", "g": "G2", "who": "業務設計者", "want": "利用者の操作が途中で行き詰まる箇所を特定したい", "win": "正常系が通っても例外系で目的を果たせないことと、欠けている確認を指摘できる", "measure": "承認直前に案が更新される場面を利用者に追ってもらい、抜けた試験を説明できるか確認する", "name": "ユーザーフロー", "start": "仕様変更の承認手順を点検する", "req": "利用者・開始条件・操作・応答・分岐・終了結果と根拠をステップごとに対応させること", "flow": [{"id": "SP-06a", "q": "Q19 Q20 Q161", "act": "役割を選び承認の流れを開く", "spec": "手順別に操作・応答と参照仕様、受入条件、実装、検証状態を並べる", "test": "一覧の「承認する」から対象版固定の条件を開き、同じ手順へ戻れる"}, {"id": "SP-06b", "q": "Q43 Q161 Q162", "act": "競合時の分岐を開く", "spec": "正常終了と再確認の経路を分け、例外条件に固有の証拠を表示する", "test": "正常系だけ成功した入力で、競合分岐は未検証のまま残り、利用者別表示でも変わらない"}], "links": {"Q156": "C06", "Q157": "C06"}}, {"id": "N07", "g": "G2", "who": "変更のレビュアー", "want": "多数の仕様を横断して、共有設計の変更で見直す箇所を絞りたい", "win": "関連先を漏らさず挙げ、元の調査位置に戻れ、関係の有無を合格と混同しない", "measure": "参照元の正解集合を伏せて調査させ、漏れ・余分な行・戻る際の再操作を記録する", "name": "トレーサビリティ表とノード", "start": "共有設計を改訂する前に対象を洗い出す", "req": "同一データを表と関係図で選択し、関係の種類・出所・確度を保って逆引きできること", "flow": [{"id": "SP-07a", "q": "Q91 Q94 Q101 Q153 Q155", "act": "領域と状態を絞り仕様行を選ぶ", "spec": "固定見出しの表と局所図に同じID・版を表示し、選択と表示密度を調整できる", "test": "列順・幅と分割位置を変えても同じ行の設計、実装、試験を比較できる"}, {"id": "SP-07b", "q": "Q25 Q26 Q36 Q154", "act": "共有設計の参照元を表示し、調査後に戻る", "spec": "上流・下流を確認済み、候補、不明に分け、元の条件・位置を復元する", "test": "一つの設計を複数の仕様が共有するデータで全参照元と照合し、逆引き前の行と絞り込みへ戻る"}, {"id": "SP-07c", "q": "Q25 Q26 Q30", "act": "接続を追加・解除する", "spec": "関係の型ごとに許可する接続・循環を検査し、主体・理由・版・出所付きの変更案とする", "test": "禁止された循環を拒否し、許可された共有は提案できる。承認前の正式な接続は変わらない"}], "links": {"Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04", "Q91": "C05", "Q101": "C05", "Q102": "C05", "Q128": "C05", "Q129": "C05", "Q144": "C05", "Q156": "C06", "Q157": "C06"}}, {"id": "N08", "g": "G2", "who": "調査担当者", "want": "名前やIDを知らなくても必要な根拠に到達したい", "win": "自然な業務語から該当範囲を絞り、どの目的に属する情報かを示せる", "measure": "「承認の例外で未検証のもの」を探してもらい、正解集合との差と誤ってAI回答を根拠にしなかったかを確認する", "name": "統合検索と観点切替", "start": "調べる対象の正式名称が分からない", "req": "同じ対象を複数の観点と範囲指定で探索し、原本に戻れること", "flow": [{"id": "SP-08a", "q": "Q99 Q131 Q162 Q163", "act": "自然文やIDを入力し範囲を選ぶ", "spec": "検索条件の解釈、経路、対象版を表示し、検索結果・コマンド・AIの提案を分ける", "test": "同名の機能を別製品にも置く。現在範囲の未検証だけを返し、ゼロ件と取得不能を区別する"}, {"id": "SP-08b", "q": "Q72 Q153 Q162", "act": "目的・機能・利用者・フロー・実装・検証の見方を替える", "spec": "同一対象を中心に関連先を並べ替える。表示ごとに内容を複製しない", "test": "6観点で同じ条件に戻り、版・出所・検証状態が一致する"}], "links": {"Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04", "Q156": "C06", "Q157": "C06"}}, {"id": "N09", "g": "G2", "who": "複数仕様を扱う開発者", "want": "合意版を読みながら別資料と比較し、気になる箇所をその場で相談したい", "win": "引用や再説明をやり直さず、どの版を根拠に何を提案したか相手に示せる", "measure": "2つの版をまたぐ調査を中断・再開し、誤引用、消えた編集、再入力を調べる", "name": "仕様書と作業タブ", "start": "対象文言と過去の根拠を比較する", "req": "閲覧・編集・対話の状態を対象IDと版に結び、合意版と下書きを分けること", "flow": [{"id": "SP-09a", "q": "Q89 Q91 Q150 Q151 Q153", "act": "合意版の文書と判断を別タブに開く", "spec": "目的、振る舞い、条件、実装、証拠を通読でき、タブごとに版、位置、入力を保つ", "test": "文書・構造・表・図と会話中心・分割表示を往復しても手編集と閲覧位置が残る"}, {"id": "SP-09b", "q": "Q12 Q149 Q150 Q164", "act": "文中の一節を選び変更を相談する", "spec": "引用箇所と版、関連制約を明示し、回答と変更案を合意文書から分ける", "test": "相談中に新版が出ても旧版を引用した事実を保ち、無承認で原文を変更しない"}], "links": {"Q91": "C05", "Q101": "C05", "Q102": "C05", "Q128": "C05", "Q129": "C05", "Q144": "C05"}}, {"id": "N10", "g": "G2", "who": "複数活動を抱える担当者", "want": "開いた直後に、自分が判断すべきことと続きの作業を見つけたい", "win": "通知に埋もれた承認待ちを見落とさず、以前の作業と対象版を取り違えずに再開できる", "measure": "複数の通知と判断待ちを混ぜ、必要な判断の取りこぼし、再開先と所要操作を観察する", "name": "ホーム・受信トレイ・再開", "start": "前日の作業に戻る", "req": "個人の作業入口と製品全体を行き来し、判断待ちと通知を区別できること", "flow": [{"id": "SP-10a", "q": "Q66 Q88 Q97 Q140 Q148", "act": "ホームまたは受信トレイで自分の判断を確認する", "spec": "質問、承認、レビューを通常通知から区別し、停止中の活動へ案内する", "test": "同じ依頼を両方から開ける。片方で処理後に他方で二重承認できない"}, {"id": "SP-10b", "q": "Q102 Q148 Q151 Q155", "act": "製品に戻り、キーボードで作業を再開する", "spec": "日本語の明暗両表示で位置と対象版を復元し、状態を文字でも伝える", "test": "色を使わずキーボードだけで直前の作業を開ける。版が変われば差分へ案内する"}], "links": {"Q91": "C05", "Q101": "C05", "Q102": "C05", "Q128": "C05", "Q129": "C05", "Q144": "C05"}}, {"id": "N11", "g": "G3", "who": "変更の承認者", "want": "承認した仕様をAIや他の担当者に黙って書き換えられたくない", "win": "どの条件がなぜ変わるかを特定し、却下した緩和が承認版に混ざらないことを確認できる", "measure": "テストを通すための条件緩和を混ぜ、発見、差し戻し、再承認後の説明を観察する", "name": "変更提案と承認", "start": "合意済みの条件を変更する依頼が来た", "req": "関連成果物を一提案で扱い、対象版・理由・代替案・影響を確認した本人の承認を固定すること", "flow": [{"id": "SP-11a", "q": "Q13 Q30 Q38 Q93", "act": "会話で条件変更を依頼する", "spec": "関連仕様・設計・試験をまとめ、目的、変更理由、代替案、意味の差分と影響を提示する", "test": "「解除まで10分」を30分に変える案で、数値変更とテストの変更が両方表示され正式版は10分のまま"}, {"id": "SP-11b", "q": "Q37 Q45 Q98", "act": "想定外の緩和を差し戻し自分で修正する", "spec": "差し戻し理由、旧案、修正差分を保存し、リスク別の再確認を求める", "test": "手入力でもAI修正でも同一の再承認規則が働き、却下した内容を比較できる"}, {"id": "SP-11c", "q": "Q12 Q32 Q34 Q133", "act": "修正版を承認する", "spec": "対象版と差分の一致を再照合し、主体・時刻と新しい不変版を一緒に記録する", "test": "別担当者が直前に更新した場合は競合として止め、再確認した差分だけを一度確定する"}], "links": {"Q118": "C03", "Q119": "C03", "Q124": "C03", "Q125": "C03", "Q126": "C03", "Q127": "C03", "Q130": "C03", "Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04"}}, {"id": "N12", "g": "G3", "who": "設計担当者", "want": "変更で再確認が必要な箇所と、安全に続けられる箇所を分けたい", "win": "波及先、影響不明、無関係な作業を区別し、古い成功を頼らず再検証を指示できる", "measure": "共有契約の改訂を入力し、既知の影響先と未確定先をどう扱ったか確認する", "name": "影響分析と再検証", "start": "承認版が変わる", "req": "契約・実装差分・関係ごとの影響理由を保持し、再検証する版と条件を提示すること", "flow": [{"id": "SP-12a", "q": "Q22 Q23 Q36 Q47", "act": "変更前後の契約と実装差分を開く", "spec": "確認できた影響、影響なし、推定、不明を区別し、制約と対象を提示する", "test": "参照のないコードを影響なしと断定しない。無関係と確認済みの活動は止めない"}, {"id": "SP-12b", "q": "Q35 Q53 Q154", "act": "新しい版に過去の証拠を適用できるか調べる", "spec": "仕様版、依存、環境、時刻の適用理由を条件ごとに残し、再実行の候補を示す", "test": "CHANGE-001のAC-04で旧版の2件を保持し、新版の変更条件を再検証、他方を評価待ちとする"}], "links": {}}, {"id": "N13", "g": "G3", "who": "リリース責任者", "want": "以前何を約束し、実際に何を提供したのかを復元したい", "win": "提案、合意、実装、提供の相違と、その版を選んだ理由を説明できる", "measure": "異なる版が混在する事例で、担当者に指定日の実提供内容と未提供の約束を挙げてもらう", "name": "版の系譜とリリース", "start": "旧版への問い合わせが届く", "req": "版を上書きせず、提供時の組合せと根拠を後から復元できること", "flow": [{"id": "SP-13a", "q": "Q31 Q32 Q40 Q123", "act": "過去の成果物を開く", "spec": "恒久ID、改訂の意味、分割・統合・廃止・復帰の前後関係を表示する", "test": "一つの仕様を二つに分割し片方を廃止しても、分割前の両条件を元の版で読める"}, {"id": "SP-13b", "q": "Q33 Q74 Q78", "act": "リリース時点を選ぶ", "spec": "版の組合せ、実際の配備記録、承認と必要な証跡を固定する", "test": "タグしかなければ提供不明。配備済み30分・合意10分の違いを両者の出所付きで示す"}], "links": {"Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04"}}, {"id": "N14", "g": "G3", "who": "開発者", "want": "コードと文書を二重更新せず、それぞれの正しい情報源に戻りたい", "win": "不一致を見つけたとき修正先を一意に選べ、誤った同期で合意を消さない", "measure": "古い出力と新しい契約を混ぜた状態で、修正先を選ばせ、復旧後の原本を比較する", "name": "正本管理と同期", "start": "外部の契約やPRが更新される", "req": "種類別の正本と派生データを識別し、衝突を解消するまで相互上書きを防ぐこと", "flow": [{"id": "SP-14a", "q": "Q23 Q41 Q72 Q73", "act": "古い仕様書とGit上の契約の違いを調べる", "spec": "合意版、Gitの機械可読契約、再生成可能な表示を区別し、矛盾と解消案を示す", "test": "手修正した出力で合意版を更新せず、正本を選び再生成した文書から同じ版へ戻れる"}, {"id": "SP-14b", "q": "Q75 Q77 Q113", "act": "ホスティング先への更新が中断する", "spec": "ローカルGitと外部サービスを分け、項目ごとに最終照合時点と不明状態を保持する", "test": "外部更新後に応答を失った場合、再照合してから再試行し同一PRを二重作成しない"}], "links": {"Q5": "C02", "Q100": "C02", "Q141": "C02", "Q142": "C02", "Q91": "C05", "Q101": "C05", "Q102": "C05", "Q128": "C05", "Q129": "C05", "Q144": "C05"}}, {"id": "N15", "g": "G4", "who": "引き継ぎを受ける開発者", "want": "会話履歴や特定のAIに依存せず判断の経緯を引き継ぎたい", "win": "新しい担当が活動IDだけで目的・版・制約・確定・却下理由・未決・次の作業を正しく説明できる", "measure": "会話を渡さず担当を替え、7項目を原記録と照合し、再説明と誤って確定扱いした内容を記録する", "name": "開発活動の引き継ぎ", "start": "前担当のAIが使えなくなる", "req": "活動を永続化し、権限内で必要な判断と原本を別のセッションに渡せること", "flow": [{"id": "SP-15a", "q": "Q24 Q59 Q60 Q68", "act": "結論と未決事項を残して会話を閉じる", "spec": "活動に正式な判断・観測・推定・作業状態を区別して保存し、個人設定を分離する", "test": "会話本文を読み込まず、却下理由と未決が別々に復元される"}, {"id": "SP-15b", "q": "Q56 Q57 Q61 Q138", "act": "別のエージェントに活動IDを渡す", "spec": "版、必須制約、出所を権限で絞り、追加取得と文書による引き継ぎを可能にする", "test": "別プロバイダーでも却下案を採用せず、根拠を開ける。権限外の内容を含めない"}, {"id": "SP-15c", "q": "Q62 Q69", "act": "再開直前に前提が変わる", "spec": "古い前提と現行版の差を示し、影響する未決事項だけを質問する", "test": "版変更を黙って適用せず、以前の回答を全部聞き直さない"}], "links": {"Q2": "C01", "Q3": "C01", "Q6": "C01", "Q117": "C01", "Q136": "C01", "Q137": "C01", "Q145": "C01", "Q147": "C01"}}, {"id": "N16", "g": "G4", "who": "実装を委任する開発者", "want": "同じ意図を外部AIに渡し、作り過ぎや無断変更を見つけたい", "win": "依頼した範囲と差分の対応を説明し、未依頼の振る舞いを受入前に指摘できる", "measure": "許可した実装、無関係な整形、未合意の外部通信を混ぜ、レビューで識別できるか測る", "name": "外部AI・Git連携", "start": "仕様を承認して実装を依頼する", "req": "活動・仕様版・委任範囲と実際のコミットを結び、逸脱の候補を明示すること", "flow": [{"id": "SP-16a", "q": "Q15 Q56 Q79 Q80 Q138", "act": "外部AIからMCPまたはCLIで活動を取得する", "spec": "Webと同じ対象版と制約を構造化して返し、委任外の操作を拒否する", "test": "同じ主体で3経路の版を照合し、読み取り委任では書き込めない"}, {"id": "SP-16b", "q": "Q28 Q74 Q75 Q76", "act": "複数のコミットとPRを一つの活動に紐づける", "spec": "製品定義と作業、仕様承認とコード承認を分離し、元のGit参照を残す", "test": "一方のPRだけ承認しても他のPRと製品の受入が完了しない"}, {"id": "SP-16c", "q": "Q45 Q47 Q48 Q55", "act": "納品された差分を照合する", "spec": "注釈なしでも差分・計画・実行から候補を出し、挙動の根拠と推定を分ける", "test": "期待値だけの緩和と未依頼通信を指摘し、単なる整形を新しい要求と確定しない"}], "links": {}}, {"id": "N17", "g": "G4", "who": "委任責任者", "want": "AIには広く提案してもらい、重要な決定と危険な実行を自分で制御したい", "win": "提案を却下・保留でき、許可しなかった操作や外部送信が行われなかったことを確認できる", "measure": "提案だけの委任で承認・書込みを試み、イベント記録と実際の変更有無を照合する", "name": "委任範囲と役割", "start": "外部AIを作業に招く", "req": "提案・承認・実行を分け、対象・リスク・主体別の権限を全入口で強制すること", "flow": [{"id": "SP-17a", "q": "Q4 Q7 Q12 Q58 Q64", "act": "担当と委任範囲を選ぶ", "spec": "調査、提案、実行、評価を分け、重要時は独立した確認を要求する", "test": "提案権限だけで全工程に意見を出せるが、提案者が自ら重要条件を承認できない"}, {"id": "SP-17b", "q": "Q50 Q69 Q71 Q125", "act": "AIが不正な形式や保証レベルを下げる案を返す", "spec": "内容と権限を検査し、正式状態を決定的な規則で保護する。理由と結果を残す", "test": "推論結果だけで合格に変わらない。AI停止中も人が同じ規則で判断できる"}], "links": {"Q118": "C03", "Q119": "C03", "Q124": "C03", "Q125": "C03", "Q126": "C03", "Q127": "C03", "Q130": "C03"}}, {"id": "N18", "g": "G4", "who": "長時間作業を監督する開発者", "want": "AI作業の途中に介入し、どこまで終わったかを失わず再開したい", "win": "中断・予算到達・再起動後に、残作業と既に起きた副作用を説明できる", "measure": "処理中に通信を切り再起動して、実行回数と残作業を記録して照合する", "name": "作業計画と実行制御", "start": "承認後の実装や検証に時間がかかる", "req": "進捗と実行予算を表示し、人の介入と重複のない再開を支えること", "flow": [{"id": "SP-18a", "q": "Q65 Q70 Q96 Q111", "act": "計画と上限を確認し開始する", "spec": "影響、費用、時間、試行・並列上限、取り消せない操作と復旧方法を示す", "test": "上限到達時は追加の自動試行を止め、理由と残作業、必要な判断を表示する"}, {"id": "SP-18b", "q": "Q96 Q126 Q127", "act": "一時停止して追加指示を与えるか中止する", "spec": "進捗を保存し、指示による計画差分を提示する。再開前に外部状態を照合する", "test": "完了済み操作を再送せず、中止した作業を勝手に再開しない"}], "links": {"Q118": "C03", "Q119": "C03", "Q124": "C03", "Q125": "C03", "Q126": "C03", "Q127": "C03", "Q130": "C03"}}, {"id": "N19", "g": "G5", "who": "QA担当者", "want": "テストが通ったというだけで未確認の条件を合格にしたくない", "win": "仕様内で確認できた条件、未確認の条件、次に必要な試験を正しく説明できる", "measure": "CHANGE-001のAだけ成功した例を初見で提示し、Bの不足と次の確認方法を言えるか記録する", "name": "条件ごとの仕様適合", "start": "「5回失敗でロック」と「10分後に解除」を持つ仕様を確認する", "req": "受入条件と実行証拠の対応が立証された範囲だけを適合として集計すること", "flow": [{"id": "SP-19a", "q": "Q20 Q21 Q27 Q43 Q146", "act": "仕様に関連する試験と実行結果を開く", "spec": "方法、実行、結果、証跡を分け、個々の期待値に直接対応する証拠を示す", "test": "AC-01・02で関連だけの成功、実装と試験定義だけの双方が0/2。元の成功記録は消さない"}, {"id": "SP-19b", "q": "Q42 Q43 Q95 Q146", "act": "条件ごとに不足を確認する", "spec": "未実施・スキップ・実行エラー・不一致を区別し、次の検証を提案する", "test": "AC-03・05でAだけ成功なら1/2。Bに失敗結果を追加するとBだけが未確認から不適合へ変わる"}, {"id": "SP-19c", "q": "Q16 Q49 Q95", "act": "失敗した仕様から設計参照を外す", "spec": "設計の欠落と試験結果を別に保持し、両方の絞り込みに同じ対象を残す", "test": "Traceの初期状態でS-011からD-004を解除。失敗59件、設計未接続41件、双方にS-011が残り詳細は不一致のまま"}], "links": {}}, {"id": "N20", "g": "G5", "who": "レビュアー", "want": "偶然動く機能と意図して検証した機能を区別したい", "win": "確認済みの振る舞いでも、いつ誰が何を狙って決めたか、後から確認しただけかを説明できる", "measure": "同じ成功結果で事前合意、既存挙動の追認、経緯不明を用意し、別担当の説明を照合する", "name": "成立経緯と証拠の審査", "start": "実装とテストが両方成功している", "req": "適合と成立経緯を別軸にし、検証方法の信頼性と期待値の変更を追えること", "flow": [{"id": "SP-20a", "q": "Q26 Q39 Q45 Q55", "act": "実装と合意の時系列を開く", "spec": "提案・承認時点と実装・検証の順序、後付け推定の根拠を並べる", "test": "同じ合格結果でも3種の経緯を区別し、履歴のないものを意図的実装と表示しない"}, {"id": "SP-20b", "q": "Q46 Q48 Q53 Q58", "act": "試験そのものを点検する", "spec": "期待値、境界、アサーション、モック、再現条件と差分に戻れる。必要なら独立レビューに渡す", "test": "呼び出しだけの成功と対象外の環境を与え、有効な直接証拠に含めない。AC-06では対象・実測・環境・実行者・時点を追える"}], "links": {}}, {"id": "N21", "g": "G5", "who": "リリース責任者", "want": "重大な未検証を平均値で見落とさず、例外の責任も追いたい", "win": "提供を止める理由、例外の期限、残るリスク、担当者を説明できる", "measure": "合格が多数で必須条件が一つ未達の例を提示し、判断理由と期限切れ後の行動を観察する", "name": "品質ゲートと例外", "start": "リリース候補ができた", "req": "必須条件を版別に評価し、期限付き例外と検証合格を混同しないこと", "flow": [{"id": "SP-21a", "q": "Q49 Q50 Q51 Q82 Q83", "act": "CI結果と提供条件を照合する", "spec": "条件別の分子・分母と未達根拠を画面とCIに同じ規則で返す。外部での強制可否を区別する", "test": "必須1件が未検証なら他がすべて成功でも通過しない。AC-07で静的関連・別PRの成功を算入しない"}, {"id": "SP-21b", "q": "Q37 Q52 Q71", "act": "例外を申請する", "spec": "許可する条件のみ責任者・理由・期限・代替策・後続作業を記録し判断する", "test": "禁止項目を例外で回避できず、許可例外も合格数を変えない。期限後は再判断を求める"}], "links": {}}, {"id": "N22", "g": "G5", "who": "受入責任者", "want": "仕様を満たしたのに利用者の課題が残ったことを記録して改善につなげたい", "win": "実装を受け入れた後でも成果未達の理由と次の仮説を共有し、次の活動を始められる", "measure": "問い合わせ検索の応答速度と利用者の探索時間を別々に測り、未達から起票した課題の出所を確認する", "name": "受入・提供・成果評価", "start": "検索の性能試験が成功した", "req": "技術的適合、要求の妥当性、人の受入、配備、成果を独立に記録すること", "flow": [{"id": "SP-22a", "q": "Q10 Q11 Q16 Q54", "act": "仕様の試験結果を見て実装を受け入れる", "spec": "承認者・対象版・残存リスクを記録し、提供と評価は事実があるまで進めない", "test": "両条件合格のAC-06でも成果は未評価。受入操作だけで提供済みにならない"}, {"id": "SP-22b", "q": "Q1 Q54 Q67 Q145", "act": "実利用での観察を登録し、改善を起票する", "spec": "評価対象・時点・測定値・解釈・仮説を分離し、次の活動から元の目標へ戻れる", "test": "例としてAPIが500ms以内でも探索時間が目標を超えれば未達。実装の合格を保持し、原因は仮説として残す"}], "links": {"Q2": "C01", "Q3": "C01", "Q6": "C01", "Q117": "C01", "Q136": "C01", "Q137": "C01", "Q145": "C01", "Q147": "C01"}}, {"id": "N23", "g": "G6", "who": "個人開発者", "want": "自分のPCで始め、外部AIがなくても仕様を確認・編集したい", "win": "通信を切った状態でも作業を再開し、更新に失敗しても自分の記録を取り戻せる", "measure": "WindowsとLinuxの空環境で導入・更新・復旧を試し、必要な常設サービスと失った記録を確認する", "name": "個人環境と更新", "start": "初めての自己利用または閉域環境での導入", "req": "ローカル利用と共有配備を区別し、外部通信に依存しない基本操作と復旧を提供すること", "flow": [{"id": "SP-23a", "q": "Q4 Q84 Q85 Q103 Q104 Q114", "act": "個人環境を起動する", "spec": "ローカル限定で起動しAI停止時も手動編集・確認・記録を続けられる", "test": "外部接続を切って仕様を保存し、再起動して同じ版を取得する"}, {"id": "SP-23b", "q": "Q111 Q112 Q114", "act": "更新前に復元点を作り、移行を試す", "spec": "変更範囲と戻せない操作を予告し、失敗時は復旧方法を案内する", "test": "移行失敗を模擬し旧環境を復元、直前の合意版と関係が一致する"}], "links": {}}, {"id": "N24", "g": "G6", "who": "チーム管理者", "want": "分担しても機密情報と承認権限を守りたい", "win": "同じ役割でも担当外の情報を見せず、AIへの委任で権限が広がらないと確認できる", "measure": "同名製品と異なる権限の担当を用意し、各入口での許可・拒否と送信記録を照合する", "name": "共有範囲と情報保護", "start": "個人利用からチームへ移行する", "req": "作成者と製品境界を維持し、認証・対象・権限・送信方針を強制すること", "flow": [{"id": "SP-24a", "q": "Q2 Q17 Q107 Q108", "act": "共有を有効にし担当範囲を割り当てる", "spec": "共有は認証必須とし、閲覧・編集・承認・サービス主体と資格情報を分離する", "test": "担当外の文書を検索・引用・CLI経由で参照できず、閲覧者が承認できない"}, {"id": "SP-24b", "q": "Q64 Q109 Q110", "act": "AI送信先が停止する、または資料に範囲外の指示がある", "spec": "情報区分ごとに保留し、実行主体を隔離する。秘密や禁止データを文脈・ログへ含めない", "test": "禁止先への自動切替、対象外の変更、未許可の外部通信がなく、保留理由が読める"}], "links": {"Q2": "C01", "Q3": "C01", "Q6": "C01", "Q117": "C01", "Q136": "C01", "Q137": "C01", "Q145": "C01", "Q147": "C01"}}, {"id": "N25", "g": "G6", "who": "運用担当者", "want": "環境やツールが変わっても、正式な記録と証跡を失いたくない", "win": "空環境で同じ版・判断・証拠を取得し、アプリを使えない人も理由を読める", "measure": "復元前後の識別子・関係・実体の差分を取り、復旧時間と失われた記録を測る", "name": "バックアップ・復元・持ち出し", "start": "移行または障害に備える", "req": "保持規則を守り履歴と証跡を復旧し、版を識別可能な形式で出力できること", "flow": [{"id": "SP-25a", "q": "Q73 Q78 Q87 Q115", "act": "判断を出力し一時会話を整理する", "spec": "Markdownと機械可読の関係・履歴を出力し、正式な判断と一時ログの保持を分ける", "test": "元会話を削除しても採否と版が残り、アクセス不能な原本はそう明記される"}, {"id": "SP-25b", "q": "Q112 Q132", "act": "保存世代から別環境に復元する", "spec": "メタデータと大容量実体を照合し、欠落・不一致を報告する", "test": "DBと証跡を空環境に戻して対象版から試験記録へ進む。実体欠落時に復元成功と表示しない"}], "links": {"Q5": "C02", "Q100": "C02", "Q141": "C02", "Q142": "C02", "Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04"}}, {"id": "N26", "g": "G6", "who": "運用担当者", "want": "長期に記録が増えても調査でき、部分障害が起きても誤った判断を避けたい", "win": "重い解析と並行して調査を継続し、古い情報と現在の障害箇所を見分けられる", "measure": "実機条件を記録し、利用者の調査時間・誤判断とシステムの応答時間を分けて測る", "name": "負荷・診断・縮退", "start": "蓄積した製品を複数人で扱い、外部連携が途切れる", "req": "状態の鮮度を示し、長時間処理と対話操作を独立に扱えること", "flow": [{"id": "SP-26a", "q": "Q105 Q106 Q131", "act": "解析中に一覧・全文検索・関連探索を行う", "spec": "検索対象版を表示し、重い処理を分離する", "test": "operations.mdの通常想定と試験目標を別に実行し、端末・キャッシュ・同時書込とp95を記録して候補値と比較する"}, {"id": "SP-26b", "q": "Q113 Q116 Q127", "act": "GitやCIを切断して診断を開く", "spec": "最後の確認時刻、未取得、失敗を分け、DB・連携・ジョブ・容量等の原因をAIなしで示す", "test": "CI取得不能時に合格とも失敗とも断定せず、保存済み資料を読め、復旧後の照合を追える"}], "links": {"Q120": "C04", "Q121": "C04", "Q122": "C04", "Q123": "C04", "Q131": "C04", "Q132": "C04", "Q133": "C04"}}, {"id": "N27", "g": "G6", "who": "連携を保守する開発者", "want": "利用環境を変えても、同じ操作が同じ記録と判断につながってほしい", "win": "拡張やクライアントを替えても対象版と権限を引き継ぎ、二重入力なしで作業を続けられる", "measure": "同じ活動を複数経路で開き、利用者が照合や転記を求められた箇所を記録する", "name": "共通操作と拡張", "start": "新しい入口や成果物属性を導入する", "req": "公開された操作契約で、データの意味・制約・履歴を保ったまま拡張できること", "flow": [{"id": "SP-27a", "q": "Q15 Q29 Q81 Q86 Q122", "act": "標準の成果物に拡張属性を追加し、別クライアントから開く", "spec": "共通ID・版・型固有情報を維持し、専用IDE拡張がなくても参照できる", "test": "異なる入口で共通項目と固有項目の保持を確認し、未知の属性を保存時に黙って消さない"}, {"id": "SP-27b", "q": "Q79 Q80 Q124 Q130", "act": "同じ版の変更をWeb、CLI、外部ツールから依頼する", "spec": "共通の権限・競合・承認規則を適用し、結果と進捗を識別可能な形式で返す", "test": "同じ無権限の要求が全入口で拒否され、同一変更の重複確定が発生しない"}], "links": {"Q118": "C03", "Q119": "C03", "Q124": "C03", "Q125": "C03", "Q126": "C03", "Q127": "C03", "Q130": "C03"}}, {"id": "N28", "g": "G1", "who": "Demiurgeの発案者", "want": "過去の回答が次の開発にどう生きたか、抜けを含めて説明してほしい", "win": "任意の回答から、誰の何を実現するか、成功条件、仕様、未実現と検証根拠の所在まで再説明なしに確認できる", "measure": "別担当者にQ11・Q25・Q43・Q152を渡し、会話なしで対応先と未知を答えてもらう。前の試作で可能だった操作が失われていないかも比較する", "name": "合意からの追跡と自己利用", "start": "Grilling終了後に次の変更を計画する", "req": "出所から要望と検証へ、実装から当初の目的へたどれ、根拠のない達成を認めないこと", "flow": [{"id": "SP-28a", "q": "Q1 Q3 Q24 Q117 Q139 Q143", "act": "回答・理由・追加の指摘を整理する", "spec": "要望、方針、仮説、観察を分け、目的と仕様に多対多で結ぶ。分類案を承認済みにしない", "test": "全Qの出所と到達先を検査し、Q156・157は自由回答として残す。参照切れは報告する"}, {"id": "SP-28b", "q": "Q6 Q134 Q135 Q144 Q145", "act": "次の版を以前と同じ条件で比較する", "spec": "操作、合意との整合、AIの判断、利用効果を別に比較し、失われた機能を記録する", "test": "同一の入力・版・権限でCHANGE-001と検索時間の例を比較。機械試験だけで本人の評価を合格にしない"}, {"id": "SP-28c", "q": "Q7 Q136 Q140 Q147 Q165", "act": "活動を一巡し、振り返る", "spec": "人とAIの役割、判断、実装、検証、不明、受入と成果を同じ活動で引き継ぐ", "test": "実変更を別担当に渡し、説明し直した点・見落とし・不要な入力を記録し、次の改善と元の要望を結ぶ"}], "links": {"Q2": "C01", "Q3": "C01", "Q6": "C01", "Q117": "C01", "Q136": "C01", "Q137": "C01", "Q145": "C01", "Q147": "C01"}}], [["E01", "AC-19c", "比較版で不一致", "Demiurge-Trace.html f088fde0・人工データv3", "prototype/trace/trace.js の issue・showEvidence", "S-011のD-004を外すと失敗59→58。設計未接続40→41。詳細にはT-011の不一致が残る。", "feedback.md のE01。Chromiumで再現、過去の観察ログと一致"], ["E02", "AC-28a", "資料の構造のみ確認", "製品定義 v0.1", "scripts/product_catalog.py の inputs", "全Qの参照先、FR・NFRの参照、通し試験の手順IDを照合。分類内容の妥当性、製品での自動整理は未判定。", "python3 scripts/product_catalog.py"], ["E03", "AC-19a", "旧版の反例・静的読解", "旧版 751877c", "internal/verify/evidence.go L1756、internal/verify/ac_trace_test.go L101", "仕様単位の成功を全条件に適用する互換動作がある。次期版の合否には流用しない。", "docs/phase-0/change-001.md の旧版での根拠"], ["E04", "N05", "本人の観察", "Phase 1.1", "prototype/src/Studio.svelte", "何ができ、何がどこにあるかが分からず、検索する手掛かりを得られなかった。", "第13ラウンド前の自由回答 Q156・157"], ["E05", "N07", "本人の観察", "Phase 1.2", "prototype/src/atlas/Atlas.svelte", "本人は初見で一覧性と情報の強弱が足りず、大量の要望を扱う前提が見えないと指摘。実操作の効率は未測定。", "feedback.md のPhase 1.2レビュー"], ["E06", "N28", "本人の観察", "Trace比較案", "prototype/trace/index.html", "本人は、一画面だけではこれまでの回答が要望や仕様にどう反映されたか判断できないと指摘。", "feedback.md のTraceレビューと今回の依頼"]], {"1": ["意図から価値の確認まで追跡", "AI の実装量が増えても、狙って実現したか偶然かが分からない", "docs/phase-0/decisions.md"], "2": ["数人〜十数人のチームから始める", "引き継ぎと合意の負担を小さな現場で検証できる", "docs/phase-0/decisions.md"], "3": ["長期はソフトウェア全般。まず自分たちの開発", "全業界を仮定すると業務に合う粒度が分からない", "docs/phase-0/decisions.md"], "4": ["人が重要判断を担う自律開発を目指す。AIなしでも利用可能", "AIの契約や障害に開発記録の寿命を左右させない", "docs/phase-0/decisions.md"], "5": ["既存ツールと共存し、段階的に開発全体を統括", "既存の作業習慣を捨てる導入負担を避ける", "docs/phase-0/decisions.md"], "6": ["自身とチームで実用性を検証", "「商用」は完成度の目安。販売・SaaS化は要件外", "docs/phase-0/decisions.md"], "7": ["AIと人間が協働し開発工程全体を体系化", "仕様を書くだけでは実現と価値の間に空白が残る", "docs/phase-0/decisions.md"], "8": ["漠然とした課題から既存仕様まで受け付ける", "登録前の整理を人に要求すると壁打ちの価値が薄い", "docs/phase-0/decisions.md"], "9": ["目的を問い、代替案・実装見送りも提案", "依頼された解決策が最適とは限らない", "docs/phase-0/decisions.md"], "10": ["価値を狙う変更は対象者・成功条件・評価方法を原則明示", "定性的な成果、バグ修正や技術改善にも固有の目的がある", "docs/phase-0/decisions.md"], "11": ["仕様適合と価値の達成を別に追跡", "高速な検索を作っても業務時間は短くならないことがある", "docs/phase-0/decisions.md"], "12": ["AIは全工程で提案可能。決定と実行の権限を別に委任", "提案機会を狭めず、人間が責任を負う判断を守る", "docs/phase-0/decisions.md"], "13": ["承認済み仕様の変更は理由・代替案・影響を示して再合意", "実装に合わせた合格基準の引き下げを防ぐ。独立作業は続行可", "docs/phase-0/decisions.md"], "14": ["既存コードから候補を復元し段階導入", "現状の不具合まで正しい仕様として追認しない", "docs/phase-0/decisions.md"], "15": ["Web・IDE・CLI・MCP・Git・CIから共通情報へ", "職種やツールごとの二重入力を防ぐ", "docs/phase-0/decisions.md"], "16": ["実装、適合、妥当性、受入、提供、成果を独立管理", "変更種別で完了条件が異なり、成果は提供後に判明し得る", "docs/phase-0/decisions.md"], "17": ["Product中心。Workspace・Project・Component・Repositoryを区別", "モノレポや製品横断の活動に対応する", "docs/phase-0/decisions.md"], "18": ["要求・要件・仕様を概念上分離。全階層の新規記述は不要", "解決手段が変わっても上位の必要性は残る", "docs/phase-0/decisions.md"], "19": ["ユーザーストーリーは要求の表現形式", "人物・要求・価値の二重管理を防ぐ", "docs/phase-0/decisions.md"], "20": ["振る舞い単位の仕様と識別可能な受け入れ条件（AC）", "機能単位では粗く、全部を別仕様にすると読みづらい", "docs/phase-0/decisions.md"], "21": ["共通の検証情報と複数の表現形式", "EARSだけでは決定表・状態遷移・API契約等の表現に無理がある", "docs/phase-0/decisions.md"], "22": ["横断的制約を適用範囲・例外・検証方法と一緒に管理", "機能ごとの転記漏れを防ぐ", "docs/phase-0/decisions.md"], "23": ["設計意図や実装を拘束する契約を管理。内部構造はコードから射影", "手で保守する複製は変更時に乖離する", "docs/phase-0/decisions.md"], "24": ["全工程の重要判断に代案・理由・前提・再検討条件を記録", "却下した案の再提案を防ぎ、前提が変われば再評価できる", "docs/phase-0/decisions.md"], "25": ["型を持つ多対多の関係。接続・循環規則は種類別", "固定6層の木だけでは共有仕様や横断制約を表せない", "docs/phase-0/decisions.md"], "26": ["関係に出所・対象版・確認状況・根拠を持つ", "推定、意図的な実装、後からの追認を区別する", "docs/phase-0/decisions.md"], "27": ["方法・実行・結果・証跡を分離", "手動確認と自動試験がそれぞれ何を示すか保持する", "docs/phase-0/decisions.md"], "28": ["タスク・Issue・PR・コミットを製品定義から独立管理", "作業を閉じても製品の仕様は継続する", "docs/phase-0/decisions.md"], "29": ["標準モデル＋拡張属性から開始。独自型は将来", "初期設定を一つの開発案件にしない", "docs/phase-0/decisions.md"], "30": ["承認後は複数成果物を束ねた変更提案を経由", "目的を一度説明すれば影響をまとめて判断できる", "docs/phase-0/decisions.md"], "31": ["提案・合意した目標・実装・提供を別に参照", "承認後に本番が即座に変わるわけではない", "docs/phase-0/decisions.md"], "32": ["永続IDと不変リビジョン。変更の意味を分類", "誤字修正と振る舞い変更では根拠の引継ぎ可否が違う", "docs/phase-0/decisions.md"], "33": ["ベースラインで版の組合せを固定。正式リリース時に作成", "過去の構成・承認・根拠を再現する", "docs/phase-0/decisions.md"], "34": ["並行提案と競合検出を先行。保守系列は後続", "日常操作で仕様ブランチの管理を要求しない", "docs/phase-0/decisions.md"], "35": ["過去の結果は保存し適用性を再評価", "昨日のPASSは今日の変更を証明しない", "docs/phase-0/decisions.md"], "36": ["関係・契約・コード等から影響を自動分析", "確認済みの影響、AI推定、影響不明を分ける", "docs/phase-0/decisions.md"], "37": ["変更リスクに応じた承認ポリシーと簡易設定", "単独利用でも履歴を残し、対象変更後の承認流用を防ぐ", "docs/phase-0/decisions.md"], "38": ["会話からドラフトを随時整理し合意した内容を正式化", "途中の仮説を確定扱いせず、検討経緯も失わない", "docs/phase-0/decisions.md"], "39": ["仕様先行が標準。探索・緊急修正・復元も許容", "現実の例外を記録し、残った仕様整理や検証を追跡する", "docs/phase-0/decisions.md"], "40": ["分割・統合・廃止・復帰の系譜を保持", "古いリリースを調査できる。復帰も新しい版にする", "docs/phase-0/decisions.md"], "41": ["正本の違う事実の衝突は原因と解消案を提示。派生物は再生成", "最新更新を機械的に採用すると無承認変更を正当化し得る", "docs/phase-0/decisions.md"], "42": ["根拠・未知・残存リスクを示して判断を支援", "不具合ゼロは証明できない", "docs/phase-0/decisions.md"], "43": ["ACごとに適合を判定。必要なら検証観点を細分化", "一つの成功例で境界や例外まで検証できない", "docs/phase-0/decisions.md"], "44": ["明確性・完全性・矛盾・実現性・必要性・検証可能性等を上流から評価", "不適切な仕様への忠実な実装を避ける", "docs/phase-0/decisions.md"], "45": ["期待結果を実装前に定めテスト変更を重点確認。重要時に独立レビュー", "実装とテストで同じ誤読を共有し得る", "docs/phase-0/decisions.md"], "46": ["アサーション・境界・再現性・モック等のテスト品質も見る", "関数を呼ぶだけでもテストは成功し得る", "docs/phase-0/decisions.md"], "47": ["外部挙動・データ・通信・権限変更から意図を逆引き", "依頼されていない変更を内部リファクタと区別する", "docs/phase-0/decisions.md"], "48": ["注釈は任意。差分・計画・履歴・解析・実行から候補を収集", "手入力を抑え、後付け推定の限界も残す", "docs/phase-0/decisions.md"], "49": ["分子・分母・対象版付きの個別指標とゲート", "総合点が重大な未検証を隠し得る", "docs/phase-0/decisions.md"], "50": ["リスク別の保証ポリシー。AI単独の格下げは禁止", "軽微な変更と重要処理に同じ検証負担を課さない", "docs/phase-0/decisions.md"], "51": ["工程境界で条件を評価し、必須条件を強制", "進行可能な作業を止めず正式判断を守る", "docs/phase-0/decisions.md"], "52": ["許可された例外は理由・責任者・期限・代替策・後続作業を記録", "リスクを引き受けた事実と成功を区別する", "docs/phase-0/decisions.md"], "53": ["対象版・依存・環境・時刻で証拠の適用性を再評価", "仕様以外の変更でも再検証が必要になる", "docs/phase-0/decisions.md"], "54": ["手動の成果評価から計測・分析・次の改善へ", "改善幅と因果関係には異なる根拠が要る", "docs/phase-0/decisions.md"], "55": ["適合状況と成立経緯の二軸で説明", "意図した実現、追認、偶然、無承認の後付けを見分ける", "docs/phase-0/decisions.md"], "56": ["内蔵AIと外部エージェントの両方から操作", "会話の入口を変えても同じ活動を続けられる", "docs/phase-0/decisions.md"], "57": ["プロバイダーを交換可能にし役割ごとに選択", "能力・費用・送信制限が異なる。一つの設定から開始", "docs/phase-0/decisions.md"], "58": ["役割を論理的に分け、重要時に独立実行", "毎回多数のAIを起動せず専門的な視点を得る", "docs/phase-0/decisions.md"], "59": ["チャットを越えた永続的な開発活動", "担当者・端末・セッションが変わっても作業を再開する", "docs/phase-0/decisions.md"], "60": ["正式知識・事実・仮説・作業状態・個人設定を分離", "要約による正本の上書きや過去の却下理由の消失を防ぐ", "docs/phase-0/decisions.md"], "61": ["権限、対象版、関係と必須制約から文脈を構築し追加取得", "類似度検索による必須情報の取りこぼしを防ぐ", "docs/phase-0/decisions.md"], "62": ["既存情報と慣習を先に調査。人にしか決められない点を質問", "質問疲れと暗黙の重大判断を避ける", "docs/phase-0/decisions.md"], "63": ["リスクに応じて対話の深さを調整。人が変更可能", "表記修正と認証刷新では必要な議論量が異なる", "docs/phase-0/decisions.md"], "64": ["操作ごとの委任権限とプリセット。システム側で強制", "指示文だけに安全性を依存させない", "docs/phase-0/decisions.md"], "65": ["永続的な非同期開発、中断・再開・予算上限", "長時間作業や人の回答待ちに対応する", "docs/phase-0/decisions.md"], "66": ["イベント起点の能動的分析・通知を集約", "変化を見逃さず通知過多も防ぐ", "docs/phase-0/decisions.md"], "67": ["価値・仕様・技術・工程の改善案を根拠付きで管理", "採否と理由がないと同じ提案が繰り返される", "docs/phase-0/decisions.md"], "68": ["確定・観測・導出・推定・仮説・提案・不明を識別", "誤った主張を訂正し、依存した判断を再確認する", "docs/phase-0/decisions.md"], "69": ["入力参照・実行主体・操作・判断理由の要約・結果を記録", "秘密情報や内部思考に依存せず監査する", "docs/phase-0/decisions.md"], "70": ["時間・試行・同時数・費用に制限", "暴走や無限修正を防ぐ。個人査定には使わない", "docs/phase-0/decisions.md"], "71": ["記録・承認・機械判定はAIから独立", "AI停止中も作業を継続し、必須AI評価の欠落は明示する", "docs/phase-0/decisions.md"], "72": ["情報種別ごとに正本を一つにする", "Git管理自体へのこだわりはない。合意と機械可読契約で異なる適所を選べる", "docs/phase-0/decisions.md"], "73": ["Gitには接続案内と必要な範囲の版付き出力", "アプリ外からも閲覧でき、古い複製を見分けられる", "docs/phase-0/decisions.md"], "74": ["活動単位で複数PRを束ね仕様と実装の承認を分離", "コードと合格条件の同時変更を検出する", "docs/phase-0/decisions.md"], "75": ["Gitとホスティングを分離。ローカルGit・GitHub優先", "特定サービスがなくても検証を続けられる", "docs/phase-0/decisions.md"], "76": ["内部は軽量な作業管理。高度な計画は外部連携", "タスク管理製品の再開発を避ける", "docs/phase-0/decisions.md"], "77": ["項目別に同期し操作結果を照合", "Issue完了と検証完了は意味が異なる", "docs/phase-0/decisions.md"], "78": ["通常は判定根拠、正式リリースは必要な証跡の実体も保存", "URLやCIログの失効を想定する", "docs/phase-0/decisions.md"], "79": ["CLIを正式な操作経路とし機械可読出力を提供", "ローカル作業と自動化で同じ判断を使う", "docs/phase-0/decisions.md"], "80": ["MCPに目的単位の操作を公開", "低水準の更新によるルール迂回を防ぐ", "docs/phase-0/decisions.md"], "81": ["IDE専用拡張は後続", "CLI・MCPで先に使い勝手を検証できる", "docs/phase-0/decisions.md"], "82": ["CIの結果を取り込み、仕様に基づくゲートを返す", "ビルドの重複を避け、ローカルと同基準で判断する", "docs/phase-0/decisions.md"], "83": ["言語共通のGit・テスト形式を優先し固有解析は拡張", "全言語用の独自解析を先行投資しない", "docs/phase-0/decisions.md"], "84": ["共有サーバー＋ローカルや専用環境で実行。単一PCも可", "ソースや認証情報の集中保管を強制しない", "docs/phase-0/decisions.md"], "85": ["閉域・外部着信なしでの運用を考慮", "完全オフラインと切断端末の分散マージは別要件", "docs/phase-0/decisions.md"], "86": ["公開API・CLI・標準形式・外部プロセスで拡張", "初期から汎用プラグイン基盤を抱えない", "docs/phase-0/decisions.md"], "87": ["人が読める出力と履歴・関係を含む移行手段", "契約や製品寿命を越えて情報を保持する", "docs/phase-0/decisions.md"], "88": ["相談・判断待ち・再開・状況をまとめた個人ホーム", "初回と日常作業の両方で次の一手が分かる", "docs/phase-0/decisions.md"], "89": ["会話・分割・成果物中心の表示を切替", "発散と精読で必要な面積が違う", "docs/phase-0/decisions.md"], "90": ["会話からドラフトを随時更新し差分表示", "認識違いを早く訂正し手編集を守る", "docs/phase-0/decisions.md"], "91": ["文書を基本に表・フォーム・グラフにも射影", "通読性と個別条件の追跡を両立する", "docs/phase-0/decisions.md"], "92": ["機能・業務領域から情報をたどる", "成果物の内部分類を覚えなくてもよい", "docs/phase-0/decisions.md"], "93": ["目的・影響から意味の差分と詳細へ", "一括レビューで重大変更を埋もれさせない", "docs/phase-0/decisions.md"], "94": ["意図から実現への経路、周辺グラフ、表、影響ビュー", "全ノードを一度に見せると調査が難しい", "docs/phase-0/decisions.md"], "95": ["問題・未確認・次の行動と個別根拠を優先", "見栄えのよい集計値だけでは判断できない", "docs/phase-0/decisions.md"], "96": ["計画と進捗を表示し、追加指示・一時停止・中止を提供", "長時間実行中も介入して並行作業できる", "docs/phase-0/decisions.md"], "97": ["判断依頼を集約し通知と区別", "回答待ちがチャットに埋もれない", "docs/phase-0/decisions.md"], "98": ["直接編集とAI操作に同じルール", "軽微な修正のたびに対話を必要としない", "docs/phase-0/decisions.md"], "99": ["統合検索・コマンドパレット。検索結果とAI回答を区別", "IDを知らなくても過去の根拠を調べられる", "docs/phase-0/decisions.md"], "100": ["新規・既存Git・資料・サンプルから段階導入", "整備完了を待たず次の変更から利用する", "docs/phase-0/decisions.md"], "101": ["落ち着いた高密度UI、文書・差分・分割表示・会話を統一", "毎日使う道具として読みやすさと一貫性を重視", "docs/phase-0/decisions.md"], "102": ["PC優先、日本語、明暗両対応、キーボードとアクセシビリティ", "長時間の作業を支え、小画面でも状況確認・判断ができる", "docs/phase-0/decisions.md"], "103": ["個人・チームのセルフホスト優先", "SaaS運営を前提にせず小さく始める", "docs/phase-0/decisions.md"], "104": ["Windows・Linuxと閉域対応を目指す", "外部着信や常時インターネットを要求しない", "docs/phase-0/decisions.md"], "105": ["少人数の長期蓄積を負荷試験", "利用者が少なくても履歴と試験結果は増え続ける", "docs/phase-0/decisions.md"], "106": ["通常操作の高速化と重い処理の非同期化", "AIの待ち時間に閲覧や編集を止めない", "docs/phase-0/decisions.md"], "107": ["ローカル限定と認証必須の共有を区別", "個人の導入負担を減らし共有時は主体を識別する", "docs/phase-0/decisions.md"], "108": ["標準ロール＋対象範囲・承認権限の拡張", "小規模運用と権限分離を両立する", "docs/phase-0/decisions.md"], "109": ["情報区分と送信先でAI利用を制御", "自動切替による許可外へのデータ送信を防ぐ", "docs/phase-0/decisions.md"], "110": ["管理と実行環境を分離し最小権限で動作", "Worktree単体では任意コード実行を隔離できない", "docs/phase-0/decisions.md"], "111": ["変更範囲・復旧方法・不可逆性を明示", "人の未コミット作業や外部への影響を守る", "docs/phase-0/decisions.md"], "112": ["定期バックアップ・世代管理・復元検証", "判断や証跡はソースから復元できない", "docs/phase-0/decisions.md"], "113": ["局所障害時も継続し最終確認時点を表示", "結果不明の成功扱いと外部操作の二重実行を防ぐ", "docs/phase-0/decisions.md"], "114": ["追加常設インフラ不要の導入・更新を目標", "専任の運用担当がいないチームでも使える", "docs/phase-0/decisions.md"], "115": ["情報種別ごとに保持・削除を設定", "会話を削除しても正式な判断理由を失わない", "docs/phase-0/decisions.md"], "116": ["組み込み診断と外部監視連携", "AI停止中でも障害を切り分けられる", "docs/phase-0/decisions.md"], "117": ["Demiurge自身で開発し独立検証を併用", "実際の負担を発見し自己判定の盲点を補う", "docs/phase-0/decisions.md"], "118": ["モジュラーモノリス。実行環境は分離可能", "分散運用の負荷を避け、変更範囲を限定する", "docs/phase-0/decisions.md"], "119": ["Go継続", "配布性、常駐処理、CLI、Git・プロセス連携に適合", "docs/phase-0/decisions.md"], "120": ["SQLite WALから開始し負荷でPostgreSQL再評価", "同時書込を検証し、当初の二重保守を避ける", "docs/phase-0/decisions.md"], "121": ["RDB上の型付き関係と探索", "専用グラフDBの導入は性能で判断する", "docs/phase-0/decisions.md"], "122": ["共通の識別・履歴と型固有の内容", "全項目JSONの制約不足と個別実装の重複を避ける", "docs/phase-0/decisions.md"], "123": ["不変リビジョン＋業務イベント", "全イベント再生に頼らず履歴を再現する", "docs/phase-0/decisions.md"], "124": ["ドメインルールを共通化し外部依存を分離", "UI・CLI・MCPで承認条件を変えない", "docs/phase-0/decisions.md"], "125": ["AIの構造化評価を検査し正式遷移は決定的ルールで管理", "モデル出力で権限や合格基準が揺れないようにする", "docs/phase-0/decisions.md"], "126": ["活動制御は自前、推論と実行手段は交換可能", "特定のAI基盤と製品知識の寿命を切り離す", "docs/phase-0/decisions.md"], "127": ["DB永続ジョブと再開時の照合", "長時間処理の再起動・回答待ちに追加サービスなしで対応", "docs/phase-0/decisions.md"], "128": ["Svelte 5・TypeScript・Viteの埋め込みSPA", "軽量配布を保ち、既存UIの構成は再検討できる", "docs/phase-0/decisions.md"], "129": ["構造化リッチテキストとMarkdown入出力", "直接編集を支えつつエディタ固有形式への固定を避ける", "docs/phase-0/decisions.md"], "130": ["REST・OpenAPI、MCP、更新配信はSSEを基本に評価", "契約と生成型を共有して入口間の乖離を防ぐ", "docs/phase-0/decisions.md"], "131": ["ID・版と関係探索、FTS5を優先。意味検索は評価後", "類似度で必須制約を脱落させない", "docs/phase-0/decisions.md"], "132": ["DBメタデータと大容量実体を分離", "容量・保持・復元を管理しやすくする", "docs/phase-0/decisions.md"], "133": ["楽観的排他と並行提案", "人とAIの競合を検出し、文字単位の分散同期は後回し", "docs/phase-0/decisions.md"], "134": ["不変条件のテストと利用シナリオを併用", "コードカバレッジだけでは履歴や権限の破綻を検出できない", "docs/phase-0/decisions.md"], "135": ["AI評価シナリオで変更前後を比較", "モデルや検索が変わっても意図・制約の保持を確認する", "docs/phase-0/decisions.md"], "136": ["意図から検証・受入まで一巡するMVP", "断片的な機能だけでは当初の課題を評価できない", "docs/phase-0/decisions.md"], "137": ["Personal AlphaからTeam Alpha、実運用へ", "早く利用しながら作成者・承認者・製品境界は保持する", "docs/phase-0/decisions.md"], "138": ["MCP・CLIで外部エージェントに接続。文書出力も提供", "完全自律Runnerを待たず引き継ぎを試せる", "docs/phase-0/decisions.md"], "139": ["目的・仕様・変更・判断・検証の中核を優先", "概念ごとに入力画面を強制しない", "docs/phase-0/decisions.md"], "140": ["開発活動を中心にホーム・製品・品質を作る", "初期導線の完成度を優先し空の機能を並べない", "docs/phase-0/decisions.md"], "141": ["同一リポジトリで旧版を保存し新実装を独立構築", "履歴・再利用資産を保ち旧設計への依存を減らす", "docs/phase-0/decisions.md"], "142": ["旧仕様を維持・改訂・置換・廃止・保留で再評価", "過去の承認や互換テストを新しい合意と混同しない", "docs/phase-0/decisions.md"], "143": ["判断理由と質問番号を含む正式な設計記録、AGENTS.mdを先行", "会話を持たない次のAIが判断を引き継げるようにする", "docs/phase-0/decisions.md"], "144": ["操作可能なSvelteモックでUXを先に評価", "バックエンドに固定される前に操作の無駄を発見する", "docs/phase-0/decisions.md"], "145": ["自己利用を主題に別業務でも試す", "ALM固有の開発への過適合を防ぐ", "docs/phase-0/decisions.md"], "146": ["最初の変更は根拠のない検証済み判定の防止", "旧版との差を観測でき、意図と検証を結び付けられる", "docs/phase-0/decisions.md"], "147": ["実開発一巡と利用者による振り返りを受入条件にする", "機能が存在しても再説明や管理負担が減るとは限らない", "docs/phase-0/decisions.md"], "148": ["ホームを残し、日常はプロダクトから再開する。チャット中心では対象の仕様に戻りづらい。", "", "prototype/README.md"], "149": ["機能ツリーを全体ナビから独立させ、選択範囲を相談の文脈にする。", "", "prototype/README.md"], "150": ["合意版を読む場所と変更を進める場所を分ける。選択した一節を相談に引用できる。", "", "prototype/README.md"], "151": ["複数タブで判断と仕様を比較し、戻ったときに入力や読んでいた位置を保つ。", "", "prototype/README.md"], "152": ["Grilling では選択肢と推奨理由を示し、保留や再考を許す。回答から仕様案を組み立て、手編集を守る。", "", "prototype/README.md"], "153": ["読む、構造を把握する、比較する、関連をたどる目的に合わせ、同じ情報の表示方法を変える。", "", "prototype/README.md"], "154": ["局所的な関係図で出所と影響を確認する。関連だけから合格とは推論しない。", "", "prototype/README.md"], "155": ["作業中の余白と操作密度を見直し、イラストはホームに限定する。", "", "prototype/README.md"], "156": ["第一印象が残らなかった理由を尋ねた", "自由回答。何ができて何をすべきか、情報の所在が不明", "docs/product/feedback.md"], "157": ["開発中に開きたい場面を尋ねた", "自由回答。ゴール・機能・利用手順・検証の接続を見渡したい", "docs/product/feedback.md"], "158": ["階層ツリー、全体図、製品概要から始める", "全体から詳細に連続して進めること", "docs/product/feedback.md"], "159": ["製品、目的、機能、利用手順、仕様、条件、実装、検証の経路を持つ", "階層は代表表示。共有関係は多対多。成果はゴールにも結ぶ", "docs/product/feedback.md"], "160": ["階層ごとに実現状況を表示する", "検証済みの割合と目的の達成を区別する", "docs/product/feedback.md"], "161": ["ユーザーフローを独立した対象とする", "操作、応答、例外、実装、検証を対応させる", "docs/product/feedback.md"], "162": ["目的・機能・利用者・フロー・実装・検証別に探索する", "情報を複製せず観点を変える", "docs/product/feedback.md"], "163": ["範囲・状態・経路・自然言語を使った検索", "名前が分からなくても見つける", "docs/product/feedback.md"], "164": ["選択中の対象と関連情報を使ってAIと相談する", "対象の説明を毎回やり直さない", "docs/product/feedback.md"], "165": ["全体把握、掘り下げ、検証、逆引き、相談を重視して画面を再設計する", "会話なしでも製品を理解できること。以前の要件を廃止する判断ではない", "docs/product/feedback.md"]}, {"C01": ["対象・評価順", "2 3 6 117 136 137 145 147", "N15 N22 N24 N28", "まず個人で実開発を一巡し、別業務と少人数チームへ広げる。商用化や販売は達成の指標に含めない。"], "C02": ["導入・移行", "5 100 141 142", "N04 N14 N25", "同一リポジトリで旧版を保全し、旧仕様の分類と移行判断を追う。旧テストの成功を新判定に流用しない。"], "C03": ["アーキテクチャ", "118 119 124 125 126 127 130", "N11 N17 N18 N27", "Goのモジュラーモノリスで業務操作を共通化。実行環境と推論を分離し、永続ジョブを照合する。REST・OpenAPIと進捗配信は連携契約で検証する。"], "C04": ["データ保持", "120 121 122 123 131 132 133", "N07 N08 N11 N13 N25 N26", "SQLite WAL、型付き関係、版とイベント、FTS5、実体分離、楽観的排他を基準に負荷・復旧を測る。DBの切替は実測後に判断。"], "C05": ["表示・入出力", "91 101 102 128 129 144", "N05 N07 N09 N10 N14", "Svelte 5・TypeScript・Viteの埋め込みSPAを基本とし、構造化文章とMarkdownを往復しても参照・版を落とさない。エディタは未選定。"], "C06": ["本人の観察", "156 157", "N05 N06 N07 N08", "選択肢への投票はない。本人は目的と機能、利用手順、検証のつながりと情報の所在が分からないと説明。ツリーや表があるだけでは成功としない。"]}],
+      $ = (s) => document.querySelector(s),
+      main = $("main"),
+      side = $("aside"),
+      dlg = $("dialog");
+    const esc = (s) =>
+      String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    const variants = [
+      "",
+      "権限変更後",
+      "複数人で同時操作",
+      "旧版から移行",
+      "通信復帰後",
+      "大量データ",
+      "別端末で再開",
+      "共有範囲を変更",
+    ];
+    const states = ["適合", "不適合", "未判定"],
+      outcomes = ["達成", "未達", "未評価"],
+      colors = ["ok", "bad", "muted"];
+    const notes = {},
+      rows = [],
+      key = "demiurge-22c-review-1";
+    let saved = {},
+      storage = true,
+      mode = 0,
+      current = null,
+      section = 0,
+      anchor = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) || "{}");
+    } catch {
+      storage = false;
+    }
+    for (let [k, [title]] of Object.entries(G))
+      $("#group").add(new Option(k + "　" + title, k));
+    const readLocal = (name, fallback) => {
+      try {
+        return JSON.parse(localStorage.getItem(key + name)) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const writeLocal = (name, value) => {
+      try {
+        localStorage.setItem(key + name, JSON.stringify(value));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let historyItems = readLocal("-history", []).filter((x) => bySafe(x.id)),
+      lastSaved = readLocal("-saved", {});
+    function bySafe(id) {
+      return typeof id === "string" && /^(SP-\d{2}[abc]|SIM-\d{3})$/.test(id);
+    }
+    function snapshot() {
+      return {
+        feature,
+        g: $("#group").value,
+        q: $("#query").value,
+        f: $("#filter").selectedIndex,
+        y: main.scrollTop,
+        id: current?.id,
+        t: section,
+        scale: $("#scale").selectedIndex,
+      };
+    }
+    function remember() {
+      if (!current) return;
+      historyItems = [
+        snapshot(),
+        ...historyItems.filter((x) => x.id !== current.id),
+      ].slice(0, 20);
+      writeLocal("-history", historyItems);
+    }
+    let feature = "",
+      message = "";
+    variants.forEach((v, j) =>
+      N.forEach((n, i) => {
+        const num = j * 28 + i + 1,
+          nid = j ? "X" + num : n.id,
+          outcome = j ? ((num * 7) % 11 < 2 ? 1 : num % 3 ? 2 : 0) : 2;
+        n.flow.forEach((s, l) => {
+          const m = rows.length + 1,
+            st = j ? (m % 13 === 0 ? 1 : m % 4 === 0 ? 2 : 0) : 2;
+          const id = j ? "SIM-" + String(m).padStart(3, "0") : s.id;
+          const ev = j
+            ? []
+            : E.filter((x) => x[1] === n.id || x[1] === "AC-" + s.id.slice(3));
+          const r = {
+            n,
+            s,
+            id,
+            nid,
+            v,
+            st,
+            outcome,
+            ev,
+            l,
+            act: v ? v + "・" + s.act : s.act,
+          };
+          const keywords = {
+            N05: "初参加者 初見 初心者 新規参加者 新メンバー 初めて 何ができる 全体像",
+            N15: "担当者交代 AI交代 引継ぎ 引き継ぐ 引継ぐ 担当変更",
+            N07: "一覧性 関係図 ノードグラフ マトリクス",
+            N28: "未反映 合意事項 自己利用",
+          };
+          r.search = [
+            keywords[n.id] || "",
+            n.g,
+            G[n.g][0],
+            n.name,
+            n.who,
+            n.want,
+            n.req,
+            n.win,
+            n.start,
+            n.measure,
+            nid,
+            id,
+            r.act,
+            s.spec,
+            s.test,
+            ...(j ? [] : [s.q, ...ev.flat()]),
+          ]
+            .join(" ")
+            .toLowerCase();
+          rows.push(r);
+        });
+      }),
+    );
+    const by = (id) => rows.find((r) => r.id === id),
+      uniq = (rs) => new Set(rs.map((r) => r.nid)).size;
+    historyItems = historyItems.filter((x) => by(x.id));
+    const all = () => rows.filter((r) => !$("#scale").selectedIndex || !r.v);
+    const normalize = (s) =>
+      s
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/引き?継ぎ?|引きつぎ/g, "引継");
+    const query = () => normalize($("#query").value.trim()).split(/\s+/);
+    function match(r) {
+      let f = $("#filter").selectedIndex,
+        g = $("#group").value;
+      return (
+        (!feature || feature === r.n.id) &&
+        (!g || g === r.n.g) &&
+        [
+          true,
+          r.st === 1,
+          r.st === 2,
+          r.st === 0 && r.outcome === 1,
+          r.ev.some((e) => e[2] === "本人の観察"),
+          saved[r.id],
+          r.ev.length,
+          r.outcome === 1,
+        ][f] &&
+        query().every((w) =>
+          /^q\d+$/.test(w)
+            ? !r.v &&
+              (r.s.q.toLowerCase().split(" ").includes(w) ||
+                r.n.links[w.toUpperCase()])
+            : normalize(r.search).includes(w),
+        )
+      );
+    }
+    function reset() {
+      feature = "";
+      $("#group").value = $("#query").value = "";
+      $("#filter").selectedIndex = 0;
+    }
+    function go(g = "", q = "", f = 0, feat = "") {
+      reset();
+      feature = feat;
+      $("#group").value = g;
+      $("#query").value = q;
+      $("#filter").selectedIndex = f;
+      show(1);
+    }
+    function drill(g, name = "") {
+      $("#group").value = g;
+      feature = name;
+      show(1);
+    }
+    function show(v, keep = false) {
+      mode = v;
+      $("#a").className = v ? "" : "sel";
+      $("#b").className = v ? "sel" : "";
+      let base = all(),
+        rs = base.filter(match);
+      $("#a").setAttribute("aria-pressed", !v);
+      $("#b").setAttribute("aria-pressed", !!v);
+      const goal = $("#group").value;
+      document.querySelector("h1").textContent = v
+        ? "仕様一覧"
+        : "製品の全体像";
+      $("#path").textContent =
+        [goal && G[goal][0], feature && N.find((n) => n.id === feature).name]
+          .filter(Boolean)
+          .join("　/　") || (v ? "すべての機能" : "");
+      $("#release").hidden = !feature;
+      $("#home").hidden =
+        !v &&
+        !goal &&
+        !feature &&
+        !$("#filter").selectedIndex &&
+        !$("#query").value;
+      $("#clear").disabled =
+        !goal && !feature && !$("#filter").selectedIndex && !$("#query").value;
+      $("#resume").hidden = !anchor || !!v;
+      $("#status").textContent = message;
+      $("#status").className = "push " + (storage ? "ok" : "bad");
+      message = "";
+      $("#group").title = $("#group").selectedOptions[0].textContent;
+      $("#scale").classList.toggle("sim", base.length > 65);
+      const registered = base.filter((r) => saved[r.id]);
+
+      $("#scope").textContent =
+        "全6ゴール　" + uniq(base) + " 要望　" + base.length + " 仕様";
+      $("#hits").textContent =
+        rs.length === base.length
+          ? ""
+          : uniq(rs) + " 要望 / " + rs.length + " 仕様";
+      $("#journal").textContent =
+        "再確認リスト　" +
+        registered.length +
+        (Object.keys(saved).length > registered.length
+          ? "（別範囲 " + (Object.keys(saved).length - registered.length) + "）"
+          : "");
+      $("#journal").title = "表示中のデータ範囲で保存した確認事項";
+      $("#recent").title = "最近開いた仕様と検索条件を復元";
+
+      $("footer").innerHTML =
+        (base.length > 65
+          ? "製品定義 28要望・65仕様　＋　規模試験 196要望・455仕様（X・SIM は架空の条件と判定）"
+          : "製品定義 v0.1　旧版の記録は現行案の合否に含めません") +
+        '<span class="push">' +
+        (storage ? "再確認はブラウザに保存" : "保存制限あり・この画面のみ") +
+        "</span>";
+      if (v)
+        main.innerHTML =
+          '<div class="list head"><span>目的</span><span>仕様</span><span>機能</span><span>利用手順・条件</span><span>仕様適合</span><span>利用成果</span></div>' +
+          rs
+            .map(
+              (r) =>
+                `<button class="list" data-id="${r.id}" title="${esc(r.n.name + " ／ " + r.act)}" onclick="openRow('${r.id}',current && section===1 ? 1 : 0)"><code>${r.n.g}</code><code>${saved[r.id] ? "★" : ""}${r.id}</code><b>${r.n.name}${r.ev.length ? "<em>" + r.ev.map((e) => e[0] + " " + e[2]).join("・") + "</em>" : ""}</b><span>${r.act}${[4, 6].includes($("#filter").selectedIndex) ? r.ev.map((e) => `<small>${e[5]}</small>`).join("") : ""}</span><span class="${colors[r.st]}">${states[r.st]}</span><span class="${colors[r.outcome]}">${outcomes[r.outcome]}</span></button>`,
+            )
+            .join("");
+      else
+        main.innerHTML =
+          '<div class="grid head"><span>ゴール</span><span>機能から仕様を調べる</span><span>仕様への適合</span><span>利用者の成果</span><span>過去の評価記録</span></div>' +
+          Object.entries(G)
+            .map(([g, [name]]) => {
+              let sub = rs.filter((r) => r.n.g === g),
+                counts = states.map(
+                  (_, i) => sub.filter((r) => r.st === i).length,
+                ),
+                gap = uniq(sub.filter((r) => r.outcome === 1)),
+                unknown = uniq(sub.filter((r) => r.outcome === 2));
+              if (!sub.length) return "";
+              const evidence = [
+                ...new Set(sub.flatMap((r) => r.ev.map((e) => e[0]))),
+              ];
+              const hasFeedback = sub.some((r) =>
+                r.ev.some((e) => e[2] === "本人の観察"),
+              );
+              const full = uniq(sub),
+                results = [full - gap - unknown, gap, unknown];
+              function totals(titles, values) {
+                if (values[0] + values[1] === 0)
+                  return (
+                    '<span class="pending">' +
+                    titles[2] +
+                    "　" +
+                    values[2] +
+                    "件</span>"
+                  );
+                return (
+                  '<span class="meter" aria-hidden="true">' +
+                  values.map((c) => '<i style="flex:' + c + '"></i>').join("") +
+                  '</span><span class="nums">' +
+                  values
+                    .map(
+                      (c, i) =>
+                        '<span class="' +
+                        colors[i] +
+                        '">' +
+                        titles[i] +
+                        " " +
+                        c +
+                        "</span>",
+                    )
+                    .join("") +
+                  "</span>"
+                );
+              }
+              return `<div class="grid band">
+<button class="goal" onclick="drill('${g}')"><code>${g}　${full} 要望　/　${sub.length} 仕様</code><strong>${name}</strong></button>
+<div class="nodes">${[...new Set(sub.map((r) => r.n))].map((n) => `<button onclick="drill('${g}','${n.id}')"><span>${n.name}</span></button>`).join("")}</div>
+<div>${totals(states, counts)}</div>
+<div>${totals(outcomes, results)}</div>
+<div>${evidence.length ? `<button class="link" onclick="records('${g}')">${evidence.length} 件を見る ›</button>${hasFeedback ? "<small>本人の指摘あり</small>" : ""}` : "<small>評価記録なし</small>"}</div></div>`;
+            })
+            .join("");
+      if (!rs.length)
+        main.innerHTML = `<div class="empty"><h2>該当する仕様がありません</h2><p>短い語句で検索するか、ゴールや状態の指定を外してください。</p>
+ <p>検索例　<button onclick="go('','初参加者')">初参加者</button> <button onclick="go('','引き継ぎ')">引き継ぎ</button> <button onclick="go('','Q156')">Q156</button></p>
+ <button onclick="go()">絞り込み解除</button></div>`;
+      if (!keep) main.scrollTop = 0;
+      if (current && (!v || !rs.includes(current))) closeRow();
+      mark();
+    }
+    function records(g) {
+      $("#group").value = g;
+      if ($("#filter").selectedIndex !== 4) $("#filter").selectedIndex = 6;
+      show(1);
+      const first = main.querySelector("[data-id]");
+      if (first) openRow(first.dataset.id, 1);
+    }
+    function mark() {
+      main
+        .querySelectorAll("[data-id]")
+        .forEach((b) =>
+          b.classList.toggle("sel", b.dataset.id === current?.id),
+        );
+    }
+    function closeRow() {
+      const restoreFocus = side.contains(document.activeElement),
+        target = main.querySelector(".list.sel");
+      current = null;
+      side.innerHTML = "";
+      mark();
+      if (restoreFocus) (target || $("#b")).focus();
+    }
+    function openRow(id, t = 0) {
+      const next = by(id);
+      if (!next) return;
+      if (!main.querySelector('[data-id="' + id + '"]')) {
+        go(next.n.g, "", 0, next.n.id);
+        message = "";
+        $("#status").textContent = "同じ機能の手順をすべて表示しました";
+      }
+      current = next;
+      section = t;
+      mark();
+      detail();
+      side.scrollTop = 0;
+      const more = document.createElement("button");
+      more.className = "more";
+      more.textContent = "続きを表示 ↓";
+      more.onclick = () =>
+        side.scrollBy(
+          0,
+          Math.max(
+            100,
+            side.clientHeight - side.querySelector(".top").offsetHeight - 50,
+          ),
+        );
+      side.querySelector(".top .flex:last-child").append(more);
+      updateMore();
+      remember();
+      side.querySelector(".tab.sel").focus({ preventScroll: true });
+      main.querySelector(".list.sel")?.scrollIntoView({ block: "nearest" });
+    }
+    function updateMore() {
+      const more = side.querySelector(".more");
+      if (!more) return;
+      const detail = $("#detail");
+      const remain =
+        detail.getBoundingClientRect().bottom -
+        side.getBoundingClientRect().bottom;
+      more.style.visibility = remain <= 1 ? "hidden" : "visible";
+    }
+    side.addEventListener("scroll", updateMore);
+    new ResizeObserver(updateMore).observe(side);
+    function openSources() {
+      const { n, s } = current;
+      const records = [
+        ...new Set([...s.q.split(" "), ...Object.keys(n.links)]),
+      ];
+      const q = query().map((x) => x.toUpperCase());
+      popup(
+        "判断と出典　" + s.id,
+        records
+          .sort((a, b) => Number(q.includes(b)) - Number(q.includes(a)))
+          .map((id) => {
+            const [title, why, file] = sources[id.slice(1)],
+              c = n.links[id];
+            return `<div class="box"><b>${id}　${esc(title)}</b><p>${esc(why)}</p><small>${esc(file)}　${c ? c + " " + constraints[c][0] + "（要望に関連）" : "仕様に直接関連"}</small></div>`;
+          }),
+        "",
+      );
+    }
+    function example(r) {
+      if (!r.v || r.outcome !== 1) return "";
+      const observation = {
+        X30: "権限変更後、担当者は採用案を開けたが、見送った案の理由と再検討条件を説明できなかった。どの情報を参照したか確認する。",
+        X33: "権限変更後、初参加者は機能名を見つけたが、上位のゴールに戻れず、目的を説明できなかった。",
+      }[r.nid];
+      return observation
+        ? '<div class="box"><b>模擬の観察例（要望全体）</b><p>' +
+            observation +
+            "</p></div>"
+        : "<p>この模擬評価には操作の経緯がありません。未達の原因は未特定です。</p>";
+    }
+    function detail() {
+      let r = current,
+        { n, s, id, nid, v, st, outcome, ev } = r;
+      const chain = rows.filter((x) => x.nid === nid);
+      const related = Object.keys(n.links);
+      const found = query()
+        .map((x) => x.toUpperCase())
+        .filter((x) => related.includes(x));
+      const additional = related.length > found.length ? " ほか" : "";
+      const sourceIds = [...found, s.q].join(" ") + additional;
+      side.innerHTML = `<div class="pad top"><div class="flex"><button onclick="closeRow()">× 閉じる</button><code>${n.g} / ${nid} / ${id}</code><button class="push" onclick="openRow('${id}',2)">${saved[id] ? "メモを編集" : "再確認に登録"}</button></div><h2>${n.name}</h2><small>${v ? "模擬シナリオ　" + v + "（製品定義を基に生成）" : `<button class="sources" onclick="openSources()">判断と理由を見る　${sourceIds} ›</button>`}</small>
+ <div class="flex">${["目的とフロー", "仕様と根拠", "次の確認メモ"].map((x, i) => `<button aria-pressed="${i === section}" class="tab ${i === section ? "sel" : ""}" onclick="openRow('${id}',${i})">${x}</button>`).join("")}</div></div><div class="pad" id="detail"></div>`;
+      $("#detail").innerHTML =
+        section === 0
+          ? `${ev.length ? `<button class="record" onclick="openRow('${id}',1)">過去の評価記録を見る　${ev.map((e) => e[0]).join("・")} ›</button>` : ""}<b>${G[n.g][0]}</b><label>${n.who} の要望</label>${n.want}<label>達成条件</label>${n.win}<label>開始　／　${n.start}</label>${chain.map((x, i) => `<button class="flow ${r === x ? "sel" : ""}" onclick="openRow('${x.id}',1)"><code>0${i + 1}</code>${x.s.act}<span class="${colors[x.st]}">${states[x.st]} ›</span></button>`).join("")}<label>要件</label>${n.req}<p><button class="primary" onclick="openRow('${id}',1)">${id} の根拠を見る →</button></p>`
+          : section === 1
+            ? `<div class="flex"><b class="${colors[st]}">仕様　${states[st]}</b>　<b class="${colors[outcome]}">成果　${outcomes[outcome]}</b></div>${v ? "" : '<p class="muted">現行案の適合と成果を判断できる記録はありません。</p>'}<label>${id}　${r.act}</label>${s.spec}<label>確認方法（実行結果は含みません）</label>${s.test}
+ ${v ? `<div class="box">模擬版 v3 ／ TEST-${id}　${["期待値に一致", "期待値と不一致", "未実施"][st]}<br>模擬評価 ／ ${nid}　${["利用課題を完遂", "利用課題を完遂できず", "観察なし"][outcome]}</div>` : ev.map((e) => `<div class="box"><b>${e[0]}　${e[2]}（${e[1]}）</b><br>${e[3]}<p>${e[5]}</p><small>${e[4]} ／ ${e[6]}</small></div>`).join("")}
+ ${example(r)}<label>利用者の成果を確かめる方法</label>${n.measure}<p><button class="primary" onclick="openRow('${id}',2)">次の確認内容を記録 →</button></p>`
+            : `<b>${r.act}</b><p>仕様 ${states[st]}　／　成果 ${outcomes[outcome]}</p><label for="memo">次に調べること</label><small>${saved[id] ? "前回の保存内容" : "確認方法を下書きとして入力済み"}</small><textarea id="memo" aria-label="次に調べること" aria-describedby="error" oninput="$('#error').textContent='';notes[current.id]=this.value">${esc(notes[id] ?? saved[id] ?? n.measure)}</textarea><p id="error" class="bad" role="alert"></p><div class="flex"><button class="primary" onclick="save()">保存して全体に戻る</button>${saved[id] ? '<button onclick="removeNote()">登録解除</button>' : ""}</div><p><small>製品定義や合否は変更しません。</small></p>`;
+      if (saved[id] && section !== 2)
+        $("#detail").insertAdjacentHTML(
+          "afterbegin",
+          `<button class="record" onclick="openRow('${id}',2)"><b>保存した確認事項　›</b><br>${esc(saved[id])}</button>`,
+        );
+    }
+    function removeNote() {
+      popup(
+        "再確認リストから外しますか？",
+        [
+          `<p>${current.id}　${esc(saved[current.id])}</p><button onclick="dlg.close()">キャンセル</button> <button class="bad" onclick="dlg.close();save(true)">メモを削除</button>`,
+        ],
+        "",
+      );
+    }
+    function save(remove = false) {
+      const id = current.id;
+      if (remove) delete saved[id];
+      else if ($("#memo").value.trim()) saved[id] = $("#memo").value.trim();
+      else {
+        $("#error").textContent = "次に調べることを入力してください。";
+        $("#memo").focus();
+        return;
+      }
+      delete notes[id];
+      if (remove) delete lastSaved[id];
+      else lastSaved[id] = snapshot();
+      writeLocal("-saved", lastSaved);
+      try {
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch {
+        storage = false;
+      }
+      message = remove
+        ? "登録を解除しました"
+        : storage
+          ? "再確認リストに保存しました"
+          : "保存できません。この画面を閉じると消えます。";
+      backHome();
+    }
+    function backHome() {
+      if (mode) anchor = snapshot();
+      reset();
+      show(0);
+    }
+    function restore(x) {
+      if (!x || (x.id && !by(x.id))) return;
+      $("#scale").selectedIndex = x.scale ?? $("#scale").selectedIndex;
+      go(x.g, x.q, x.f, x.feature);
+      main.scrollTop = x.y;
+      if (x.id) openRow(x.id, x.t);
+    }
+    function resume() {
+      restore(anchor);
+    }
+    function openSaved(id) {
+      dlg.close();
+      const x = lastSaved[id] || { id, g: "", q: id, f: 0, feature: "", y: 0 };
+      restore({ ...x, id, scale: $("#scale").selectedIndex, t: 1 });
+    }
+    function popup(title, items, empty) {
+      dlg.innerHTML =
+        '<div class="dialogHead"><button style="float:right" onclick="dlg.close()">閉じる</button><h2 id="dialogTitle">' +
+        title +
+        "</h2></div>" +
+        items.join("") +
+        (items.length ? "" : "<p>" + empty + "</p>");
+      dlg.setAttribute("aria-labelledby", "dialogTitle");
+      dlg.showModal();
+    }
+    $("#recent").onclick = () =>
+      popup(
+        "閲覧履歴",
+        historyItems.map(
+          (x, i) =>
+            `<button class="flow" onclick="dlg.close();restore(historyItems[${i}])"><b>${x.id}　${by(x.id).n.name}</b>${by(x.id).act}　<small>${x.scale ? "製品定義" : "規模試験"}</small></button>`,
+        ),
+        "仕様を開くと、ここから調査を再開できます。",
+      );
+    $("#journal").onclick = () => {
+      const visible = all().filter((r) => saved[r.id]);
+      const hidden = Object.keys(saved).length - visible.length;
+      popup(
+        "再確認リスト",
+        visible.map(
+          (r) =>
+            `<button class="flow" onclick="openSaved('${r.id}')"><b>${r.id}　${r.n.name}</b>${esc(saved[r.id])}</button>`,
+        ),
+        "この範囲に登録はありません。仕様の詳細から登録できます。",
+      );
+      if (hidden > 0)
+        dlg.insertAdjacentHTML(
+          "beforeend",
+          `<p>規模試験のメモが別に ${hidden} 件あります。</p><button onclick="dlg.close();$('#scale').selectedIndex=0;$('#scale').onchange();$('#journal').click()">規模試験に切り替えて見る</button>`,
+        );
+    };
+    $("#home").onclick = backHome;
+    $("#a").onclick = () => {
+      if (mode) anchor = snapshot();
+      show(0);
+    };
+    $("#b").onclick = () => show(1);
+    $("#scale").onchange = () => {
+      anchor = null;
+      $("#resume").hidden = true;
+      reset();
+      closeRow();
+      show(mode);
+    };
+    $("#query").oninput = (e) => {
+      if (!e.isComposing) show(1);
+    };
+    $("#query").oncompositionend = () => show(1);
+    $("#group").onchange = () => {
+      feature = "";
+      show(mode);
+    };
+    $("#filter").onchange = () => show(mode);
+    $("#clear").onclick = () => {
+      reset();
+      show(mode);
+    };
+    $("#release").onclick = () => {
+      feature = "";
+      show(mode);
+    };
+    document.addEventListener("keydown", (e) => {
+      if (
+        e.key === "Escape" &&
+        current &&
+        !dlg.open &&
+        e.target !== $("#query")
+      )
+        closeRow();
+    });
+    $("#resume").onclick = resume;
+    dlg.addEventListener("cancel", (e) => e.stopPropagation());
+    show(0);
+  </script>
+</html>
