@@ -1,0 +1,21 @@
+
+> demiurge-v3@3.0.0 build
+> tsc --noEmit && vite build
+
+vite v8.4.6 building client environment for production...
+transforming...
+✓ 3153 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-MI_O814h.js
+[plugin vite:singlefile] Inlining: style-CkbuPAlb.css
+computing gzip size...
+dist/index.html  3,688.64 kB │ gzip: 1,066.81 kB
+
+✓ built in 1.48s
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

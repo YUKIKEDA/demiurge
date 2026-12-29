@@ -1,0 +1,100 @@
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:28] "GET / HTTP/1.1" 200 -
+
+Running 37 tests using 3 workers
+
+(node:56439) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:56445) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:56438) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:32] "GET /?page=specifications_list&mode=grid HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:33] "GET /?page=product_map HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:33] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓   3 e2e/demiurge-v3.spec.ts:9:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 1. 6領域骨格・11領域サイトマップ・列×接続線総合マップ(Q369)と6段階実現マトリクス(Q370) (4.8s)
+  ✓   1 e2e/audit37.spec.ts:3:1 › Q211 表の範囲コピー・複数行貼付と一括取消 (5.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:37] "GET /?page=specifications_list&mode=grid HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:38] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓   2 e2e/header.spec.ts:2:1 › Webヘッダーからの操作と右詳細の可読性 (7.5s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:40] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓   4 e2e/demiurge-v3.spec.ts:44:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 2. 本格ライブラリ検証①: AG Grid Community v37 一覧表 (Q211/Q260) — TSV一括貼付・520件規模試験・Undo復元 (4.5s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:41] "GET /?page=product_map HTTP/1.1" 304 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:42] "GET /?page=module_mapping&mode=graph HTTP/1.1" 200 -
+  ✓   5 e2e/audit37.spec.ts:21:1 › 対象別の下書き、定型照合、Grillingに引き継ぐ (6.4s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:44] "GET /?page=ai_provider_settings HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:44] "GET /?page=product_map HTTP/1.1" 304 -
+  ✓   7 e2e/demiurge-v3.spec.ts:73:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 3. 本格ライブラリ検証②: React Flow v13 + Dagre v3 ノードグラフ (Q214-C/Q259/Q265) と Q166 非スコープ衝突警告 (3.9s)
+  ✓   6 e2e/map.spec.ts:12:1 › Q379 Q380 初回は未選択、再訪時に文字サイズ・選択・表示位置を復元 (5.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:46] "GET /?page=flow_seven_lanes&mode=flow HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:46] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓   8 e2e/audit37.spec.ts:43:1 › 二往復目の外部送信に直前の質問と回答を含む（モック） (3.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:48] "GET /?page=product_overview HTTP/1.1" 200 -
+  ✓   9 e2e/demiurge-v3.spec.ts:99:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 4. 体験価値7レーン重ね合わせフロー (Q266) と 仮想ステップ体験プレイヤー (Q267) (3.7s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:50] "GET /?page=grilling_workspace&kind=decision&id=Q236 HTTP/1.1" 200 -
+  ✓  11 e2e/audit37.spec.ts:58:1 › 概要から成果未達の絞り込みと根拠へ (5.3s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:53] "GET /?page=decision_ledger HTTP/1.1" 200 -
+  ✓  10 e2e/map.spec.ts:29:1 › Q381 Q382 Q386 共通スクロール、経路、ホバー、関連のみ表示 (7.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:54] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  12 e2e/demiurge-v3.spec.ts:119:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 5. Grilling 3カラム専用画面 (Q300/Q341): 原文AA図表示・Q365回答・派生分岐統合・仮想全体適用(Q321) (6.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:56] "GET /?page=change_proposals HTTP/1.1" 200 -
+  ✓  13 e2e/audit37.spec.ts:68:1 › 要旨を台帳から検索する (3.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:39:57] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  15 e2e/demiurge-v3.spec.ts:142:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 6. 変更提案7タブ・3区分維持契約(Q316/Q318)・画面2分割(Q242)・下部横断補助パネル(Q241) (4.7s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:01] "GET /?page=quality_gates HTTP/1.1" 200 -
+  ✓  16 e2e/audit37.spec.ts:73:1 › マップから概要、要望、仕様、共有要件への逆引き (4.4s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:02] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  14 e2e/map.spec.ts:63:1 › Q383 520仕様を全展開、24件に絞って復帰 (12.3s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:06] "GET /?page=product_map HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:14] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  19 e2e/map.spec.ts:80:1 › 検索0件から選択と全65仕様に復帰 (8.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:15] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  17 e2e/demiurge-v3.spec.ts:164:3 › Demiurge v3 E2E 完全検証（Q236 6領域骨格・Ant Design 6・AG Grid 37・React Flow 13・明暗WCAG 2.1 AA） › 7. 明暗両テーマの WCAG 2.1 AA 自動監査 (違反ゼロ) と モバイル 390x844 横溢れゼロ (15.1s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:16] "GET / HTTP/1.1" 200 -
+  ✓  20 e2e/map.spec.ts:95:1 › Q384 Q385 Q388 Q389 フィット・ズーム・ミニマップ・集中と履歴 (5.3s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:20] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  21 e2e/review39.spec.ts:3:1 › 概要を先頭にし、マップで検証と成果を掛け合わせる (5.0s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:21] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  18 e2e/pages.spec.ts:4:1 › サイドメニュー全ページの内容と標準文字サイズ (22.5s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:24] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  22 e2e/map.spec.ts:117:1 › 接続線の根拠、右クリック、複数選択、手動配置、全体表示 (5.2s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:25] "GET / HTTP/1.1" 200 -
+  ✓  23 e2e/review39.spec.ts:22:1 › G1の品質と保存履歴から変更された仕様へ戻る (5.1s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:26] "GET /?page=recent_changes HTTP/1.1" 200 -
+  ✓  26 e2e/review39.spec.ts:41:1 › 変更前後の例と保存記録を分離し、変更なしでも内容を確認できる (3.0s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:29] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  25 e2e/revision38.spec.ts:3:1 › 起動は概要、マップから観点変更、下部の高さと検索 (4.2s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:30] "GET /?page=specifications_list HTTP/1.1" 200 -
+  ✓  24 e2e/revision.spec.ts:2:1 › 選択で詳細を開き、AI相談と詳細を独立して操作する (6.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:32] "GET /?page=specifications_list&mode=grid HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:34] "GET /?page=product_map&kind=need&id=N01&mode=map HTTP/1.1" 200 -
+  ✓  28 e2e/revision38.spec.ts:22:1 › 関連判断を件数と番号で往復し、列が見える (4.8s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:35] "GET /?page=ux_step_player&kind=need&id=N28 HTTP/1.1" 200 -
+  ✓  29 e2e/revision.spec.ts:28:1 › 一覧の判定表示とクリック選択 (4.3s)
+  ✓  27 e2e/workspace.spec.ts:3:1 › G1 の展開、選択、再収納でゴールと集約行を同じ高さに戻す (6.4s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:36] "GET /?page=journey_eight HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:36] "GET /?page=product_map HTTP/1.1" 200 -
+  ✓  30 e2e/revision38.spec.ts:39:1 › 手順を移動しても詳細が開かず、ジャーニーの線は8工程を結ぶ (3.0s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:38] "GET /?page=roadmap HTTP/1.1" 200 -
+  ✓  32 e2e/workspace.spec.ts:16:1 › 比較相手を選び左右を交換し、右のタブだけ閉じる (3.6s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:39] "GET /?page=data_ownership HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:39] "GET /?page=product_map HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:40] "GET /?page=constraints_rules HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:41] "GET /?page=product_map HTTP/1.1" 304 -
+  ✓  31 e2e/revision.spec.ts:37:1 › 8工程と手順図を移動し、受入条件と応答が枠内に収まる (5.9s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:41] "GET /?page=product_map HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:42] "GET /?page=analysis_seven HTTP/1.1" 200 -
+  ✓  34 e2e/workspace.spec.ts:32:1 › サイドパネルを閉じても設定を利用でき、お気に入りは収納状態を保持 (3.3s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:42] "GET /?page=system_architecture HTTP/1.1" 200 -
+  ✓  33 e2e/revision38.spec.ts:47:1 › 工程・設計案・判断と制約の表示を区別する (5.9s)
+  ✓  36 e2e/workspace.spec.ts:42:1 › 構成図で接続を選び矢印と関係の内訳を確認する (2.3s)
+  ✓  35 e2e/revision.spec.ts:69:1 › ノードを一度押して詳細を開き、閉じた後に同じ仕様を再度開く (5.4s)
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:48] "GET /?page=product_map HTTP/1.1" 200 -
+[WebServer] 127.0.0.1 - - [30/Dec/2026 01:40:52] "GET /?page=product_map&kind=goal&id=G1&mode=map HTTP/1.1" 200 -
+  ✓  37 e2e/revision.spec.ts:84:1 › AI相談と詳細の幅を個別に変更しAI幅を復元する (7.8s)
+
+  37 passed (1.4m)
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

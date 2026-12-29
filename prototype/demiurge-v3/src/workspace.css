@@ -1,0 +1,401 @@
+/* Share the map's size preference with the surrounding controls. */
+:root {
+  --ui-text: calc(var(--atlas-size, 14px) + 1px);
+  --ui-body: calc(var(--atlas-size, 14px) + 2px);
+}
+.demi-app-shell .demi-menubar {
+  padding: 7px 12px;
+  gap: 14px;
+  flex-wrap: nowrap;
+  min-height: 48px;
+  background: #102338;
+}
+.demi-app-shell .demi-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  padding: 0 10px 0 0;
+  letter-spacing: -0.4px;
+}
+.workspace-search,
+.workspace-actions,
+.demi-menubar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.demi-app-shell .workspace-search {
+  flex: 1 1 400px;
+  max-width: 530px;
+  min-width: 40px;
+  padding: 5px 10px;
+  gap: 10px;
+  border: 1px solid #53677a;
+  background: #21384f;
+  color: #edf5ff;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: var(--ui-text);
+  height: 35px;
+  white-space: nowrap;
+}
+.workspace-search span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-search kbd {
+  margin-left: auto;
+  border: 1px solid #728295;
+  border-radius: 4px;
+  padding: 0 5px;
+  font: 13px system-ui;
+}
+.workspace-search:hover {
+  background: #30475d;
+}
+.demi-menubar-right {
+  border-left: 1px solid #53677a;
+  padding-left: 10px;
+}
+.demi-app-shell .demi-menubar .ant-btn-text:not(:disabled):hover {
+  color: white;
+  background: #324961;
+}
+.demi-menubar .ant-switch:not(.ant-switch-checked) {
+  background: #50627b;
+}
+.demi-menubar .ant-switch .ant-switch-inner span {
+  font-size: 13px;
+}
+.demi-app-shell
+  :is(.demi-shell-header, .demi-workspace-top, .demi-right-pane)
+  :is(
+    .ant-btn,
+    .ant-select,
+    .ant-select-content,
+    .ant-select-placeholder,
+    .ant-select-selection-item,
+    .ant-input,
+    .ant-breadcrumb,
+    .ant-tag,
+    .ant-segmented,
+    .ant-segmented-item-label,
+    .ant-descriptions-item-label,
+    .ant-descriptions-item-content
+  ) {
+  font-size: var(--ui-text);
+}
+.demi-shell-header .ant-btn,
+.demi-workspace-top .ant-btn,
+.demi-right-pane .ant-btn,
+.demi-app-shell :is(.demi-shell-header, .demi-view-toolbar, .demi-right-pane) .ant-select {
+  min-height: 32px;
+}
+.demi-app-shell .demi-contextbar {
+  padding: 4px 12px;
+}
+.demi-context-left > button {
+  margin-right: 4px;
+}
+.demi-context-left .anticon,
+.demi-inspector-head .anticon {
+  font-size: 17px;
+}
+.demi-context-left > button,
+.demi-context-left .ant-btn {
+  min-width: 32px;
+}
+.demi-app-shell .demi-view-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.demi-view-toolbar .demi-toolbar-group {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.demi-workspace-top .ant-input-search .ant-input-affix-wrapper {
+  height: 32px;
+  align-items: center;
+}
+.demi-workspace-top .ant-input-search .ant-input {
+  height: auto;
+}
+.demi-workspace-top .ant-input-search .ant-btn {
+  height: 32px;
+}
+.demi-right-pane .demi-inspector-head {
+  padding: 12px 14px;
+  align-items: center;
+}
+.demi-right-pane .demi-inspector-kind {
+  font-size: var(--atlas-size);
+  line-height: 1.5;
+}
+.demi-right-pane .demi-inspector-title {
+  font-size: calc(var(--ui-body) + 4px);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+.demi-right-pane .demi-inspector-body {
+  padding: 0 12px;
+}
+.demi-right-pane .demi-acctabs-bar {
+  padding-top: 10px;
+}
+.demi-right-pane .ant-segmented {
+  width: 100%;
+}
+.demi-right-pane .ant-segmented-item {
+  flex: auto;
+}
+.demi-right-pane .ant-segmented-item-label {
+  padding: 4px 6px;
+  line-height: 24px;
+}
+.demi-right-pane .demi-insp-tab-scroll {
+  height: 100%;
+  max-height: none;
+  padding: 3px 3px 22px;
+  overscroll-behavior: contain;
+}
+.demi-right-pane .demi-field-label,
+.demi-right-pane .demi-section-caption {
+  font-size: var(--ui-body);
+  line-height: 1.55;
+  margin: 8px 0 1px;
+}
+.demi-right-pane .demi-split-merge-box .demi-section-caption {
+  margin: 0 0 8px;
+}
+.demi-right-pane .demi-split-merge-box {
+  margin-top: 16px;
+  padding: 12px;
+}
+.demi-right-pane .demi-field-edit-block .ant-input,
+.demi-right-pane .demi-insp-tab-scroll textarea.ant-input {
+  font-size: var(--ui-body);
+  line-height: 1.65;
+  padding: 6px 9px;
+}
+.demi-right-pane
+  .ant-descriptions.ant-descriptions-bordered
+  .ant-descriptions-view
+  .ant-descriptions-item-label {
+  width: 31%;
+  color: var(--demi-fg-secondary);
+}
+.demi-right-pane .ant-descriptions.ant-descriptions-bordered .ant-descriptions-view :is(th, td) {
+  padding: 7px 10px;
+}
+.draft-info {
+  font-size: var(--atlas-size);
+  color: var(--demi-fg-muted);
+  font-weight: 400;
+  margin-left: 10px;
+}
+.demi-right-pane .ant-space-compact .ant-input {
+  min-width: 0;
+  padding: 4px 8px;
+}
+.demi-right-pane .ant-space-compact .ant-btn {
+  height: auto;
+}
+.ant-select-dropdown .ant-select-item,
+.ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item,
+.action-directory .ant-input {
+  font-size: var(--ui-text);
+  line-height: 1.6;
+}
+.action-directory .ant-modal-title {
+  font-size: 20px;
+}
+.action-results {
+  max-height: 55vh;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px 22px;
+  padding: 10px 6px 12px 0;
+}
+.action-results h3 {
+  margin: 4px 0;
+  padding: 4px 8px;
+  background: var(--demi-bg-subtle);
+  color: var(--demi-fg-secondary);
+  border-radius: 5px;
+  font-size: var(--ui-text);
+}
+.action-results button {
+  background: transparent;
+  color: var(--demi-fg-primary);
+  text-align: left;
+  display: block;
+  width: 100%;
+  font-size: var(--ui-text);
+  padding: 6px 8px;
+  cursor: pointer;
+  line-height: 1.45;
+  border: 0;
+  border-radius: 5px;
+}
+.action-results button:hover {
+  background: var(--demi-bg-selected);
+}
+.action-results button.danger {
+  color: #c12729;
+}
+[data-theme='dark'] .action-results button.danger {
+  color: #ff9f95;
+}
+.action-results button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 1170px) {
+  .demi-app-shell .demi-menubar {
+    gap: 6px;
+  }
+  .workspace-search kbd {
+    display: none;
+  }
+  .demi-brand-group .ant-select {
+    max-width: 155px;
+  }
+  .demi-menubar-right {
+    padding-left: 3px;
+  }
+}
+@media (max-width: 1000px) {
+  .demi-app-shell .demi-menubar {
+    flex-wrap: wrap;
+  }
+  .demi-contextbar,
+  .demi-context-left,
+  .demi-context-right {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .demi-contextbar > * {
+    flex: none;
+  }
+  .demi-app-shell .workspace-search {
+    flex-basis: 45px;
+  }
+  .workspace-search span:nth-child(2) {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .demi-brand-group .ant-select {
+    max-width: 130px;
+  }
+  .demi-app-shell .demi-menubar {
+    padding: 6px;
+  }
+  .demi-app-shell .workspace-actions {
+    gap: 0;
+  }
+  .demi-menubar-right {
+    border: 0;
+  }
+  .demi-context-left .ant-breadcrumb {
+    white-space: nowrap;
+  }
+}
+.demi-app-shell .demi-menubar .demi-wordmark {
+  font-size: 20px;
+}
+.demi-shell-header,
+.demi-right-pane,
+.demi-workspace-top,
+.demi-left-pane .ant-segmented-item-label {
+  font-size: var(--atlas-size);
+}
+.demi-left-pane .demi-left-top .ant-segmented-item-label {
+  line-height: 30px;
+  font-size: var(--atlas-size);
+  padding: 0 4px;
+}
+.demi-right-pane .demi-inspector-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px;
+}
+.demi-inspector-title-wrap {
+  display: contents;
+}
+.demi-right-pane .demi-inspector-title {
+  grid-row: 2;
+  grid-column: 1/-1;
+}
+.demi-right-pane .demi-inspector-head > .ant-space {
+  grid-row: 1;
+  grid-column: 2;
+}
+.demi-right-pane
+  .ant-descriptions.ant-descriptions-bordered
+  .ant-descriptions-view
+  .ant-descriptions-item-label {
+  width: calc(5 * var(--ui-text) + 24px);
+  white-space: nowrap;
+}
+.demi-app-shell :is(.demi-doc-tabbar, .demi-doc-tablist, .demi-aux-header, .demi-aux-tabstrip) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.demi-app-shell :is(.demi-doc-tablist, .demi-aux-tabstrip) {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.demi-app-shell :is(.demi-doc-tab-actions, .a-tools > button, .a-tools > label) {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.demi-app-shell .demi-center-shell {
+  container-type: inline-size;
+}
+@container (max-width:940px) {
+  .demi-app-shell .demi-view-toolbar {
+    flex-wrap: wrap;
+  }
+  .demi-app-shell .demi-toolbar-filters {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .demi-app-shell .demi-toolbar-filters > .ant-select {
+    flex: 0 0 auto;
+  }
+  .demi-app-shell .demi-toolbar-filters > .ant-input-search {
+    flex: 1 0 155px;
+  }
+  .demi-app-shell .a-tools {
+    flex-wrap: wrap;
+  }
+  .demi-app-shell .a-tools h1 {
+    font-size: 17px;
+  }
+}
+@container (max-height:460px) {
+  .a-compact .a-group:not(.expanded) {
+    padding: 2px 0;
+  }
+  .a-compact .a-group:not(.expanded) > :is(.a-card, .a-aggregate) {
+    padding-block: 2px;
+  }
+  .a-compact .a-group:not(.expanded) .a-metric {
+    margin: 0;
+  }
+  .a-compact .a-head > div {
+    padding-block: 5px;
+  }
+}
+.demi-context-right,.demi-toolbar-filters,.demi-brand-group,.demi-right-pane{position:relative}
+@media (max-width:600px){
+  .demi-app-shell .workspace-search{flex:0 0 36px;min-width:36px}
+  .demi-app-shell .demi-brand-group{flex:1;justify-content:space-between}
+  .demi-app-shell .demi-statusbar,.demi-app-shell .demi-status-left,.demi-app-shell .demi-status-right{white-space:nowrap;flex-wrap:nowrap}
+  .demi-app-shell .demi-statusbar{overflow-x:auto;min-height:32px}
+}
